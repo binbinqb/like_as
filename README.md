@@ -8,6 +8,8 @@
 
 使用 Windows、Python 3.12、SCons 和 Arm GNU GCC **10.3.1**。构建脚本默认从 `C:/app/GCC/10.3.1` 查找工具链，可通过环境变量 `PYTHON`、`ARMGCC` 和 `ARMGCC_VERSION` 指定本机安装位置。
 
+新电脑从 [Windows 换机搭建手册](doc/Windows换机搭建手册.md) 开始。
+
 ```powershell
 python -m pip install scons==4.11.1 jinja2 ply cantools
 .\build.bat --app=App

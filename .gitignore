@@ -101,6 +101,8 @@ app/platform/cvm0146/src/config/dbc/*.dbc
 !.vscode/settings.json
 # clangd 本地索引
 /.cache/clangd/
+# WorkBuddy 本地工作记录
+/.workbuddy/
 .idea/
 *.swp
 *~
