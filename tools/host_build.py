@@ -41,15 +41,15 @@ OUT_DIR = os.path.join(ROOT, "build", "host")
 # 将来新增业务模块在这里加；不要为了 Host 复制一份"能编的版本"，
 # 那样测试和被交付的代码就是两份，等于没测。
 APP_SRCS = [
-	"app/app/src/bcm_sig.c",
-	"app/app/src/bcm_sig_cfg.c",
-	"app/app/src/bcm_biz.c",
-	"app/app/src/led_biz.c",
-	"app/app/src/rx_mon.c",
-	"app/app/src/rte.c",
-	"app/app/src/rte_cfg.c",
+	"app/app/src/services/signals/bcm_sig.c",
+	"app/app/src/services/signals/bcm_sig_cfg.c",
+	"app/app/src/features/bcm_biz.c",
+	"app/app/src/features/led_biz.c",
+	"app/app/src/services/signals/rx_mon.c",
+	"app/app/src/rte/rte.c",
+	"app/app/src/rte/rte_cfg.c",
 	# RTE 的 DIN/AIN/DOUT 端口直接走 IoHwAb，Host 侧用内存后端
-	"app/app/src/iohwab.c",
+	"app/app/src/services/io/iohwab.c",
 	"app/platform/host/test/iohwab_host_ops.c",
 	"app/platform/cvm0146/src/config/Board/GEN/IoHwAb_Cfg.c",
 ]
@@ -81,25 +81,25 @@ TESTS = [
 	# IoHwAb V1.0：Core 与目标板编同一份源码，后端换成内存模拟。
 	# 依赖 Board 生成物（IoHwAb_Cfg.c），先跑一次 build 或 tools/config.py gen。
 	("iohwab", "app/platform/host/test/test_iohwab.c",
-	 ["app/app/src/iohwab.c",
+	 ["app/app/src/services/io/iohwab.c",
 	  "app/platform/host/test/iohwab_host_ops.c",
 	  "app/platform/cvm0146/src/config/Board/GEN/IoHwAb_Cfg.c"],
 	 ["app/platform/cvm0146/src/config/Board/GEN"], []),
 	# ADC 采样调度：完成才发布/超时丢弃，Host 替身模拟转换延迟
 	("adc_sampler", "app/platform/host/test/test_adc_sampler.c",
-	 ["app/app/src/adc_sampler.c",
+	 ["app/app/src/services/io/adc_sampler.c",
 	  "app/platform/host/test/adc_sampler_host_ops.c"],
 	 [], []),
 	# MuxManager：状态机与 IoHwAb 胶水一起编，Host 替身模拟 ABC/COM/ADC 时序
 	("mux", "app/platform/host/test/test_mux.c",
-	 ["app/app/src/mux.c",
-	  "app/app/src/iohwab_mux.c",
+	 ["app/app/src/services/io/mux.c",
+	  "app/app/src/services/io/iohwab_mux.c",
 	  "app/platform/host/test/mux_host_ops.c"],
 	 [], []),
 	# 10.5 runnable 调度表：真实配置（Board.json rte.schedule）驱动替身 runnable，
 	# 验证顺序与分频；多周期/变体配置在 tools/rte_sched_check.py
 	("sched", "app/platform/host/test/test_sched.c",
-	 ["app/app/src/rte_sched.c"],
+	 ["app/app/src/rte/rte_sched.c"],
 	 ["app/platform/cvm0146/src/config/Board/GEN"], []),
 ]
 
@@ -109,7 +109,9 @@ STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_
 
 INCLUDES = [
 	"app/include",
-	"app/app/src",
+	"app/app/src/features",
+	"app/app/src/rte",
+	"app/app/src/services/signals",
 	"app/platform/host/include",
 	"infras/include",
 	"app/platform/cvm0146/src/config",

@@ -55,7 +55,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # - GEN/Rte_Schedule.h：应用 runnable 调度表（10.5，Board.json 生成）——
 #   注册进去后，正向检查同样管住"应用 runnable 被写回 main.c 直接调"
 SCHED_TABLES = [
-	"app/app/src/EcuM_Cfg.c",
+	"app/app/src/runtime/EcuM_Cfg.c",
 	"app/platform/cvm0146/src/config/Board/GEN/Rte_Schedule.h",
 ]
 
@@ -66,14 +66,14 @@ SCHED_PATTERNS = [
 ]
 
 # 主循环文件 —— 这里的直接调用与调度表叠加即为重复调度
-MAIN_FILE = "app/app/src/main.c"
+MAIN_FILE = "app/app/src/runtime/main.c"
 
 # 允许的"等待型"调用：(相对路径, 所在函数)
 # 收取条件：处于有超时的阻塞循环里，目的是推进同一模块，不是周期调度。
 WAIT_LOOP_OK = {
 	("app/app/src/can_test.c", "CanTest_Burst"),          # burst 期间推进存储，否则作业卡 1 s
 	("app/app/src/storage_app.c", "Storage_WaitIdle"),    # 等空闲必须自己驱动引擎
-	("app/app/src/ecum_callout.c", "EcuM_MemoryService"),  # 服务型，EcuM_EnsureMemoryIdle 用
+	("app/app/src/runtime/ecum_callout.c", "EcuM_MemoryService"),  # 服务型，EcuM_EnsureMemoryIdle 用
 	("app/boot/src/main.c", "Boot_NvmWaitIdle"),          # boot 的存储等待，同上
 	("app/boot/src/main.c", "Boot_NvmRead"),              # boot 读块时轮询作业完成
 	("app/boot/src/main.c", "Boot_UdsLoop"),              # boot 是阻塞式诊断循环，不走 EcuM 表

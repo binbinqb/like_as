@@ -14,7 +14,7 @@
 | 位序搞反 | 11 个灯全是乱的，但每个值都在合法域 0..3 内，无任何告警 |
 
 所以判据不是"有帧发出来"，而是**整帧 8 字节精确相等**。四个状态各一组
-期望值，全部手算（推导见 `app/app/src/cmd/bcm_cmd.c` 的 BCMCMD_EXPECT）。
+期望值，全部手算（推导见 `app/app/src/bench/cmd/bcm_cmd.c` 的 BCMCMD_EXPECT）。
 
 ## 手算依据
 

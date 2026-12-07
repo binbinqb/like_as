@@ -4,7 +4,7 @@
  *
  * @details @section IOHWABAC_WHY 为什么和 Core 分开
  *
- *          `app/app/src/iohwab.c` 是**芯片无关**的核心，Host 测试编同一份；
+ *          `app/app/src/services/io/iohwab.c` 是**芯片无关**的核心，Host 测试编同一份；
  *          本文件只在 Target 构建里参与编译，是"能力 ops"落到 CVM0146
  *          HAL 的唯一位置。换 MCU 只改本文件，Core 与业务不动。
  *

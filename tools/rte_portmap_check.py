@@ -50,19 +50,20 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import generator.BcmRte as R  # noqa: E402
+from host_build import find_gcc  # noqa: E402
 
 BOARD_JSON = os.path.join(ROOT, "app", "platform", "cvm0146", "src",
                           "config", "Board", "Board.json")
 GEN_H = os.path.join(ROOT, "app", "platform", "cvm0146", "src",
                      "config", "Board", "GEN", "Rte_Ports.h")
-BIZ_C = os.path.join(ROOT, "app", "app", "src", "bcm_biz.c")
-BIZ_H = os.path.join(ROOT, "app", "app", "src", "bcm_biz.h")
+BIZ_C = os.path.join(ROOT, "app", "app", "src", "features", "bcm_biz.c")
+BIZ_H = os.path.join(ROOT, "app", "app", "src", "features", "bcm_biz.h")
 # 10.6 起有第二个业务组件：LED 闭环（同样必须只认端口名）
-LED_BIZ_C = os.path.join(ROOT, "app", "app", "src", "led_biz.c")
-LED_BIZ_H = os.path.join(ROOT, "app", "app", "src", "led_biz.h")
+LED_BIZ_C = os.path.join(ROOT, "app", "app", "src", "features", "led_biz.c")
+LED_BIZ_H = os.path.join(ROOT, "app", "app", "src", "features", "led_biz.h")
 
-CC = "C:/soft/mingw64/bin/gcc.exe"
-NM = "C:/soft/mingw64/bin/nm.exe"
+CC = find_gcc()
+NM = os.path.join(os.path.dirname(CC), "nm.exe" if os.name == "nt" else "nm") if CC else None
 
 # 业务层**禁止**出现的下层符号前缀（P1）
 FORBIDDEN = [
@@ -273,8 +274,11 @@ def main():
 		      len(chg_idx) >= 1, "变化=%s" % chg_idx)
 
 		# ---- P3 同一份业务源，用变体头编译 ----
+		if CC is None or not os.path.isfile(NM):
+			print("[ERROR] 找不到 Host GCC 或同一工具链的 nm，无法验证端口变体")
+			return 2
 		incs = [os.path.join(ROOT, "app", "include"),
-		        os.path.join(ROOT, "app", "app", "src"),
+		        os.path.join(ROOT, "app", "app", "src", "rte"),
 		        os.path.join(ROOT, "infras", "include"),
 		        d]
 		ok, msg = compile_obj(BIZ_C, incs, None, syntax_only=True)

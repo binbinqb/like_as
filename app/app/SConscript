@@ -23,12 +23,19 @@ LINKER_DIR = os.path.normpath(
 # ⚠ Glob 必须在**模块级别**取，不能写在 config() 里：
 # config() 执行时 cwd 已经是 variant_dir（build/nt/...），那里没有源码副本
 # （duplicate=0），Glob 会返回空 → 链接时 "undefined reference to main"。
-# cmd/ 子目录：每个命令文件一条 `SH_EXPORT_CMD`。
+# bench/cmd/ 子目录：每个命令文件一条 `SH_EXPORT_CMD`。
 # 命令开关在 config/Shell/Shell.json 的 disabledCmds：本文件把它转成
 # `-DSH_DISABLE_CMD_<NAME>`，命令文件整体条件编译。
 # **为什么在 SConscript 而不是生成头里**：SCons 对 CPPDEFINES 变化一定会重编，
 # 而生成头的依赖追踪在 variant_dir 下不可靠（实测改 JSON 不触发重编）。
-objs = Glob("src/*.c") + Glob("src/cmd/*.c")
+APP_SOURCE_DIRS = ["src/runtime", "src/features", "src/rte",
+                   "src/services/signals", "src/services/io", "src/bench"]
+# 这三个文件仍同时承载运行和台架职责，按原入口编译。
+objs = [File("src/" + name) for name in ("can_test.c", "com_app.c", "storage_app.c")]
+for source_dir in APP_SOURCE_DIRS:
+    objs.extend(Glob(source_dir + "/*.c"))
+objs.sort(key=lambda source: source.name)
+objs.extend(Glob("src/bench/cmd/*.c"))
 
 SHELL_CFG_JSON = os.path.join(CWD, os.pardir, "platform", "cvm0146",
                               "src", "config", "Shell", "Shell.json")
@@ -48,7 +55,9 @@ APP_LIBS = ["Cvm0146", "Shell", "CanIf", "PduR", "CanTp", "Dcm", "NvM", "Dem", "
 
 # $Cvm0146 由平台库的 self.include 注册；$INFRAS 由 infras/SConscript 注册；
 # $Xxx_Cfg 由平台库的 RegisterConfig 注册（都在构建时解析，与脚本执行顺序无关）。
-APP_CPPPATH = ["$Cvm0146", "$INFRAS", "$Shell", "$Shell_Cfg", "$Board_Cfg", "$Shell_Cfg", "$Can_Cfg", "$CanIf_Cfg", "$CanTp_Cfg",
+# Windows 下项目的 rte.h 与 infras 的 Rte.h 同名，项目目录要先搜索。
+APP_CPPPATH = [os.path.join(CWD, source_dir) for source_dir in APP_SOURCE_DIRS]
+APP_CPPPATH += ["$Cvm0146", "$INFRAS", "$Shell", "$Shell_Cfg", "$Board_Cfg", "$Shell_Cfg", "$Can_Cfg", "$CanIf_Cfg", "$CanTp_Cfg",
                "$Dcm_Cfg", "$PduR_Cfg", "$Dio_Cfg", "$Port_Cfg", "$NvM_Cfg",
                "$Dem_Cfg", "$CanNm_Cfg", "$Nm_Cfg", "$Com_Cfg",
                "$ComM_Cfg", "$CanSM_Cfg",
@@ -58,8 +67,7 @@ APP_CPPPATH = ["$Cvm0146", "$INFRAS", "$Shell", "$Shell_Cfg", "$Board_Cfg", "$Sh
                # （`Com_Priv.h`）。Com 库自己把 CWD 加进了它的私有 CPPPATH，
                # 但不对外导出 —— 这里显式加，只影响 app 的编译单元。
                os.path.join(CWD, "..", "..", "infras", "communication", "Com"),
-               # 本应用源码目录：cmd/ 子目录里的命令文件要 include
-               # 上层目录的 xxx_Cfg.h（如 EcuM_Cfg.h），靠它兜住
+               # 过渡文件头与各应用分组的跨组接口。
                os.path.join(CWD, "src"),
                # IoHwAb 的生成配置与 Board_Cfg.h 同目录（Board/GEN）：
                # $Board_Cfg 已覆盖，这里不再重复加路径

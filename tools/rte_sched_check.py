@@ -40,8 +40,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import generator.BcmRte as R  # noqa: E402
-
-CC = "C:/soft/mingw64/bin/gcc.exe"
+from host_build import find_gcc  # noqa: E402
 
 results = []
 
@@ -177,6 +176,10 @@ def main():
 		      and ("((Rte_SchedFunc)0)" in hdr))
 
 	# ---- 变体运行：同一份 rte_sched.c，不同配置 ----
+	cc = find_gcc()
+	if cc is None:
+		print("[ERROR] 找不到 Host GCC，无法运行调度变体")
+		return 2
 	var_cfg = base_cfg([
 		{"func": "B_Task", "period_ms": 20},   # 故意把 B 放最前：顺序必须跟着配置走
 		{"func": "C_Task", "period_ms": 30},
@@ -188,11 +191,11 @@ def main():
 		exe = os.path.join(d, "sched_var.exe")
 		with io.open(test_c, "w", encoding="utf-8", newline="\n") as f:
 			f.write(VAR_TEST_C)   # 替身 runnable（A/B/C_Task）与断言都在这里
-		inc = ["-I", d, "-I", os.path.join(ROOT, "app", "app", "src"),
+		inc = ["-I", d, "-I", os.path.join(ROOT, "app", "app", "src", "rte"),
 		       "-I", os.path.join(ROOT, "app", "include"),
 		       "-I", os.path.join(ROOT, "infras", "include")]
-		p = subprocess.run([CC, "-std=c99", "-Wall", "-Wextra"] + inc
-		                   + [os.path.join(ROOT, "app", "app", "src", "rte_sched.c"),
+		p = subprocess.run([cc, "-std=c99", "-Wall", "-Wextra"] + inc
+		                   + [os.path.join(ROOT, "app", "app", "src", "rte", "rte_sched.c"),
 		                      test_c, "-o", exe],
 		                   capture_output=True, text=True)
 		ok = (p.returncode == 0)

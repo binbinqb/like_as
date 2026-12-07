@@ -73,9 +73,9 @@ GEN_JSON = [
 
 # 反向断言对象：这几个文件永远不许被生成器覆盖
 HANDWRITTEN_MUST_CLEAN = [
-	os.path.join(APP_SRC, "main.c"),
-	os.path.join(APP_SRC, "EcuM_Cfg.c"),
-	os.path.join(APP_SRC, "bcm_sig_cfg.c"),
+	os.path.join(APP_SRC, "runtime", "main.c"),
+	os.path.join(APP_SRC, "runtime", "EcuM_Cfg.c"),
+	os.path.join(APP_SRC, "services", "signals", "bcm_sig_cfg.c"),
 	os.path.join(CFG, "CanTp_Cfg.c"),
 	os.path.join(CFG, "Dcm_Cfg.c"),
 ]
