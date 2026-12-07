@@ -135,6 +135,10 @@ static const CanHw_MsgCfgType CanHw_MsgCfgs0[] = {
 	/* Com 测试报文：与 mb14 配对，避免注入测试与自发报文撞车。int 必须为 true（同 NM_TX）：否则 0x200 只出首帧，Com 的 bTxRetry 永远为 1。 */
 	{ 13u, 1u,       0x200u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb13 COM_TX       TX 0x200 */
 	{ 14u, 1u,       0x201u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb14 COM_RX       RX 0x201 */
+	{ 15u, 1u,       0x770u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb15 MINIMAL_KVASER_RX RX 0x770 */
+	{ 16u, 1u,       0x701u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb16 MINIMAL_KVASER_ACK_RX RX 0x701 */
+	{ 17u, 1u,       0x771u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb17 MINIMAL_EVB_ACK_TX TX 0x771 */
+	{ 18u, 1u,       0x700u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb18 MINIMAL_EVB_TX TX 0x700 */
 };
 /* @generated END: CAN0 mailboxes */
 
@@ -202,5 +206,7 @@ const CanHw_HohType CanHw_Hohs[CAN_HW_HOH_NUM] = {
 	{ 1u,  5u,  0x18FDCD21u, 8u },   /**< HTH9  CAN1 mb5  TX_OWW       0x18FDCD21 */
 	{ 1u,  6u,  0x18FE4E21u, 8u },   /**< HTH10 CAN1 mb6  TX_DOOR      0x18FE4E21 */
 	{ 1u,  7u,  0x18FECA21u, 8u },   /**< HTH11 CAN1 mb7  TX_DM1       0x18FECA21 */
+	{ 0u, 17u,       0x771u, 8u },   /**< HTH12 CAN0 mb17 MINIMAL_EVB_ACK_TX 0x771 */
+	{ 0u, 18u,       0x700u, 8u },   /**< HTH13 CAN0 mb18 MINIMAL_EVB_TX 0x700 */
 };
 /* @generated END: HTH table */

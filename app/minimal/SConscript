@@ -1,0 +1,26 @@
+import os
+
+from building import *
+
+
+CWD = GetCurrentDir()
+LINKER = os.path.join(CWD, "..", "platform", "cvm0146", "sdk", "linker",
+                      "CVM0146_flash.ld")
+SOURCES = Glob("src/*.c") + Glob("config/*.c")
+RegisterCPPPATH("$CanIf_Cfg", os.path.join(CWD, "config"))
+
+
+@register_application
+class ApplicationMinimal(Application):
+    def config(self):
+        self.LIBS = ["Cvm0146", "CanIf"]
+        self.CPPPATH = [os.path.join(CWD, "config"), os.path.join(CWD, "include"), "$Cvm0146", "$INFRAS", "$Shell", "$Shell_Cfg",
+                        "$Can_Cfg", "$Dio_Cfg"]
+        self.CPPPATH += [os.path.join(CWD, "..", "..", "infras", "communication", "CanIf")]
+        self.Append(CPPDEFINES=["USE_PORT", "USE_DIO"])
+        self.source = SOURCES
+        self.Append(LINKFLAGS=[
+            "-nostartfiles",
+            "-T", os.path.normpath(LINKER),
+            "-Wl,-Map,%s/Minimal.map" % BUILD_DIR,
+        ])

@@ -122,7 +122,7 @@ class LibraryCvm0146(Library):
         # D1 第二步起 boot 也链 Can / Dio（刷写要走 CAN、收发器 STB 要用 Dio）。
         # boot 用**显式路径**而不是 `$Can` 变量：不依赖注册顺序，也不会因为
         # 库名变化而静默失效。app 沿用原写法（已验证，不折腾）。
-        if appName == "Boot":
+        if appName in ("Boot", "Minimal"):
             _infras = os.path.join(CWD, os.pardir, os.pardir, os.pardir, "infras")
             self.CPPPATH += [os.path.join(_infras, "mcal", "Can"),
                              os.path.join(_infras, "mcal", "Dio"),
@@ -156,7 +156,7 @@ class LibraryCvm0146(Library):
         # 构建时才注册成 CPPPATH 变量 —— boot 不链接它们，硬编就会报
         # "Can_Priv.h: No such file or directory"。
         # 顺带也省掉一堆无用目标文件。
-        if appName == "Boot":
+        if appName in ("Boot", "Minimal"):
             # `Platform_Init()` 走精简版驱动初始化：只填 clock/flash/power/reset/uart
             # 五个句柄，避免 `Mcu_Init()` 把 20 多个外设驱动全部拉进 boot 区。
             self.Append(CPPDEFINES=["PLATFORM_BOOT_MINIMAL"])
@@ -172,9 +172,12 @@ class LibraryCvm0146(Library):
             # perf_mon.c：A6 给 platform_cvm0146.c 的 SysTick 加了
             # PerfMon_TickIsr / PerfMon_TickResync 调用。boot 也编这份平台
             # 代码，却漏了这两个实现 —— 链接期 undefined reference。
-            keep = ("platform_cvm0146.c", "FlashAc.c", "BootMeta.c",
-                    "FeeAc.c", "CanAc.c", "FlashLoader.c",
-                    "PortAc.c", "DioAc.c", "perf_mon.c")
+            if appName == "Boot":
+                keep = ("platform_cvm0146.c", "FlashAc.c", "BootMeta.c",
+                        "FeeAc.c", "CanAc.c", "FlashLoader.c",
+                        "PortAc.c", "DioAc.c", "perf_mon.c")
+            else:
+                keep = ("platform_cvm0146.c", "PortAc.c", "DioAc.c", "CanAc.c", "perf_mon.c")
             self.source = [o for o in acObjs if os.path.basename(str(o)) in keep] + sdkObjs
         else:
             self.source = list(objs) + _board_srcs
@@ -205,11 +208,11 @@ class LibraryCvm0146(Library):
         for libName, cfg in cfgs.items():
             _cfgDir = os.path.dirname(str(cfg[0]))
 
-            if appName != "Boot":
+            if appName not in ("Boot", "Minimal"):
                 self.LIBS += [libName]
                 # 把 cfg 源编进对应模块库（库拿到配置头路径 + USE_<NAME> 宏）
                 self.RegisterConfig(libName, cfg)
-            elif libName in _BOOT_OWN_CFG:
+            elif appName == "Boot" and libName in _BOOT_OWN_CFG:
                 # ------------------------------------------------------------------
                 # boot 有自己的版本（`app/boot/config/*_Cfg.c`）。
                 # 若照常 RegisterConfig，app 的 `Dcm_Cfg.c` 会被编进 Dcm 库，
@@ -221,11 +224,16 @@ class LibraryCvm0146(Library):
                 RegisterCPPPATH("$%s_Cfg" % libName, _cfgDir, True)
                 if "$%s_Cfg" % libName not in self.CPPPATH:
                     self.CPPPATH.append("$%s_Cfg" % libName)
-            else:
+            elif appName == "Boot":
                 # boot 复用 app 的 cfg（Can / Dio / Port / NvM / MemEngine / …）。
                 # 这些表只有一份真源，编进对应模块库即可 —— boot 链接那个库
                 # 就自动拿到配置（和 app 完全一样的字节，不会漂移）。
                 self.RegisterConfig(libName, cfg)
+            elif libName in ("Can", "Dio", "Port", "Shell"):
+                self.LIBS += [libName]
+                self.RegisterConfig(libName, cfg)
+            else:
+                continue
 
             # USE_<NAME> 宏对 boot 同样要定义：它会影响模块结构体的字段数
             # （典型：`USE_NVM` 决定 `Dcm_ConfigType` 尾部有没有 SecurityNvMBlkId），

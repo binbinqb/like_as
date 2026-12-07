@@ -33,6 +33,15 @@
 			"presentation": { "clear": true }
 		},
 		{
+			"label": "build Minimal",
+			"type": "shell",
+			"command": "${workspaceFolder}/build.bat",
+			"args": ["--app=Minimal"],
+			"options": { "cwd": "${workspaceFolder}" },
+			"problemMatcher": "$gcc",
+			"presentation": { "clear": true }
+		},
+		{
 			// 改了生成器 / DBC / 编译宏之后跑一次，刷新 clangd / cpptools 索引
 			"label": "gen compdb",
 			"type": "shell",
@@ -42,19 +51,27 @@
 			"problemMatcher": []
 		},
 		{
-			// 烧写走已验证的 IAR CSpyBat 路径（tools/flash.py），与 Bcm_Frame 台架一致
-			"label": "flash App (CSpyBat)",
+			// 本机无 IAR 时使用已验证的 J-Link + GNU GDB 下载流程
+			"label": "flash App (J-Link)",
 			"type": "shell",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/flash.py", "--run"],
+			"args": ["tools/flash_jlink.py", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		},
 		{
-			"label": "flash Boot (CSpyBat)",
+			"label": "flash Boot (J-Link)",
 			"type": "shell",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/flash.py", "--elf", "build/nt/CM4GCC/Boot/Boot.exe", "--run"],
+			"args": ["tools/flash_jlink.py", "--elf", "build/nt/CM4GCC/Boot/Boot.exe", "--run"],
+			"options": { "cwd": "${workspaceFolder}" },
+			"problemMatcher": []
+		},
+		{
+			"label": "flash Minimal (J-Link)",
+			"type": "shell",
+			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
+			"args": ["tools/flash_jlink.py", "--elf", "build/nt/CM4GCC/Minimal/Minimal.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		}

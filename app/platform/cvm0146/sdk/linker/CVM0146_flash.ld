@@ -77,6 +77,9 @@ SECTIONS
     . = ALIGN(4);
     *(.text)                 /* .text sections (code) */
     *(.text*)                /* .text* sections (code) */
+    __start_hal_sh_cmd = .;
+    KEEP(*(hal_sh_cmd))
+    __stop_hal_sh_cmd = .;
     *(.rodata)               /* .rodata sections (constants, strings, etc.) */
     *(.rodata*)              /* .rodata* sections (constants, strings, etc.) */
     *(.glue_7)               /* glue arm to thumb code */
