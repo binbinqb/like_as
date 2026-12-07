@@ -46,8 +46,9 @@ RE_SRC = re.compile(r"(\S+\.c)$")
 def _scons(args, timeout=600):
 	"""跑一次 scons，返回 stdout+stderr。"""
 	env = dict(os.environ)
-	env.setdefault("ARMGCC", r"C:\soft\gcc\10.3.1")
+	env.setdefault("ARMGCC", r"C:\app\GCC\10.3.1")
 	env.setdefault("ARMGCC_VERSION", "10.3.1")
+	env["PATH"] = os.path.join(env["ARMGCC"], "bin") + os.pathsep + env.get("PATH", "")
 	cmd = [sys.executable, "-m", "SCons"] + args
 	p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
 					   env=env, timeout=timeout, stdin=subprocess.DEVNULL)

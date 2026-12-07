@@ -7,7 +7,7 @@
 #
 # 前提：已装 clangd（VSCode 的 clangd 扩展首次使用会提示安装）。
 CompileFlags:
-  Compiler: C:/soft/gcc/10.3.1/bin/arm-none-eabi-gcc
+  Compiler: C:/app/GCC/10.3.1/bin/arm-none-eabi-gcc.exe
 
 Diagnostics:
   UnusedIncludes: None

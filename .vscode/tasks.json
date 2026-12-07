@@ -1,5 +1,5 @@
 {
-	// 编译 / 索引 / 烧写任务。工具链版本与解释器全部沿用 build.bat 的固定值，
+	// 编译 / 索引 / 烧写任务。编译任务调用 build.bat，Python 工具使用本机 Python 3.12，
 	// 这里不做任何"第二个构建入口"，避免与 SCons 依赖图分叉。
 	"version": "2.0.0",
 	"tasks": [
@@ -36,7 +36,7 @@
 			// 改了生成器 / DBC / 编译宏之后跑一次，刷新 clangd / cpptools 索引
 			"label": "gen compdb",
 			"type": "shell",
-			"command": "C:/Users/qingb/AppData/Local/Programs/Python/Python312/python.exe",
+			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
 			"args": ["tools/gen_compdb.py"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
@@ -45,7 +45,7 @@
 			// 烧写走已验证的 IAR CSpyBat 路径（tools/flash.py），与 Bcm_Frame 台架一致
 			"label": "flash App (CSpyBat)",
 			"type": "shell",
-			"command": "C:/Users/qingb/AppData/Local/Programs/Python/Python312/python.exe",
+			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
 			"args": ["tools/flash.py", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
@@ -53,7 +53,7 @@
 		{
 			"label": "flash Boot (CSpyBat)",
 			"type": "shell",
-			"command": "C:/Users/qingb/AppData/Local/Programs/Python/Python312/python.exe",
+			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
 			"args": ["tools/flash.py", "--elf", "build/nt/CM4GCC/Boot/Boot.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []

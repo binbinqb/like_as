@@ -6,13 +6,13 @@
 
 | 项 | 值 | 说明 |
 |---|---|---|
-| VSCode | 1.146.0 | — |
-| 工具链 | `C:\soft\gcc\10.3.1`（arm-none-eabi 10.3.1） | gdb 也在其 `bin\` 下 |
+| VSCode | 1.149.0 | — |
+| 工具链 | `C:\app\GCC\10.3.1`（arm-none-eabi 10.3.1） | gdb 也在其 `bin\` 下 |
 | 构建入口 | `build.bat`（唯一入口，勿另造） | 内部 `python -m SCons --cpl=CM4GCC`，Python 固定 3.12 |
 | 构建产物 | `build/nt/CM4GCC/<App>/<App>.exe` / `.map` / `.s19` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
 | J-Link | V9（S/N 602717758），驱动 7.56 | 授权含 FlashDL / GDB |
 | 器件包 | `C:\Program Files\SEGGER\JLink\Devices\CVA_BLUE_WHALE\CVM01xx\` | `CVM0146_PFLASH.FLM` / `DFLASH.FLM` / `JLinkScript` |
-| SVD | `H:\chip-doc\MCU\曦华科技-水木蓝鲸CVM014x\CVA_MCU_SDK_M01xx+++CDS\...\utilities\SVD\CVM014x.svd` | 已写进 launch.json，调试时可看外设寄存器 |
+| SVD | `%LOCALAPPDATA%\CVA\CVM014x.svd` | 已写进 launch.json，调试时可看外设寄存器 |
 | 索引引擎 | **clangd（独占）** | cpptools 已卸载；靠根目录 `compile_commands.json` + `.clangd`（query-driver） |
 
 VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-viewer / memory-view / rtos-views / debug-tracker）、`clangd`、`hexeditor`、`gnu-mapfiles`、`python`。串口日志另装 `ms-vscode.vscode-serial-monitor`（可选）。

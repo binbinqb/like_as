@@ -26,7 +26,7 @@
 
 @warning **"bus-off 自动恢复"没有在总线上真的造出来。**
          M5 已经确认实验室单节点造不出 bus-off（ISO 11898-1 §7.1.3：
-         error passive 下 ACK 错误不再累加 TEC，见 README「M5 的三个硬事实」①）。
+         error passive 下 ACK 错误不再累加 TEC，见 doc/历史验收记录.md「M5 的三个硬事实」①）。
          所以这里验的是**恢复所用的那条路径**（STOPPED→STARTED 可逆），
          而不是"真的 bus-off 之后自己回来"。两者差别必须在文档里写清楚。
 

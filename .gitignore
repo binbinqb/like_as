@@ -59,9 +59,6 @@ tools/generator/.gendb.pkl
 # 配置生成的 stamp 节点（SCons Command 的 target，用来表达这批输入已处理过）。
 # 它是构建中间物，换机器/清构建都会重建。
 /.gen.stamp
-# 配置生成的 stamp 节点（SCons Command 的 target，用来表达这批输入已处理过）。
-# 它是构建中间物，换机器/清构建都会重建。
-/.gen.stamp
 tools/generator/dbc/parsetab.py
 tools/generator/dbc/parser.out
 tools/generator/dbc/*.out
@@ -98,9 +95,12 @@ app/platform/cvm0146/src/config/dbc/*.dbc
 # 用 /* 而不是 / ：否则父目录整体被忽略，子文件无法用 ! 反向包含
 .vscode/*
 # 编译任务与 J-Link 调试配置属于工程资产，随库走（同 .clangd 的既有惯例）；
-# 其余（settings.json 等本机偏好）仍忽略
+# 工作区的 clangd 配置也随项目分发
 !.vscode/tasks.json
 !.vscode/launch.json
+!.vscode/settings.json
+# clangd 本地索引
+/.cache/clangd/
 .idea/
 *.swp
 *~

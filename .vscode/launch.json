@@ -17,11 +17,13 @@
 			"request": "launch",
 			"servertype": "jlink",
 			"device": "CVM0146",
-			"interface": "swd",
+			"interface": "jtag",
 			"executable": "${workspaceFolder}/build/nt/CM4GCC/App/App.exe",
-			"serverpath": "C:/Program Files/SEGGER/JLink/JLinkGDBServerCL.exe",
-			"gdbPath": "C:/soft/gcc/10.3.1/bin/arm-none-eabi-gdb.exe",
-			"svdFile": "H:/chip-doc/MCU/曦华科技-水木蓝鲸CVM014x/CVA_MCU_SDK_M01xx+++CDS/CVA_MCU_SDK_M01xx_2/utilities/SVD/CVM014x.svd",
+			"serverpath": "C:/app/Jlink/JLink_V898/JLinkGDBServerCL.exe",
+			"serverArgs": ["-jtagconf", "-1,-1"],
+			"armToolchainPath": "C:/app/GCC/10.3.1/bin",
+			"gdbPath": "C:/app/GCC/10.3.1/bin/arm-none-eabi-gdb.exe",
+			"svdFile": "${env:LOCALAPPDATA}/CVA/CVM014x.svd",
 			"preLaunchTask": "build App",
 			"runToEntryPoint": "main",
 			"postLaunchCommands": []
@@ -32,11 +34,13 @@
 			"request": "launch",
 			"servertype": "jlink",
 			"device": "CVM0146",
-			"interface": "swd",
+			"interface": "jtag",
 			"executable": "${workspaceFolder}/build/nt/CM4GCC/Boot/Boot.exe",
-			"serverpath": "C:/Program Files/SEGGER/JLink/JLinkGDBServerCL.exe",
-			"gdbPath": "C:/soft/gcc/10.3.1/bin/arm-none-eabi-gdb.exe",
-			"svdFile": "H:/chip-doc/MCU/曦华科技-水木蓝鲸CVM014x/CVA_MCU_SDK_M01xx+++CDS/CVA_MCU_SDK_M01xx_2/utilities/SVD/CVM014x.svd",
+			"serverpath": "C:/app/Jlink/JLink_V898/JLinkGDBServerCL.exe",
+			"serverArgs": ["-jtagconf", "-1,-1"],
+			"armToolchainPath": "C:/app/GCC/10.3.1/bin",
+			"gdbPath": "C:/app/GCC/10.3.1/bin/arm-none-eabi-gdb.exe",
+			"svdFile": "${env:LOCALAPPDATA}/CVA/CVM014x.svd",
 			"preLaunchTask": "build Boot",
 			"runToEntryPoint": "main",
 			"postLaunchCommands": []
@@ -49,11 +53,13 @@
 			"request": "attach",
 			"servertype": "jlink",
 			"device": "CVM0146",
-			"interface": "swd",
+			"interface": "jtag",
 			"executable": "${workspaceFolder}/build/nt/CM4GCC/App/App.exe",
-			"serverpath": "C:/Program Files/SEGGER/JLink/JLinkGDBServerCL.exe",
-			"gdbPath": "C:/soft/gcc/10.3.1/bin/arm-none-eabi-gdb.exe",
-			"svdFile": "H:/chip-doc/MCU/曦华科技-水木蓝鲸CVM014x/CVA_MCU_SDK_M01xx+++CDS/CVA_MCU_SDK_M01xx_2/utilities/SVD/CVM014x.svd"
+			"serverpath": "C:/app/Jlink/JLink_V898/JLinkGDBServerCL.exe",
+			"serverArgs": ["-jtagconf", "-1,-1"],
+			"armToolchainPath": "C:/app/GCC/10.3.1/bin",
+			"gdbPath": "C:/app/GCC/10.3.1/bin/arm-none-eabi-gdb.exe",
+			"svdFile": "${env:LOCALAPPDATA}/CVA/CVM014x.svd"
 		}
 	]
 }
