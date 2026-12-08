@@ -18,6 +18,8 @@
 	单独创建的，不在 DefaultEnvironment 上），所以走 `scons -n --verbose`
 	打印出真实编译命令，再解析成 JSON。这也是 `compiledb` 这类工具的通用做法。
 
+默认 App 从 CMake 编译数据库读取。显式指定旧目标时使用下述 SCons 流程。
+
 用法：
 	python tools/gen_compdb.py              # 生成到仓库根
 	python tools/gen_compdb.py --out d.json
@@ -35,6 +37,8 @@ import re
 import shlex
 import subprocess
 import sys
+
+from gen_gate import APP_BUILD_REL
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -111,8 +115,16 @@ def main():
 	ap.add_argument("--out", default=os.path.join(ROOT, "compile_commands.json"))
 	a = ap.parse_args()
 
-	out = run_scons(a.app, a.cpl)
-	entries = parse(out)
+	if a.app == "App" and a.cpl == "CM4GCC":
+		result = subprocess.run(
+			[sys.executable, "-B", os.path.join(ROOT, "tools", "build_firmware.py"),
+			 "--app=App", "--generate"], cwd=ROOT)
+		if result.returncode:
+			return result.returncode
+		with open(os.path.join(ROOT, APP_BUILD_REL, "compile_commands.json"), encoding="utf-8") as fh:
+			entries = json.load(fh)
+	else:
+		entries = parse(run_scons(a.app, a.cpl))
 	if not entries:
 		raise SystemExit("没解析到编译命令。先确认 `build.bat` 能正常构建。")
 

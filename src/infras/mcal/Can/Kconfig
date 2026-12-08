@@ -1,0 +1,73 @@
+# CAN MCAL driver configuration
+#
+# This file owns both the module switch and the driver's internal options, so
+# that adding a BSW capability means adding a directory with its own Kconfig
+# and one `source` line in the root Kconfig. The root file never grows a new
+# block per driver.
+#
+# Only real build-time choices belong here. Three things must NOT be turned
+# into symbols:
+#   - include guards (_CAN_H_, CAN_PRIV_H) and __cplusplus wrappers
+#   - module switches owned by another module (USE_PORT, USE_SHELL): can.c
+#     reacts to them, it does not define them
+#   - defaultable constants (STDIO_TX_CANID 0x7FF, TRACE_TX_CANID 0x7FD):
+#     those are values, not switches, and stay in the parameter layer
+#
+# Every option defaults to n, which reproduces the current cvm0146_evb build
+# exactly. Enabling one changes struct layout or enum values, so it needs the
+# matching fields in Can_Cfg.h and a bench run.
+
+config MODULE_CAN
+	bool "CAN MCAL driver"
+	default y
+	depends on FEATURE_CAN
+	help
+	  AUTOSAR CAN driver state machine and DET checks. Transmit and receive
+	  live in the platform layer (src/platform/<name>/src/CanAc.c), not here.
+
+if MODULE_CAN
+
+menu "CAN driver options"
+
+config CAN_VERSION_422
+	bool "AUTOSAR CAN 4.2.2 controller states"
+	default n
+	help
+	  Selects the RH850-style CAN_CS_* encoding in Can_GeneralTypes.h, where
+	  CAN_CS_UNINIT is 0xFF and CAN_CS_STARTED is 0. The default (n) uses the
+	  AUTOSAR 4.3.x encoding 0..3, which is what the CVM0146 port expects.
+
+config CAN_USE_CTRL_AC_GLOBAL
+	bool "Single global controller access object"
+	default n
+	help
+	  Lets Can.c keep one process-wide CtrlAc object instead of an object per
+	  channel. Requires the corresponding accessors in Can_Cfg.h.
+
+config CAN_USE_CTRL_AC_CONTEXT_TYPE
+	bool "Per-channel CtrlAc context"
+	default n
+	help
+	  Adds an acCtx field of type Can_CtrlAcContextType to
+	  Can_ChannelContextType. That type must be defined in Can_Cfg.h, so
+	  enabling this without the generated config fails to compile.
+
+config CAN_USE_CTRL_AC_CONFIG_TYPE
+	bool "Per-channel CtrlAc config"
+	default n
+	help
+	  Adds an acCfg field of type Can_CtrlAcConfigType to
+	  Can_ChannelConfigType. Same requirement as the context option: the type
+	  has to exist in Can_Cfg.h first.
+
+config CAN_USE_THIRD_PARTY_CAN
+	bool "Third-party CAN implementation"
+	default n
+	help
+	  Compiles Can.c down to nothing when an external driver provides the
+	  Can_* API. Only the type headers stay active, so the rest of the stack
+	  still sees the standard declarations.
+
+endmenu
+
+endif

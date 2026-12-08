@@ -1,6 +1,5 @@
 {
-	// 编译 / 索引 / 烧写任务。编译任务调用 build.bat，Python 工具使用本机 Python 3.12，
-	// 这里不做任何"第二个构建入口"，避免与 SCons 依赖图分叉。
+	// 固件构建统一调用 build.bat，App 的编译数据库由 CMake 写入构建目录。
 	"version": "2.0.0",
 	"tasks": [
 		{
@@ -33,11 +32,11 @@
 			"presentation": { "clear": true }
 		},
 		{
-			// 改了生成器 / DBC / 编译宏之后跑一次，刷新 clangd / cpptools 索引
+			// 重新配置 App 后，clangd 读取构建目录中的编译数据库。
 			"label": "gen compdb",
 			"type": "shell",
-			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/gen_compdb.py"],
+			"command": "${workspaceFolder}/build.bat",
+			"args": ["--app=App", "--generate"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		},
@@ -46,7 +45,7 @@
 			"label": "flash App (CSpyBat)",
 			"type": "shell",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/flash.py", "--run"],
+			"args": ["tools/flash.py", "--elf", "build/cmake_app/App.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		},

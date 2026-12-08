@@ -1,16 +1,19 @@
 # SSAS - Simple Smart Automotive Software
 # Copyright (C) 2022 Parai Wang <parai@foxmail.com>
 
+import glob
 import os
 import sys
 import json
 import importlib.util
-from building import *
 
 __all__ = ["Gen"]
 
 
 def Gen(cfg):
+    # Only the legacy ARXML generator uses the SCons package helper.
+    from building import Package
+
     pkgArxml = Package("https://github.com/autoas/arxml.git", version="v5.0")
     pkgCfile = Package("https://github.com/autoas/cfile.git", version="7ed5d2584e4c711d2fb219dfdf228f100f609186")
     sys.path.append(pkgArxml + "/src")

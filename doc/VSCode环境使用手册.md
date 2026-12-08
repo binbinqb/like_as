@@ -1,4 +1,4 @@
-# VSCode 环境使用手册（GCC + SCons + J-Link）
+# VS Code 环境使用手册
 
 > 结论前置：本工程在 VSCode 里只需记住三个动作——`Ctrl+Shift+B` 编译、`F5` 调试（自动编译+下载）、任务面板跑 CSpyBat 烧写。全链路已于 2026-11-18 实测通过（编译→GDB Server→FLM 下载→复位运行→串口心跳确认）。
 
@@ -8,12 +8,12 @@
 |---|---|---|
 | VSCode | 1.149.0 | — |
 | 工具链 | `C:\app\GCC\10.3.1`（arm-none-eabi 10.3.1） | gdb 也在其 `bin\` 下 |
-| 构建入口 | `build.bat`（唯一入口，勿另造） | 内部 `python -m SCons --cpl=CM4GCC`，Python 固定 3.12 |
-| 构建产物 | `project/cvm0146_evb/<app或boot>/build/nt/CM4GCC/<目标>/` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
+| 构建入口 | `build.bat`（唯一入口，勿另造） | App 使用 Kconfig + CMake + Ninja + GCC，Boot 和 AppB 仍走 SCons |
+| 构建产物 | App 为 `build/cmake_app/`，Boot 和 AppB 沿用各工程的 `build/nt/CM4GCC/<目标>/` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
 | J-Link | V9（S/N 602717758），驱动 7.56 | 授权含 FlashDL / GDB |
 | 器件包 | `C:\Program Files\SEGGER\JLink\Devices\CVA_BLUE_WHALE\CVM01xx\` | `CVM0146_PFLASH.FLM` / `DFLASH.FLM` / `JLinkScript` |
 | SVD | `%LOCALAPPDATA%\CVA\CVM014x.svd` | 已写进 launch.json，调试时可看外设寄存器 |
-| 索引引擎 | **clangd（独占）** | cpptools 已卸载；靠根目录 `compile_commands.json` + `.clangd`（query-driver） |
+| 索引引擎 | **clangd（独占）** | cpptools 已卸载；靠`build/cmake_app/compile_commands.json` + `.clangd`（query-driver） |
 
 VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-viewer / memory-view / rtos-views / debug-tracker）、`clangd`、`hexeditor`、`gnu-mapfiles`、`python`。串口日志另装 `ms-vscode.vscode-serial-monitor`（可选）。
 
@@ -24,7 +24,7 @@ VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-v
 | `.vscode/tasks.json` | `build App`（默认 Ctrl+Shift+B）/ `build Boot` / `build AppB` / `gen compdb` / `flash App (CSpyBat)` / `flash Boot (CSpyBat)` |
 | `.vscode/launch.json` | `J-Link: Debug App`（编译+下载+停 main）/ `J-Link: Debug Boot` / `J-Link: Attach (no download)` |
 | `.clangd` | query-driver 指向 10.3.1 gcc，解决 `stdint.h not found` |
-| `compile_commands.json` | `tools/gen_compdb.py` 生成，clangd 全工程索引数据源 |
+| `compile_commands.json` | CMake 输出到 `build/cmake_app/`，供 clangd 索引默认 App |
 
 > ⚠ `tasks.json` 的 `$gcc` problem matcher 是 VSCode 内置的，不依赖 cpptools，卸载后红线报错不受影响。
 
@@ -53,7 +53,7 @@ VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-v
 Serial Monitor 扩展 → COM2 / 115200。**与 `boot_accept.py` 互斥**（抢 COM2）。
 
 ### 3.5 `gen compdb` 何时跑
-改了生成器脚本 / DBC / SConstruct / 新增删除源文件 / 编译宏之后跑一次。日常改 `.c/.h` 不用。
+日常构建会刷新 App 编译数据库。只需生成配置和索引时，运行 `gen compdb` 或 `.\build.bat --generate`。
 
 ### 3.6 日常流
 ```
@@ -69,9 +69,9 @@ Serial Monitor 扩展 → COM2 / 115200。**与 `boot_accept.py` 互斥**（抢 
 | 1 | **调试 Boot 前先想 BootMeta**：单步过 `BootMeta_CheckImage` / 回滚逻辑时 bootAttempts 计数真实发生 | 验收前用 `bootfault meta-blank` 或重刷 App 归位 |
 | 2 | **调试会话与 `boot_accept.py` 不许同时开** | 都抢 J-Link 探针（串口与 JTAG 不冲突） |
 | 3 | **GDB 烧写不进验收链路** | 它不写 BootMeta，与 A/B 槽对账是两套账 |
-| 4 | **构建只走 `build.bat`** | SCons 依赖图（gen.stamp）以它为准，另起入口会绕过 02.8 门禁 |
+| 4 | **构建只走 `build.bat`** | App 的 Ninja 构建图与旧目标的 SCons 构建图均调用现有通信配置同步 |
 
-## 5. 实测记录（2026-11-18）
+## 5. SCons 时期实测记录（2026-11-18）
 
 | 步骤 | 命令 | 结果 |
 |---|---|---|

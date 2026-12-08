@@ -67,10 +67,11 @@ endmenu
 
 menu "BSW modules"
 
-config MODULE_CAN
-	bool "CAN MCAL driver"
-	default y
-	depends on FEATURE_CAN
+# Modules with internal build options keep their whole configuration next to
+# the code, including the module switch itself. Add one `source` line per such
+# directory; do not grow a new block here. Paths are relative to srctree,
+# which the bridge sets to the repository root.
+source "src/infras/mcal/Can/Kconfig"
 
 config MODULE_DIO
 	bool "DIO MCAL driver"

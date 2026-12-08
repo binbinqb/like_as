@@ -7,7 +7,7 @@
 	//         "C:\Program Files\SEGGER\JLink\Devices\CVA_BLUE_WHALE"
 	//   否则 GDB Server 找不到 CVM0146 的 FLM，报 "Error while loading flash algo"。
 	//
-	// 注意：build 产物虽然叫 .exe，实为 arm-none-eabi-ld 输出的 ELF（魔数 0x7F E L F），
+	// 注意：build 产物虽然叫 .exe，实为 Arm GCC 链接的 ELF（魔数 0x7F E L F），
 	// GDB 按 ELF 加载，与扩展名无关，不用改名。
 	"version": "0.2.0",
 	"configurations": [
@@ -18,7 +18,7 @@
 			"servertype": "jlink",
 			"device": "CVM0146",
 			"interface": "jtag",
-			"executable": "${workspaceFolder}/project/cvm0146_evb/app/build/nt/CM4GCC/App/App.exe",
+			"executable": "${workspaceFolder}/build/cmake_app/App.exe",
 			"serverpath": "C:/app/Jlink/JLink_V898/JLinkGDBServerCL.exe",
 			"serverArgs": ["-jtagconf", "-1,-1"],
 			"armToolchainPath": "C:/app/GCC/10.3.1/bin",
@@ -54,7 +54,7 @@
 			"servertype": "jlink",
 			"device": "CVM0146",
 			"interface": "jtag",
-			"executable": "${workspaceFolder}/project/cvm0146_evb/app/build/nt/CM4GCC/App/App.exe",
+			"executable": "${workspaceFolder}/build/cmake_app/App.exe",
 			"serverpath": "C:/app/Jlink/JLink_V898/JLinkGDBServerCL.exe",
 			"serverArgs": ["-jtagconf", "-1,-1"],
 			"armToolchainPath": "C:/app/GCC/10.3.1/bin",
