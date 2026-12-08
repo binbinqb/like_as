@@ -35,7 +35,7 @@
 			"servertype": "jlink",
 			"device": "CVM0146",
 			"interface": "jtag",
-			"executable": "${workspaceFolder}/project/cvm0146_evb/boot/build/nt/CM4GCC/Boot/Boot.exe",
+			"executable": "${workspaceFolder}/build/cmake_boot/Boot.exe",
 			"serverpath": "C:/app/Jlink/JLink_V898/JLinkGDBServerCL.exe",
 			"serverArgs": ["-jtagconf", "-1,-1"],
 			"armToolchainPath": "C:/app/GCC/10.3.1/bin",

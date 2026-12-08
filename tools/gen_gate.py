@@ -66,7 +66,12 @@ ROOT = os.path.dirname(HERE)
 
 PROJECT_REL = "project/" + os.environ.get("LIKEAS_PROJECT", "cvm0146_evb")
 CFG_REL = PROJECT_REL + "/config"
-APP_BUILD_REL = "build/cmake_app"
+FIRMWARE_BUILD_REL = {
+    "App": "build/cmake_app",
+    "AppB": "build/cmake_app_b",
+    "Boot": "build/cmake_boot",
+}
+APP_BUILD_REL = FIRMWARE_BUILD_REL["App"]
 APP_BOARD_GEN_REL = APP_BUILD_REL + "/generated/Board/GEN"
 STATE_REL = PROJECT_REL + "/build/.genstate.json"
 LOCK_REL = PROJECT_REL + "/build/.genlock"

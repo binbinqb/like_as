@@ -6,19 +6,29 @@ likeas_image_sources(
     "${APP_DIR}/src/can_test.c"
     "${APP_DIR}/src/com_app.c"
     "${APP_DIR}/src/storage_app.c")
-foreach(group IN ITEMS runtime features rte services/signals services/io bench bench/cmd)
+foreach(group IN ITEMS runtime features rte services/signals services/io)
     file(GLOB group_sources CONFIGURE_DEPENDS "${APP_DIR}/src/${group}/*.c")
     likeas_image_sources(${group_sources})
-    target_include_directories(App PRIVATE "${APP_DIR}/src/${group}")
+    target_include_directories(${LIKEAS_IMAGE_TARGET} PRIVATE "${APP_DIR}/src/${group}")
 endforeach()
-target_include_directories(App PRIVATE
+
+likeas_image_sources("${APP_DIR}/src/bench/led_bench.c")
+target_include_directories(${LIKEAS_IMAGE_TARGET} PRIVATE "${APP_DIR}/src/bench")
+if("SHELL" IN_LIST LIKEAS_MODULES)
+    file(GLOB shell_commands CONFIGURE_DEPENDS "${APP_DIR}/src/bench/cmd/*.c")
+    likeas_image_sources("${APP_DIR}/src/bench/sh_app.c" ${shell_commands})
+    target_include_directories(${LIKEAS_IMAGE_TARGET} PRIVATE "${APP_DIR}/src/bench/cmd" "${SHELL_GEN}")
+    set_property(SOURCE "${APP_DIR}/src/bench/cmd/bcm_cmd.c"
+        APPEND PROPERTY INCLUDE_DIRECTORIES "${BSW}/communication/Com")
+endif()
+target_include_directories(${LIKEAS_IMAGE_TARGET} PRIVATE
     "${APP_DIR}/src" "${APP_DIR}/src/services/io/include"
-    "${APP_DIR}/config" "${APP_PROJECT}/config" "${BOARD_GEN}" "${SHELL_GEN}"
+    "${APP_DIR}/config" "${APP_PROJECT}/config" "${BOARD_GEN}"
     "${BSW}/common/include" "${BSW}/diagnostic/FlashLoader/include"
     "${BSW}/memory/MemIf/include" "${BSW}/memory/Ea/include" "${BSW}/memory/Fee/include")
 
 # These application units integrate directly with private Com and EcuM types.
-set_property(SOURCE "${APP_DIR}/src/com_app.c" "${APP_DIR}/src/bench/cmd/bcm_cmd.c"
+set_property(SOURCE "${APP_DIR}/src/com_app.c"
     APPEND PROPERTY INCLUDE_DIRECTORIES "${BSW}/communication/Com")
 set_property(SOURCE "${APP_DIR}/src/runtime/ecum_callout.c" "${APP_DIR}/src/runtime/EcuM_Cfg.c"
     APPEND PROPERTY INCLUDE_DIRECTORIES "${BSW}/system/EcuM")
@@ -44,7 +54,9 @@ likeas_image_module(memory/NvM "${shared_config}/NvM_Cfg.c")
 likeas_image_module(memory/vendor "${shared_config}/Fee_Cfg.c")
 likeas_image_module(system/EcuM)
 likeas_image_module(system/timer)
-likeas_image_module(shell)
+if("SHELL" IN_LIST LIKEAS_MODULES)
+    likeas_image_module(shell)
+endif()
 
 likeas_image_module(system/Det)
 likeas_image_module(libraries/lwrb)

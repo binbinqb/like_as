@@ -4,12 +4,32 @@ target_include_directories(${LIKEAS_IMAGE_TARGET} PRIVATE
 
 file(GLOB_RECURSE sdk_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sdk/drivers/*.c")
 set(platform_sources ${sdk_sources} sdk/drivers/cpu/startup/startup_M014x_gcc.S sdk/mcu.c
-    src/platform_cvm0146.c src/perf_mon.c src/CanAc.c src/PortAc.c src/DioAc.c
-    src/AdcAc.c src/PwmAc.c src/AdcSamplerAc.c src/IoHwAbAc.c src/MuxAc.c
-    src/StdTimerAc.c src/FeeAc.c src/FlashAc.c src/BootMeta.c src/FlashLoader.c)
+    src/platform_cvm0146.c src/perf_mon.c)
+
+function(append_platform_sources feature)
+    if(feature IN_LIST LIKEAS_FEATURES)
+        set(platform_sources ${platform_sources} ${ARGN} PARENT_SCOPE)
+    endif()
+endfunction()
+
+append_platform_sources(can src/CanAc.c)
+append_platform_sources(gpio src/PortAc.c src/DioAc.c)
+append_platform_sources(adc_pwm src/AdcAc.c src/PwmAc.c)
+append_platform_sources(io src/AdcSamplerAc.c src/IoHwAbAc.c src/MuxAc.c)
+append_platform_sources(timer src/StdTimerAc.c)
+append_platform_sources(storage src/FeeAc.c)
+append_platform_sources(flash src/FlashAc.c)
+append_platform_sources(update src/BootMeta.c src/FlashLoader.c)
 likeas_image_sources(${platform_sources})
-set_property(SOURCE ${platform_sources} ${BOARD_C_SOURCES} TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY
-    COMPILE_DEFINITIONS MCU_CVM0146FMLQ START_FROM_FLASH)
+
+set(platform_defines MCU_CVM0146FMLQ START_FROM_FLASH)
+if(LIKEAS_IMAGE STREQUAL "Boot")
+    list(APPEND platform_defines PLATFORM_MINIMAL_INIT)
+else()
+    list(APPEND platform_sources ${BOARD_C_SOURCES})
+endif()
+set_property(SOURCE ${platform_sources} TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY
+    COMPILE_DEFINITIONS ${platform_defines})
 
 foreach(module IN ITEMS Can Port Dio Adc Pwm)
     set_property(SOURCE "src/${module}Ac.c" TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY

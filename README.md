@@ -6,24 +6,26 @@
 
 ## 构建
 
-默认 App 使用 Kconfig、CMake（3.20 或更新）、Ninja 和 Arm GNU GCC **10.3.1**。将 CMake 和 Ninja 加入 `PATH`，在 Python 3.12 中安装下方依赖。构建脚本默认从 `C:/app/GCC/10.3.1` 查找工具链，可通过 `PYTHON` 和 `ARMGCC` 指定本机安装位置。
+App、AppB 和 Boot 使用 Kconfig、CMake（3.20 或更新）、Ninja 和 Arm GNU GCC **10.3.1**。将 CMake 和 Ninja 加入 `PATH`，在 Python 3.12 中安装下方依赖。构建脚本默认从 `C:/app/GCC/10.3.1` 查找工具链，可通过 `PYTHON` 和 `ARMGCC` 指定本机安装位置。
 
 新电脑从 [Windows 换机搭建手册](doc/Windows换机搭建手册.md) 开始。
 
 ```powershell
 python -m pip install kconfiglib jinja2 ply cantools
 .\build.bat --app=App
+.\build.bat --app=AppB
+.\build.bat --app=Boot
 ```
 
-`cvm0146_evb` 是默认项目。可显式传入 `--project=cvm0146_evb`，也可进入项目的 `app/` 或 `boot/` 直接运行工程内的 `build.bat`。Boot、AppB 和单库目标仍使用 SCons，构建这些目标时另装 `scons==4.11.1`。
+`cvm0146_evb` 是默认项目。可显式传入 `--project=cvm0146_evb`，也可进入项目的 `app/` 或 `boot/` 直接运行工程内的 `build.bat`。旧单库等入口仍使用 SCons，构建这些目标时另装 `scons==4.11.1`。
 
-| 目标 | 向量表地址 | 用途 |
+| 目标 | 向量表地址 | 构建目录 |
 | --- | --- | --- |
-| `Boot` | `0x00000000` | 启动、选槽和更新 |
-| `App` | `0x00020000` | A 槽应用，默认构建目标 |
-| `AppB` | `0x00090000` | B 槽应用 |
+| `Boot` | `0x00000000` | `build/cmake_boot/` |
+| `App` | `0x00020000` | `build/cmake_app/` |
+| `AppB` | `0x00090000` | `build/cmake_app_b/` |
 
-App 的 ELF、S19、Map 和编译数据库位于 `build/cmake_app/`。功能配置入口是 [app.conf](project/cvm0146_evb_cmake/app.conf)。运行 `.\build.bat --generate` 只生成 App 配置，运行 `.\build.bat -c` 清理 App 构建产物。AppB 和 Boot 的固件仍分别输出到原 app 和 boot 目录的 `build/nt/CM4GCC/<目标>/`。VS Code 按 **Ctrl+Shift+B** 构建 App，通过任务面板可构建 Boot、AppB 或刷新 clangd 索引。详见 [VS Code 环境手册](doc/VSCode环境使用手册.md)。
+三个目录分别输出对应镜像的 ELF、S19、Map 和编译数据库。App 和 AppB 共用 [app.conf](project/cvm0146_evb_cmake/app.conf)，Boot 使用 [boot.conf](project/cvm0146_evb_cmake/boot.conf)。可对选定镜像追加 `--generate` 仅生成配置，或追加 `-c` 清理。VS Code 按 **Ctrl+Shift+B** 构建 App，通过任务面板可构建 Boot、AppB 或刷新 clangd 索引。详见 [VS Code 环境手册](doc/VSCode环境使用手册.md)。
 
 ## 目录和入口
 

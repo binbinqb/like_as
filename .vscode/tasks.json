@@ -53,7 +53,7 @@
 			"label": "flash Boot (CSpyBat)",
 			"type": "shell",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/flash.py", "--elf", "project/cvm0146_evb/boot/build/nt/CM4GCC/Boot/Boot.exe", "--run"],
+			"args": ["tools/flash.py", "--elf", "build/cmake_boot/Boot.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		}

@@ -4,7 +4,7 @@
 
 | 任务 | 入口 |
 | --- | --- |
-| 构建固件 | `.\build.bat --app=App` 使用 Kconfig + CMake + Ninja + GCC，`Boot` 和 `AppB` 仍使用 SCons |
+| 构建固件 | `.\build.bat --app=App`、`--app=AppB`、`--app=Boot` 均使用 Kconfig + CMake + Ninja + GCC |
 | 刷新 VS Code 的 App 索引 | 运行 VS Code 的 `gen compdb` 任务，或执行 `.\build.bat --generate` |
 | 核对 PDU 注册 | `python tools/config.py check-pdu` |
 | 同步配置 | `python tools/config.py sync`。生成客户通信配置需要本地 DBC |

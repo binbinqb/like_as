@@ -62,9 +62,10 @@
  */
 
 #include "platform_cvm0146.h"
+#ifdef USE_SHELL
 #include "sh_app.h"
+#endif
 #include "led_bench.h"
-#include "cmd/cmd_api.h"
 #include "can_test.h"   /* CanTest_* / Fault_*（从 main.c 迁出） */   /* 旧 !x 命令 → cmd/ 实现的桥（迁移期） */
 
 #include "Can.h"
@@ -381,17 +382,21 @@ int main(void)
 
 	PrintfSelfTest();
 
+#ifdef USE_SHELL
 	/* Shell 接入：绑定 UART2 控制台、打印横幅。
 	 * 放在自检之后 —— 命令要访问的 BSW 已全部初始化完毕。 */
 	ShApp_Init();
 
 	Platform_Puts("  commands: type `help`  (can / dtc / nm / com / nvm / ecum / adc / pwm / board)\n\n");
+#endif
 
 	for (;;) {
+#ifdef USE_SHELL
 		/* 1) 串口输入：交给 shell（行编辑 + 回显 + 命令分发）
 		 *    验收脚本已全部切到新命令（见 tools 下各 xxx_check.py 的 CMD_MAP），
 		 *    旧 `!x` 兼容桥与单字符分发已删除。 */
 		ShApp_Task();
+#endif
 
 		/* 2) CAN 自测帧周期发送（500 ms / 1000 ms）
 		 *

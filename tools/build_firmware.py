@@ -1,4 +1,4 @@
-"""Route the default CVM0146 App to CMake and legacy targets to SCons."""
+"""Build CVM0146 firmware with CMake and route legacy library targets to SCons."""
 
 import argparse
 import os
@@ -6,12 +6,11 @@ from pathlib import Path
 import subprocess
 import sys
 
-from gen_gate import APP_BUILD_REL
+from gen_gate import FIRMWARE_BUILD_REL
 
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_SOURCE = ROOT / "project" / "cvm0146_evb_cmake"
-APP_BUILD = ROOT / APP_BUILD_REL
 
 
 def run(command):
@@ -30,7 +29,7 @@ def main():
     parser.add_argument("--lib")
     parser.add_argument("--os")
     selection, _ = parser.parse_known_args(args)
-    if (selection.project != "cvm0146_evb" or selection.app not in (None, "App")
+    if (selection.project != "cvm0146_evb" or (selection.app or "App") not in FIRMWARE_BUILD_REL
             or selection.lib is not None or selection.os is not None):
         return run([sys.executable, "-m", "SCons", "--cpl=CM4GCC", *args])
 
@@ -40,6 +39,7 @@ def main():
     action.add_argument("--generate", action="store_true")
     parser.add_argument("--gen", action="store_true", help="force communication configuration sync")
     parser.add_argument("--prod", action="store_true")
+    parser.add_argument("--profile", choices=("default", "no-shell"), default="default")
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("-n", "--dry-run", action="store_true")
     parser.add_argument("-j", "--jobs", type=int)
@@ -47,8 +47,21 @@ def main():
     if app.jobs is not None and app.jobs < 1:
         parser.error("--jobs requires a positive number")
 
+    image = app.app or "App"
+    if image == "Boot" and app.profile != "default":
+        parser.error("Boot has its own configuration; App profiles apply to App and AppB")
+
+    build_dir = ROOT / FIRMWARE_BUILD_REL[image]
+    fragment = ""
+    if app.profile == "no-shell":
+        build_dir = build_dir.with_name(f"{build_dir.name}_no_shell")
+        fragment = APP_SOURCE / "profiles" / "no-shell.conf"
+
     configure = [
-        "cmake", "-S", str(APP_SOURCE), "-B", str(APP_BUILD), "-G", "Ninja",
+        "cmake", "-S", str(APP_SOURCE), "-B", str(build_dir), "-G", "Ninja",
+        f"-DLIKEAS_IMAGE={image}",
+        f"-DLIKEAS_APP_CONFIG_FRAGMENT={fragment}",
+        f"-DLIKEAS_BOOT_FORCE_UDS={'ON' if image == 'Boot' and os.environ.get('BOOT_FORCE_UDS') == '1' else 'OFF'}",
         f"-DPython3_EXECUTABLE={sys.executable}",
         f"-DTOOLCHAIN_DIR={os.environ.get('ARMGCC') or 'C:/app/GCC/10.3.1'}",
         f"-DLIKEAS_APP_PRODUCTION={'ON' if app.prod else 'OFF'}",
@@ -61,11 +74,11 @@ def main():
         if rc:
             return rc
 
-    build = ["cmake", "--build", str(APP_BUILD)]
+    build = ["cmake", "--build", str(build_dir)]
     if app.clean:
         build += ["--target", "clean"]
     elif app.generate:
-        build += ["--target", "app_configuration"]
+        build += ["--target", "firmware_configuration"]
     if app.jobs:
         build += ["--parallel", str(app.jobs)]
     if app.verbose:

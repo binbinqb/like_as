@@ -10,7 +10,9 @@
 #include "Can_Priv.h"
 #include "Det.h"
 #include "Std_Debug.h"
+#ifdef USE_SHELL
 #include "shell.h"
+#endif
 /* ================================ [ MACROS    ] ============================================== */
 #define AS_LOG_CAN 0
 #define AS_LOG_CANI 0

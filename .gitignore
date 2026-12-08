@@ -109,3 +109,6 @@ __pycache__/
 *~
 Thumbs.db
 Desktop.ini
+
+# 厂商/第三方 PDF 手册只作本地参考，不入公共仓库
+/doc/*.pdf

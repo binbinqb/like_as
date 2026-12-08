@@ -8,8 +8,8 @@
 |---|---|---|
 | VSCode | 1.149.0 | — |
 | 工具链 | `C:\app\GCC\10.3.1`（arm-none-eabi 10.3.1） | gdb 也在其 `bin\` 下 |
-| 构建入口 | `build.bat`（唯一入口，勿另造） | App 使用 Kconfig + CMake + Ninja + GCC，Boot 和 AppB 仍走 SCons |
-| 构建产物 | App 为 `build/cmake_app/`，Boot 和 AppB 沿用各工程的 `build/nt/CM4GCC/<目标>/` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
+| 构建入口 | `build.bat`（唯一入口，勿另造） | App、AppB 和 Boot 使用 Kconfig + CMake + Ninja + GCC |
+| 构建产物 | App 为 `build/cmake_app/`，AppB 为 `build/cmake_app_b/`，Boot 为 `build/cmake_boot/` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
 | J-Link | V9（S/N 602717758），驱动 7.56 | 授权含 FlashDL / GDB |
 | 器件包 | `C:\Program Files\SEGGER\JLink\Devices\CVA_BLUE_WHALE\CVM01xx\` | `CVM0146_PFLASH.FLM` / `DFLASH.FLM` / `JLinkScript` |
 | SVD | `%LOCALAPPDATA%\CVA\CVM014x.svd` | 已写进 launch.json，调试时可看外设寄存器 |
@@ -69,7 +69,7 @@ Serial Monitor 扩展 → COM2 / 115200。**与 `boot_accept.py` 互斥**（抢 
 | 1 | **调试 Boot 前先想 BootMeta**：单步过 `BootMeta_CheckImage` / 回滚逻辑时 bootAttempts 计数真实发生 | 验收前用 `bootfault meta-blank` 或重刷 App 归位 |
 | 2 | **调试会话与 `boot_accept.py` 不许同时开** | 都抢 J-Link 探针（串口与 JTAG 不冲突） |
 | 3 | **GDB 烧写不进验收链路** | 它不写 BootMeta，与 A/B 槽对账是两套账 |
-| 4 | **构建只走 `build.bat`** | App 的 Ninja 构建图与旧目标的 SCons 构建图均调用现有通信配置同步 |
+| 4 | **构建只走 `build.bat`** | Ninja 的三个固件目标都接入现有通信配置同步 |
 
 ## 5. SCons 时期实测记录（2026-11-18）
 

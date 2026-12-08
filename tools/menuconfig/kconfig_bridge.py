@@ -86,6 +86,9 @@ def cmd_menuconfig(args):
 def cmd_generate(args):
     """把 .config 翻译成 autoconf.h 与 modules.env。"""
     kconf = _load_kconfig(args.config)
+    if args.fragment:
+        kconf.warn_assign_override = False
+        kconf.load_config(args.fragment, replace=False)
     os.makedirs(args.output_dir, exist_ok=True)
     autoconf_file = os.path.join(args.output_dir, "autoconf.h")
     modules_env_file = os.path.join(args.output_dir, "modules.env")
@@ -140,6 +143,7 @@ def main():
     sub.add_parser("menuconfig", help="edit feature selection in a terminal menu")
     gen = sub.add_parser("generate", help="generate autoconf.h and modules.env")
     gen.add_argument("--config", help="input config file (defaults to the repository .config)")
+    gen.add_argument("--fragment", help="configuration overrides applied after the input config")
     gen.add_argument("--output-dir", default=BUILD_CONFIG_DIR, help="generated file directory")
     sub.add_parser("list", help="print the current feature selection")
     args = parser.parse_args()

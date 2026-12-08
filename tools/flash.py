@@ -24,7 +24,7 @@
 @author binbina
 """
 
-from gen_gate import APP_BUILD_REL, PROJECT_REL
+from gen_gate import APP_BUILD_REL, FIRMWARE_BUILD_REL
 import argparse
 import glob
 import os
@@ -213,7 +213,7 @@ def main():
 	# 的旧 boot（或者干脆是空 Flash，直接 HardFault）。
 	# 所以首次部署、或者改过 boot 之后，一律用 --boot。
 	if a.boot:
-		boot_elf = os.path.join(ROOT, *PROJECT_REL.split("/"), "boot", "build", "nt", "CM4GCC", "Boot", "Boot.exe")
+		boot_elf = os.path.join(ROOT, FIRMWARE_BUILD_REL["Boot"], "Boot.exe")
 		if not os.path.isfile(boot_elf):
 			raise SystemExit("找不到 Boot：%s（先跑 build.bat --app=Boot）" % boot_elf)
 		rc, log = flash(boot_elf, tmpdir=tmpdir, quiet=not a.verbose)

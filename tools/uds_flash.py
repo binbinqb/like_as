@@ -9,7 +9,7 @@
 	大的那个启动；0x37 写完 meta 时新槽的计数 +1，于是自动成为活动槽。
 
 用法：
-	python tools/uds_flash.py --elf project/cvm0146_evb/app/build/nt/CM4GCC/AppB/AppB.exe
+	python tools/uds_flash.py --elf build/cmake_app_b/AppB.exe
 	python tools/uds_flash.py --elf <AppB.exe> --slot B --verify
 	python tools/uds_flash.py --elf <App.exe>  --slot A     # A 坏了要救时
 

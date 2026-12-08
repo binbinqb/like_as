@@ -37,7 +37,7 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：H4 / H3 / H3' + 恢复 |
 """
 
-from gen_gate import PROJECT_REL
+from gen_gate import APP_BUILD_REL, FIRMWARE_BUILD_REL
 import argparse
 import os
 import subprocess
@@ -58,8 +58,8 @@ from isotp_lite import Isotp  # noqa: E402
 PYTHON = sys.executable
 JLINK = r"C:\Program Files\SEGGER\JLink\JLink.exe"
 
-BOOT_ELF = os.path.join(ROOT, *PROJECT_REL.split("/"), "boot", "build", "nt", "CM4GCC", "Boot", "Boot.exe")
-APP_ELF = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "build", "nt", "CM4GCC", "App", "App.exe")
+BOOT_ELF = os.path.join(ROOT, FIRMWARE_BUILD_REL["Boot"], "Boot.exe")
+APP_ELF = os.path.join(ROOT, APP_BUILD_REL, "App.exe")
 
 results = []
 
@@ -165,12 +165,12 @@ def jlink_reset(timeout=60):
 
 
 def build(target, prod=False):
-	cmd = [PYTHON, "-m", "SCons", "--cpl=CM4GCC", "--app=%s" % target]
+	cmd = [PYTHON, "-B", os.path.join(HERE, "build_firmware.py"), "--app=%s" % target]
 	if prod:
 		cmd.append("--prod")
 	env = dict(os.environ)
 	env.setdefault("PYTHON", PYTHON)
-	env.setdefault("ARMGCC", r"C:\soft\gcc\10.3.1")
+	env.setdefault("ARMGCC", "C:/app/GCC/10.3.1")
 	env.setdefault("ARMGCC_VERSION", "10.3.1")
 	env["PATH"] = env.get("ARMGCC", "") + r"\bin;" + env.get("PATH", "")
 	p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
