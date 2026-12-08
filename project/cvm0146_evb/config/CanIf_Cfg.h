@@ -143,7 +143,9 @@
 #define CANIF_RX_J1939_MAXID        (22u)
 
 /** @brief RX PDU 总数（配表时用于自检） */
-#define CANIF_RX_PDU_NUM            (57u)
+#define CANIF_RX_PDU_NUM            (58u)
+/** @brief Bench LED control uses the first ID after the generated CAN1 RX IDs. */
+#define CANIF_RX_LED_CONTROL        (CANIF_RX_PDU_NUM - 1u)
 
 /* @generated BEGIN: CAN1 real matrix */
 /* 由 tools/sync_canif.py 从 can1.dbc 生成，请勿手改。
@@ -245,7 +247,8 @@
 #define CANIF_TX_CAN1_DM1           (11u)
 
 /** @brief TX PDU 总数 */
-#define CANIF_TX_PDU_NUM            (12u)
+#define CANIF_TX_LED_STATUS         (12u)
+#define CANIF_TX_PDU_NUM            (13u)
 
 /* ============================ [ 周期 ] ============================ */
 

@@ -417,7 +417,7 @@ typedef struct {
  *          `{ctrl0, mb0, id0}`，等于**把 HTH0 覆盖成空邮箱**，表现为
  *          "心跳帧发不出去"；偏小是编译错误。
  *          一致性由 `tools/can_table_check.py` 校验。 */
-#define CAN_HW_HOH_NUM              (12u)
+#define CAN_HW_HOH_NUM              (13u)
 
 /* ============================ [ 表 ] ============================ */
 

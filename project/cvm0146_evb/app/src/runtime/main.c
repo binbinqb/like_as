@@ -63,6 +63,7 @@
 
 #include "platform_cvm0146.h"
 #include "sh_app.h"
+#include "led_bench.h"
 #include "cmd/cmd_api.h"
 #include "can_test.h"   /* CanTest_* / Fault_*（从 main.c 迁出） */   /* 旧 !x 命令 → cmd/ 实现的桥（迁移期） */
 
@@ -489,6 +490,7 @@ int main(void)
 			 * `Rte_Write` 的"下一拍进 Com"语义不变（见 rte.h）。
 			 */
 			Rte_MainFunction();
+			LedBench_MainFunction();
 
 			/* 状态机单独推进：负责 RUN / POST_RUN / SLEEP 的迁移，
 			 * 与 BSW 主函数是两件事（AUTOSAR 里也是两个入口），

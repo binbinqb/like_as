@@ -129,6 +129,7 @@ static const CanHw_MsgCfgType CanHw_MsgCfgs0[] = {
 	{  7u, 1u,        0xA0u, false, CAN_HW_MB_RX, 8u, true ,       0x7F8u },   /**< mb7  STD_FAST     RX 0xA0 */
 	{  8u, 1u,       0x100u, false, CAN_HW_MB_RX, 8u, true ,       0x7F8u },   /**< mb8  STD_LIGHT    RX 0x100 */
 	{  9u, 1u,       0x110u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb9  STD_BODY     RX 0x110 */
+	{ 10u, 1u,       0x771u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb10 LED_CONTROL  RX 0x771 */
 	/* NM 发送：与 mb12 同一 ID，方向不同（FlexCAN 邮箱方向配置期定死）。int 必须为 true：发送完成中断是 s_txPending 的唯一释放点，关掉会让首帧之后永久 CAN_BUSY。 */
 	{ 11u, 1u,       0x500u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb11 NM_TX        TX 0x500 */
 	{ 12u, 1u,       0x500u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb12 NM_RX        RX 0x500 */
@@ -175,6 +176,7 @@ static const CanHw_MsgCfgType CanHw_MsgCfgs1[] = {
 	{ 12u, 1u,  0x18FD0000u, true , CAN_HW_MB_RX, 8u, true ,    0xFF0000u },   /**< mb12 RX_PF_FD     RX 0x18FD0000 */
 	{ 13u, 1u,  0x18FE0000u, true , CAN_HW_MB_RX, 8u, true ,    0xFF0000u },   /**< mb13 RX_PF_FE     RX 0x18FE0000 */
 	{ 14u, 1u,  0x18FF0000u, true , CAN_HW_MB_RX, 8u, true ,    0xFF0000u },   /**< mb14 RX_PF_FF     RX 0x18FF0000 */
+	{ 15u, 1u,       0x772u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb15 LED_STATUS   TX 0x772 */
 };
 /* @generated END: CAN1 mailboxes */
 
@@ -202,5 +204,6 @@ const CanHw_HohType CanHw_Hohs[CAN_HW_HOH_NUM] = {
 	{ 1u,  5u,  0x18FDCD21u, 8u },   /**< HTH9  CAN1 mb5  TX_OWW       0x18FDCD21 */
 	{ 1u,  6u,  0x18FE4E21u, 8u },   /**< HTH10 CAN1 mb6  TX_DOOR      0x18FE4E21 */
 	{ 1u,  7u,  0x18FECA21u, 8u },   /**< HTH11 CAN1 mb7  TX_DM1       0x18FECA21 */
+	{ 1u, 15u,       0x772u, 8u },   /**< HTH12 CAN1 mb15 LED_STATUS   0x772 */
 };
 /* @generated END: HTH table */

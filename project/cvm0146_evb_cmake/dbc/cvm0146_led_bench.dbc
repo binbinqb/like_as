@@ -1,0 +1,38 @@
+VERSION "CVM0146 EVB LED bench 1.0"
+
+NS_ :
+    CM_
+    BA_DEF_
+    BA_DEF_DEF_
+    BA_
+    VAL_
+
+BS_:
+
+BU_: Kvaser_CH1 Kvaser_CH2 CVM0146
+
+BO_ 1905 LED_Control: 8 Kvaser_CH1
+ SG_ RedCmd : 0|1@1+ (1,0) [0|1] "" CVM0146
+ SG_ GreenCmd : 1|1@1+ (1,0) [0|1] "" CVM0146
+ SG_ BlueCmd : 2|1@1+ (1,0) [0|1] "" CVM0146
+
+BO_ 1906 LED_Status: 8 CVM0146
+ SG_ RedOn : 0|1@1+ (1,0) [0|1] "" Kvaser_CH2
+ SG_ GreenOn : 1|1@1+ (1,0) [0|1] "" Kvaser_CH2
+ SG_ BlueOn : 2|1@1+ (1,0) [0|1] "" Kvaser_CH2
+
+CM_ "Classic CAN, standard 11-bit IDs. Logical 1 means illuminated. The App maps red, green and blue to the three discrete GPIO LEDs (PTD1, PTD3, PTA17). Transmit reserved bits and bytes as zero.";
+CM_ BO_ 1905 "CAN0. Transmit from Kvaser CH1 to the CVM0146. Byte 0 bit 0 red, bit 1 green, bit 2 blue.";
+CM_ BO_ 1906 "CAN1. Receive at Kvaser CH2 from the CVM0146. Byte 0 bit 0 red, bit 1 green, bit 2 blue.";
+
+BA_DEF_ BO_ "BenchKvaserChannel" INT 0 2;
+BA_DEF_DEF_ "BenchKvaserChannel" 0;
+BA_ "BenchKvaserChannel" BO_ 1905 1;
+BA_ "BenchKvaserChannel" BO_ 1906 2;
+
+VAL_ 1905 RedCmd 0 "Off" 1 "On";
+VAL_ 1905 GreenCmd 0 "Off" 1 "On";
+VAL_ 1905 BlueCmd 0 "Off" 1 "On";
+VAL_ 1906 RedOn 0 "Off" 1 "On";
+VAL_ 1906 GreenOn 0 "Off" 1 "On";
+VAL_ 1906 BlueOn 0 "Off" 1 "On";

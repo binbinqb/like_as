@@ -232,7 +232,8 @@ def main():
     generate()
     print("generator: ok")
     macros, body = collect()
-    total = macros[-1]["num"] + 1
+    # The manually configured CAN0 LED RX PDU follows the generated CAN1 IDs.
+    total = macros[-1]["num"] + 2
     hdr = build_header(macros)
 
     if dry:
@@ -262,7 +263,7 @@ def main():
                 "#define CANIF_RX_PDU_NUM            (%du)" % total, hs, count=1)
     io.open(HDR, "w", encoding="utf-8", newline="\n").write(hs)
     print("header: %d 条，编号 %d~%d，CANIF_RX_PDU_NUM = %d"
-          % (len(macros), macros[0]["num"], total - 1, total))
+          % (len(macros), macros[0]["num"], macros[-1]["num"], total))
 
     # 源文件
     cs = io.open(SRC, encoding="utf-8").read()
