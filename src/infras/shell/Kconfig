@@ -1,0 +1,3 @@
+config MODULE_SHELL
+	bool "Shell and bench commands"
+	default y

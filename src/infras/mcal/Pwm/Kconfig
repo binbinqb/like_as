@@ -1,0 +1,4 @@
+config MODULE_PWM
+	bool "PWM MCAL driver"
+	default y
+	depends on FEATURE_ADC_PWM

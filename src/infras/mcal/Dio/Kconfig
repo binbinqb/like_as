@@ -1,0 +1,4 @@
+config MODULE_DIO
+	bool "DIO MCAL driver"
+	default y
+	depends on FEATURE_GPIO

@@ -1,0 +1,4 @@
+config MODULE_NM
+	bool "Nm"
+	default y
+	depends on MODULE_CANSM

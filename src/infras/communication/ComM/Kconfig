@@ -1,0 +1,4 @@
+config MODULE_COMM
+	bool "ComM (communication manager)"
+	default y
+	depends on MODULE_CANSM && MODULE_NM && MODULE_COM

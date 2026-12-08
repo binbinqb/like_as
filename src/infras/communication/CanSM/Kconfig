@@ -1,0 +1,4 @@
+config MODULE_CANSM
+	bool "CanSM"
+	default y
+	depends on MODULE_CANIF

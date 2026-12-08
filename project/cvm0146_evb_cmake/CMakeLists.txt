@@ -16,6 +16,7 @@ option(LIKEAS_APP_PRODUCTION "Disable development-only App hooks" OFF)
 include(cmake/app_configuration.cmake)
 
 add_executable(App)
+set(LIKEAS_IMAGE_TARGET App)
 set_target_properties(App PROPERTIES SUFFIX ".exe")
 target_compile_options(App PRIVATE
     -mthumb -mcpu=cortex-m4
@@ -27,8 +28,7 @@ target_compile_options(App PRIVATE
 
 include(cmake/app_sources.cmake)
 add_dependencies(App app_configuration)
-set_property(SOURCE ${APP_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${COMMUNICATION_STAMP}")
-target_sources(App PRIVATE ${APP_SOURCES} ${BOARD_C_SOURCES} ${SHELL_C_SOURCE})
+target_sources(App PRIVATE ${BOARD_C_SOURCES} ${SHELL_C_SOURCE})
 
 set(linker_script "${APP_DIR}/linker/CVM0146_app_a.ld")
 set_property(TARGET App APPEND PROPERTY LINK_DEPENDS "${linker_script}")

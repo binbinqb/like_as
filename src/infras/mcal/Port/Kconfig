@@ -1,0 +1,4 @@
+config MODULE_PORT
+	bool "PORT MCAL driver"
+	default y
+	depends on FEATURE_GPIO

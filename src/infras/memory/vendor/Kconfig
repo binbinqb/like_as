@@ -1,0 +1,7 @@
+config MODULE_MEMENGINE
+	bool "Memory engine ( Fee_Cfg )"
+	default y
+	depends on MODULE_NVM
+	help
+	  SCons 基线里的 USE_MEMENGINE 对应 Fee_Cfg.c。保留独立符号，
+	  便于与既有宏集合逐项对齐。

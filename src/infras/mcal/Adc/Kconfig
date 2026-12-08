@@ -1,0 +1,4 @@
+config MODULE_ADC
+	bool "ADC MCAL driver"
+	default y
+	depends on FEATURE_ADC_PWM

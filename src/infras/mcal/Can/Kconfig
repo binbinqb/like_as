@@ -2,8 +2,7 @@
 #
 # This file owns both the module switch and the driver's internal options, so
 # that adding a BSW capability means adding a directory with its own Kconfig
-# and one `source` line in the root Kconfig. The root file never grows a new
-# block per driver.
+# and one `source` line in src/infras/Kconfig.
 #
 # Only real build-time choices belong here. Three things must NOT be turned
 # into symbols:
@@ -13,7 +12,7 @@
 #   - defaultable constants (STDIO_TX_CANID 0x7FF, TRACE_TX_CANID 0x7FD):
 #     those are values, not switches, and stay in the parameter layer
 #
-# Every option defaults to n, which reproduces the current cvm0146_evb build
+# Each driver-internal option defaults to n, which reproduces the current cvm0146_evb build
 # exactly. Enabling one changes struct layout or enum values, so it needs the
 # matching fields in Can_Cfg.h and a bench run.
 

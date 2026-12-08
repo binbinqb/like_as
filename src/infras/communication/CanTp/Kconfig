@@ -1,0 +1,4 @@
+config MODULE_CANTP
+	bool "CanTp"
+	default y
+	depends on MODULE_CANIF

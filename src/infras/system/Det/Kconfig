@@ -1,0 +1,3 @@
+config MODULE_DET
+	bool "Det (development error tracer)"
+	default y

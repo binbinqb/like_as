@@ -1,0 +1,4 @@
+config MODULE_PDUR
+	bool "PduR"
+	default y
+	depends on MODULE_CANIF

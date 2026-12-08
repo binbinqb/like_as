@@ -1,0 +1,4 @@
+config MODULE_COM
+	bool "Com"
+	default y
+	depends on MODULE_PDUR

@@ -1,0 +1,4 @@
+config MODULE_DCM
+	bool "Dcm (diagnostic communication manager)"
+	default y
+	depends on MODULE_CANTP && MODULE_PDUR

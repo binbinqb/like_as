@@ -1,0 +1,4 @@
+config MODULE_DEM
+	bool "Dem (diagnostic event manager)"
+	default y
+	depends on MODULE_DCM && MODULE_NVM

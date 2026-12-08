@@ -1,0 +1,4 @@
+config MODULE_NVM
+	bool "NvM / Fee storage"
+	default y
+	depends on FEATURE_STORAGE
