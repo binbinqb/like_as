@@ -1,0 +1,174 @@
+# like_as framework feature configuration
+#
+# This file is the single source of truth for feature selection.
+# Use `python tools/menuconfig/kconfig_bridge.py menuconfig` to edit, which writes .config.
+# The bridge then generates autoconf.h and the module list consumed by SCons.
+#
+# Naming convention:
+#   PLATFORM_*  - target platform, exactly one selected
+#   FEATURE_*   - platform capabilities passed to the platform library
+#   MODULE_*    - BSW modules gated into the build
+#
+# Dependencies are expressed with `depends on` so that enabling a module
+# automatically pulls in its prerequisites. Default values match the current
+# cvm0146_evb App build; do not change them without a build verification.
+
+mainmenu "like_as framework configuration"
+
+choice
+	prompt "Target platform"
+	default PLATFORM_CVM0146
+	help
+	  Select the hardware platform. Each platform provides its own
+	  SConscript under src/platform/ and its own capability set.
+
+config PLATFORM_CVM0146
+	bool "CVM0146 (Cortex-M4)"
+	help
+	  Chipswealth CVM0146 family. The only platform currently ported.
+endchoice
+
+menu "Platform capabilities"
+	visible if PLATFORM_CVM0146
+
+config FEATURE_CAN
+	bool "CAN controller support"
+	default y
+
+config FEATURE_GPIO
+	bool "GPIO / Port / Dio support"
+	default y
+
+config FEATURE_ADC_PWM
+	bool "ADC and PWM support"
+	default y
+
+config FEATURE_IO
+	bool "IoHwAb / ADC sampler / MUX support"
+	default y
+
+config FEATURE_TIMER
+	bool "System timer support"
+	default y
+
+config FEATURE_STORAGE
+	bool "Flash Fee storage support"
+	default y
+
+config FEATURE_FLASH
+	bool "Flash driver support"
+	default y
+
+config FEATURE_UPDATE
+	bool "A/B update support (BootMeta, FlashLoader)"
+	default y
+
+endmenu
+
+menu "BSW modules"
+
+config MODULE_CAN
+	bool "CAN MCAL driver"
+	default y
+	depends on FEATURE_CAN
+
+config MODULE_DIO
+	bool "DIO MCAL driver"
+	default y
+	depends on FEATURE_GPIO
+
+config MODULE_PORT
+	bool "PORT MCAL driver"
+	default y
+	depends on FEATURE_GPIO
+
+config MODULE_ADC
+	bool "ADC MCAL driver"
+	default y
+	depends on FEATURE_ADC_PWM
+
+config MODULE_PWM
+	bool "PWM MCAL driver"
+	default y
+	depends on FEATURE_ADC_PWM
+
+config MODULE_NVM
+	bool "NvM / Fee storage"
+	default y
+	depends on FEATURE_STORAGE
+
+config MODULE_MEMENGINE
+	bool "Memory engine ( Fee_Cfg )"
+	default y
+	depends on MODULE_NVM
+	help
+	  SCons 基线里的 USE_MEMENGINE 对应 Fee_Cfg.c。保留独立符号，
+	  便于与既有宏集合逐项对齐。
+
+config MODULE_CANIF
+	bool "CanIf"
+	default y
+	depends on MODULE_CAN
+
+config MODULE_CANTP
+	bool "CanTp"
+	default y
+	depends on MODULE_CANIF
+
+config MODULE_CANSM
+	bool "CanSM"
+	default y
+	depends on MODULE_CANIF
+
+config MODULE_COMM
+	bool "ComM (communication manager)"
+	default y
+	depends on MODULE_CANSM
+
+config MODULE_PDUR
+	bool "PduR"
+	default y
+	depends on MODULE_CANIF
+
+config MODULE_COM
+	bool "Com"
+	default y
+	depends on MODULE_PDUR
+
+config MODULE_NM
+	bool "Nm"
+	default y
+	depends on MODULE_CANSM
+
+config MODULE_CANNM
+	bool "CanNm"
+	default y
+	depends on MODULE_NM
+
+config MODULE_DET
+	bool "Det (development error tracer)"
+	default y
+
+config MODULE_ECUM
+	bool "EcuM"
+	default y
+
+config MODULE_STDTIMER
+	bool "StdTimer"
+	default y
+
+config MODULE_DCM
+	bool "Dcm (diagnostic communication manager)"
+	default y
+	depends on MODULE_CANTP && MODULE_PDUR
+
+config MODULE_DEM
+	bool "Dem (diagnostic event manager)"
+	default y
+	depends on MODULE_DCM
+
+config MODULE_SHELL
+	bool "Shell and bench commands"
+	default y
+
+endmenu
