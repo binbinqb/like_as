@@ -37,6 +37,7 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：H4 / H3 / H3' + 恢复 |
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import os
 import subprocess
@@ -57,8 +58,8 @@ from isotp_lite import Isotp  # noqa: E402
 PYTHON = sys.executable
 JLINK = r"C:\Program Files\SEGGER\JLink\JLink.exe"
 
-BOOT_ELF = os.path.join(ROOT, "build", "nt", "CM4GCC", "Boot", "Boot.exe")
-APP_ELF = os.path.join(ROOT, "build", "nt", "CM4GCC", "App", "App.exe")
+BOOT_ELF = os.path.join(ROOT, *PROJECT_REL.split("/"), "boot", "build", "nt", "CM4GCC", "Boot", "Boot.exe")
+APP_ELF = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "build", "nt", "CM4GCC", "App", "App.exe")
 
 results = []
 

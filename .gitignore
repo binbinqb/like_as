@@ -8,6 +8,7 @@
 # ── 构建产物 ─────────────────────────────────────────────────────────────
 # build/ 是 SCons 的 variant_dir，整目录都是产物（含 .exe/.map/.s19）
 /build/
+/project/**/build/
 *.o
 *.a
 *.d
@@ -84,11 +85,11 @@ __pycache__/
 # 注：`tools/a4_gen_check.py` 在缺 DBC 时会明确报 SKIP（缺的是输入，
 # 不是代码坏了），不会伪装成 PASS。
 /doc/福田系统设计/
-app/platform/cvm0146/src/config/dbc/*.dbc
+/project/*/config/dbc/*.dbc
 
 # 厂商 SDK 副本（CVA_MCU_SDK_M01xx）与优秀开源项目参考副本（as-master 等），
 # 约 562 MB，属于"外部输入"，各自有上游来源，不重复存一份。
-# 真正参与编译的 SDK 在 app/platform/cvm0146/sdk/，那份是入库的。
+# 真正参与编译的 SDK 在 src/platform/cvm0146/sdk/，那份是入库的。
 /refs/
 
 # ── 编辑器 / 系统 ─────────────────────────────────────────────────────────

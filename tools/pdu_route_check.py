@@ -39,6 +39,7 @@
 @author binbina
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import io
 import json
@@ -47,7 +48,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CFG = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 PDUR_C = os.path.join(CFG, "PduR_Cfg.c")
 PDUR_H = os.path.join(CFG, "PduR_Cfg.h")
 COM_H = os.path.join(CFG, "Com_Cfg.h")

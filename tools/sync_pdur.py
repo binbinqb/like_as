@@ -40,13 +40,14 @@
 @author binbina
 """
 
+from gen_gate import PROJECT_REL
 import io
 import json
 import os
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-CFG_DIR = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG_DIR = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 HDR = os.path.join(CFG_DIR, "PduR_Cfg.h")
 SRC = os.path.join(CFG_DIR, "PduR_Cfg.c")
 # DBC 路径也不写死：`PduR.json` 的 `networks[0].dbc` 早就有了这个字段，

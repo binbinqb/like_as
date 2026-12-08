@@ -31,7 +31,7 @@ $python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
 .\build.bat --app=AppB -j8
 ```
 
-构建完成后，到 `build/nt/CM4GCC/<目标>/` 查看同名 `.exe`、`.s19` 和 `.map`。其中 `.exe` 是给 ARM 目标用的 ELF。用 Map 或 `arm-none-eabi-readelf -S` 核对 `.interrupts` 地址。
+构建完成后，App 和 AppB 的产物在 `project/cvm0146_evb/app/build/nt/CM4GCC/<目标>/`，Boot 的产物在 `project/cvm0146_evb/boot/build/nt/CM4GCC/Boot/`。同名 `.exe` 是 ARM ELF，目录内也有 `.s19` 和 `.map`。用 Map 或 `arm-none-eabi-readelf -S` 核对 `.interrupts` 地址。
 
 | 目标 | 向量表地址 |
 | --- | --- |
@@ -84,7 +84,7 @@ $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
 | 主机单元测试 | Windows x64 宿主 C 编译器。当前两项 RTE 回归脚本固定从 `C:\soft\mingw64\bin\` 取 `gcc.exe`，端口绑定检查还需要 `nm.exe`。Arm GNU GCC 用于固件交叉编译 |
 | 配置编辑器 | `& $python -m pip install PyQt5` |
 | Excel 通信矩阵转换 | `& $python -m pip install openpyxl` |
-| 重生成客户通信配置 | 从授权渠道恢复 `app/platform/cvm0146/src/config/dbc/can0.dbc` 和 `can1.dbc`，核对矩阵版本后执行 `& $python tools/config.py generate`。详细流程见[配置层约定](配置层约定.md) |
+| 重生成客户通信配置 | 从授权渠道恢复 `project/cvm0146_evb/config/dbc/can0.dbc` 和 `can1.dbc`，核对矩阵版本后执行 `& $python tools/config.py generate`。详细流程见[配置层约定](配置层约定.md) |
 
 换机前记录当前固件对应的 Git 提交、客户矩阵版本、J-Link 接口和 Kvaser 通道映射。客户 DBC、诊断资料和厂商器件包通过授权渠道单独迁移。目标固件、生成的板级配置、编译数据库和索引缓存由新电脑按步骤重建。
 

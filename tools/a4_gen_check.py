@@ -37,6 +37,7 @@
 @author binbina
 """
 
+from gen_gate import PROJECT_REL
 import hashlib
 import io
 import os
@@ -45,12 +46,10 @@ import subprocess
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-CFG = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
-APP_SRC = os.path.join(ROOT, "app", "app", "src")
+CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
+APP_SRC = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src")
 
 # ── 产物清单 ────────────────────────────────────────────────────────────
-# 就地生成：GEN/ 下的 .c 由 SConscript 直接编译
-GEN_INPLACE = ["Board", "Shell"]
 # 生成后拷入：GEN/ → config/ 根
 GEN_COPY = ["Com"]
 # 注入区块：手写文件里的 @generated BEGIN/END
@@ -62,10 +61,8 @@ INJECT_FILES = [
 ]
 INJECT_SCRIPTS = ["tools/sync_canif.py", "tools/sync_pdur.py"]
 
-# 需要跑生成器的 JSON（顺序与 doc/配置层约定.md 一致）
+# 通信矩阵生成输入。Board 和 Shell 由各固件目标生成到自己的 build。
 GEN_JSON = [
-	os.path.join(CFG, "Board", "Board.json"),
-	os.path.join(CFG, "Shell", "Shell.json"),
 	os.path.join(CFG, "CanIf", "CanIf.json"),
 	os.path.join(CFG, "PduR", "PduR.json"),
 	os.path.join(CFG, "Com", "Com.json"),
@@ -77,7 +74,7 @@ HANDWRITTEN_MUST_CLEAN = [
 	os.path.join(APP_SRC, "runtime", "EcuM_Cfg.c"),
 	os.path.join(APP_SRC, "services", "signals", "bcm_sig_cfg.c"),
 	os.path.join(CFG, "CanTp_Cfg.c"),
-	os.path.join(CFG, "Dcm_Cfg.c"),
+	os.path.join(ROOT, PROJECT_REL, "app", "config", "Dcm_Cfg.c"),
 ]
 
 TIMESTAMP_RE = re.compile(r"Generated at \w{3} ")
@@ -163,7 +160,7 @@ def missing_inputs():
 
 
 def run_generate():
-	"""按顺序跑五个模块的生成器（force=True，不吃缓存）。"""
+	"""按顺序重新生成通信配置。"""
 	sys.path.insert(0, os.path.join(ROOT, "tools"))
 	from generator import Generate
 

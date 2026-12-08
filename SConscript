@@ -1,6 +1,6 @@
 from building import *
 
-for sc in Glob("*/SConscript"):
-    SConscript(sc)
+SConscript("project/%s/SConscript" % projectName)
+SConscript("src/SConscript")
 
 Building()

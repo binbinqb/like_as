@@ -33,6 +33,7 @@
 @author binbina
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import os
 import re
@@ -46,8 +47,8 @@ except ImportError:
 	serial = None
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-ELF = os.path.join(ROOT, "build", "nt", "CM4GCC", "App", "App.exe")
-LD = os.path.join(ROOT, "app", "platform", "cvm0146", "sdk", "linker",
+ELF = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "build", "nt", "CM4GCC", "App", "App.exe")
+LD = os.path.join(ROOT, PROJECT_REL, "app", "linker",
                   "CVM0146_app_a.ld")
 OBJDUMP = r"C:\soft\gcc\10.3.1\bin\arm-none-eabi-objdump.exe"
 

@@ -93,7 +93,7 @@ TASK_EDITS = {
 	("RTE / BcmSig", 2): [
 		{"text": "明确为**新建最小 RTE 运行时**（生成器已有 Rte.py，运行时 Rte.h 是空壳）",
 		 "check": "生成接口与绑定可重复，运行时能编译链接", "state": "TODO",
-		 "evidence": "tools/generator/Rte.py 存在；infras/include/Rte.h 仅 include guard"},
+		 "evidence": "tools/generator/Rte.py 存在；src/infras/system/Rte/include/Rte.h 仅 include guard"},
 	],
 	("AB Bootloader / FlashTool", 2): [
 		{"text": "复位恢复", "check": "运行中复位后可正常启动", "state": "TODO", "evidence": ""},

@@ -30,6 +30,7 @@
 @version V1.0.0
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import html
 import io
@@ -39,7 +40,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CFG = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 GEN = os.path.join(CFG, "Board", "GEN")
 
 # kind -> (方向, 中文说明)

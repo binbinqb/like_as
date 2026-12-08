@@ -1,0 +1,71 @@
+import glob
+import os
+
+from building import *
+
+CWD = GetCurrentDir()
+SDK = os.path.join(CWD, "sdk")
+INC = os.path.join(CWD, "include")
+AC_SOURCES = Glob("src/*.c")
+SDK_SOURCES = [
+    File(os.path.relpath(path, CWD))
+    for path in sorted(glob.glob(os.path.join(SDK, "drivers", "**", "*.c"), recursive=True))
+]
+SDK_SOURCES += [File("sdk/drivers/cpu/startup/startup_M014x_gcc.S"), File("sdk/mcu.c")]
+
+# 固件工程选择适配能力，平台提供各能力所需的实现和集成头。
+FEATURE_SOURCES = {
+    "can": ("CanAc.c",),
+    "gpio": ("PortAc.c", "DioAc.c"),
+    "adc_pwm": ("AdcAc.c", "PwmAc.c"),
+    "io": ("AdcSamplerAc.c", "IoHwAbAc.c", "MuxAc.c"),
+    "timer": ("StdTimerAc.c",),
+    "storage": ("FeeAc.c",),
+    "flash": ("FlashAc.c",),
+    "update": ("BootMeta.c", "FlashLoader.c"),
+}
+
+
+@register_library
+class LibraryCvm0146(Library):
+    def config(self):
+        image = self.user
+        features = getattr(image, "CVM0146_FEATURES", ())
+        files = {"platform_cvm0146.c", "perf_mon.c"}
+        for feature in features:
+            files.update(FEATURE_SOURCES[feature])
+
+        self.include = [INC]
+        self.CPPDEFINES = ["MCU_CVM0146FMLQ", "START_FROM_FLASH"]
+        if getattr(image, "CVM0146_MINIMAL_INIT", False):
+            self.CPPDEFINES += ["PLATFORM_MINIMAL_INIT"]
+        self.CPPPATH = [INC, SDK, os.path.join(SDK, "reg"), "$Board_Cfg", "$Lwrb"]
+        self.CPPPATH += infras_includes("common")
+        self.CPPPATH += list(getattr(image, "CVM0146_INCLUDES", ()))
+        self.LIBS = ["Lwrb"]
+
+        mcal_root = os.path.join(RootDir, "src", "infras", "mcal")
+        if "can" in features:
+            self.CPPPATH += ["$Can_Cfg", "$CanIf_Cfg"]
+            self.CPPPATH += infras_includes("mcal/Can", "communication/CanIf")
+            self.CPPPATH.append(os.path.join(mcal_root, "Can"))
+        if "gpio" in features:
+            self.CPPPATH += ["$Port_Cfg", "$Dio_Cfg"]
+            self.CPPPATH += infras_includes("mcal/Port", "mcal/Dio")
+            self.CPPPATH += [os.path.join(mcal_root, module) for module in ("Port", "Dio")]
+        if "adc_pwm" in features:
+            self.CPPPATH += ["$Adc_Cfg", "$Pwm_Cfg"]
+            self.CPPPATH += infras_includes("mcal/Adc", "mcal/Pwm")
+            self.CPPPATH += [os.path.join(mcal_root, module) for module in ("Adc", "Pwm")]
+        if "io" in features:
+            self.CPPPATH += infras_includes("mcal/Dio", "mcal/Pwm")
+        if "timer" in features:
+            self.CPPPATH += infras_includes("system/timer")
+        if "storage" in features:
+            self.CPPPATH += ["$MEMORY_VENDOR"]
+        if "update" in features:
+            self.CPPPATH += infras_includes("diagnostic/Dcm", "diagnostic/FlashLoader", "libraries/crc")
+            self.LIBS += ["Crc"]
+
+        self.source = [source for source in AC_SOURCES if source.name in files] + SDK_SOURCES
+        self.source += list(getattr(image, "CVM0146_BOARD_SOURCES", ()))

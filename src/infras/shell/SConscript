@@ -1,0 +1,13 @@
+from building import *
+
+CWD = GetCurrentDir()
+
+objs = Glob("*.c")
+
+@register_library
+class LibraryShell(Library):
+    def config(self):
+        self.include = infras_includes("shell")
+        self.CPPPATH = ["$Lwrb", "$Shell_Cfg"] + infras_includes("common")
+        self.LIBS += ["Lwrb"]
+        self.source = objs

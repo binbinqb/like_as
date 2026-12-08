@@ -31,6 +31,7 @@ M19 验收：CAN1 真实通信矩阵（Foton L1）的接收链路。
 @author binbina
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import io
 import os
@@ -62,7 +63,7 @@ import serial
 from _can_keeper import Keeper
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-HDR = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config", "CanIf_Cfg.h")
+HDR = os.path.join(ROOT, *PROJECT_REL.split("/"), "config", "CanIf_Cfg.h")
 
 # PF → 硬件邮箱号（与 Can_Cfg.c 的 CanHw_MsgCfgs1[] 一致）
 PF_TO_MB = {0xEB: 8, 0xEC: 9, 0xEE: 10, 0xF0: 11, 0xFD: 12, 0xFE: 13, 0xFF: 14}

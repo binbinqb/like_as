@@ -19,4 +19,5 @@ from building import *
 if GetOption("generate_only"):
     sys.exit(ConfigSync(force=GetOption("gen")))
 
+SConsignFile(os.path.join(BUILD_DIR, ".sconsign"))
 SConscript('SConscript', variant_dir=BUILD_DIR, duplicate=0)

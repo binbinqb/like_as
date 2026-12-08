@@ -1,0 +1,15 @@
+# DIO 驱动（AUTOSAR MCAL）
+from building import *
+
+CWD = GetCurrentDir()
+objs = Glob("*.c")
+
+
+@register_library
+class LibraryDio(Library):
+    def config(self):
+        self.include = infras_includes("mcal/Dio")
+        self.CPPPATH = [CWD, "$Dio_Cfg", "$Board_Cfg"] + infras_includes(
+            "common", "system/Det",
+        )
+        self.source = objs

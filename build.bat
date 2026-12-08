@@ -42,5 +42,8 @@ if "%~1"=="" (
     set "ARGS=%*"
 )
 
+pushd "%~dp0" || exit /b 2
 "%PYTHON%" -m SCons --cpl=CM4GCC %ARGS%
-exit /b %ERRORLEVEL%
+set "BUILD_RC=%ERRORLEVEL%"
+popd
+exit /b %BUILD_RC%

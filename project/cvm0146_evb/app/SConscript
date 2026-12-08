@@ -1,0 +1,134 @@
+# App and AppB use the same source and separate slot linker scripts.
+import json
+import os
+
+from building import *
+
+Import("PROJECT_CONFIG_DIR", "COMMON_CONFIGS", "APP_NETWORK_CONFIGS", "BOARD_SOURCES")
+
+CWD = GetCurrentDir()
+
+LINKER_DIR = os.path.join(CWD, "linker")
+
+# ⚠ Glob 必须在**模块级别**取，不能写在 config() 里：
+# config() 执行时 cwd 已经是 variant_dir（build/nt/...），那里没有源码副本
+# （duplicate=0），Glob 会返回空 → 链接时 "undefined reference to main"。
+# bench/cmd/ 子目录：每个命令文件一条 `SH_EXPORT_CMD`。
+# 命令开关在 config/Shell/Shell.json 的 disabledCmds：本文件把它转成
+# `-DSH_DISABLE_CMD_<NAME>`，命令文件整体条件编译。
+# **为什么在 SConscript 而不是生成头里**：SCons 对 CPPDEFINES 变化一定会重编，
+# 而生成头的依赖追踪在 variant_dir 下不可靠（实测改 JSON 不触发重编）。
+APP_SOURCE_DIRS = ["src/runtime", "src/features", "src/rte",
+                   "src/services/signals", "src/services/io", "src/bench"]
+# 这三个文件仍同时承载运行和台架职责，按原入口编译。
+objs = [File("src/" + name) for name in ("can_test.c", "com_app.c", "storage_app.c")]
+for source_dir in APP_SOURCE_DIRS:
+    objs.extend(Glob(source_dir + "/*.c"))
+objs.sort(key=lambda source: source.name)
+objs.extend(Glob("src/bench/cmd/*.c"))
+
+SHELL_CFG_JSON = os.path.join(CWD, "config", "Shell", "Shell.json")
+DISABLED_CMDS = []
+if os.path.exists(SHELL_CFG_JSON):
+    with open(SHELL_CFG_JSON, encoding="utf-8") as _f:
+        DISABLED_CMDS = json.load(_f).get("disabledCmds", [])
+
+# 两个变体共用的库清单。
+# CanNm 与 Nm 互相引用，不能靠库自身的 LIBS 排顺序（本工程链接命令无
+# --start-group）。两个都放进来，由链接器做全局符号解析 —— 与 as-master 一致。
+APP_CONFIGS = {
+    **COMMON_CONFIGS,
+    **APP_NETWORK_CONFIGS,
+    **{module: [File("config/" + module + "_Cfg.c")]
+       for module in ("Adc", "Pwm", "Dcm", "Dem", "CanNm", "Nm", "ComM", "CanSM")},
+}
+APP_LIBS = ["Cvm0146", "Shell", *APP_CONFIGS, "Det", "StdTimer", "EcuM"]
+
+APP_CPPPATH = [os.path.join(CWD, source_dir) for source_dir in APP_SOURCE_DIRS]
+APP_CPPPATH += ["$Cvm0146", "$Shell_Cfg", "$Board_Cfg", "$Can_Cfg", "$CanIf_Cfg", "$CanTp_Cfg",
+               "$Dcm_Cfg", "$PduR_Cfg", "$Dio_Cfg", "$Port_Cfg", "$NvM_Cfg",
+               "$Dem_Cfg", "$CanNm_Cfg", "$Nm_Cfg", "$Com_Cfg",
+               "$ComM_Cfg", "$CanSM_Cfg",
+               # $EcuM：EcuM_Priv.h（`EcuM_Cfg.c` 要填配置结构）
+               os.path.join(RootDir, "src", "infras", "system", "EcuM"),
+               # Com 的私有头：`com can1` 要读 IPdu 的运行期 timer / bTxRetry
+               # （`Com_Priv.h`）。Com 库自己把 CWD 加进了它的私有 CPPPATH，
+               # 但不对外导出 —— 这里显式加，只影响 app 的编译单元。
+               os.path.join(RootDir, "src", "infras", "communication", "Com"),
+               # 过渡文件头与各应用分组的跨组接口。
+               os.path.join(CWD, "src"),
+               # IoHwAb 的生成配置与 Board_Cfg.h 同目录（Board/GEN）：
+               # $Board_Cfg 已覆盖，这里不再重复加路径
+               # src/platform/include：平台层**芯片无关**契约（platform.h）。
+               # 业务代码只 include 它，不再 include platform_cvm0146.h ——
+               # 否则同一份业务源码在 Host 上编不过（26.1）。
+               os.path.join(RootDir, "src", "platform", "include"),
+               os.path.join(PROJECT_DIR, "config"),
+               os.path.join(CWD, "config"),
+               os.path.join(CWD, "src", "services", "io", "include")] + infras_includes(
+                   "common", "diagnostic/FlashLoader", "memory/MemIf", "memory/Ea", "memory/Fee",
+               )
+
+
+class _AppImageBase(Application):
+    """A/B 镜像的公共配置（不注册成应用，只被下面两个子类继承）"""
+
+    SLOT_INDEX = 0
+    LD_FILE = "CVM0146_app_a.ld"
+    MAP_NAME = "App"
+    CVM0146_FEATURES = ("can", "gpio", "adc_pwm", "io", "timer", "storage", "flash", "update")
+    CVM0146_INCLUDES = (PROJECT_CONFIG_DIR, os.path.join(CWD, "src", "services", "io", "include"))
+    CVM0146_BOARD_SOURCES = BOARD_SOURCES
+
+    def config(self):
+        self.LIBS = list(APP_LIBS)
+        self.CPPPATH = list(APP_CPPPATH)
+        for module, sources in APP_CONFIGS.items():
+            self.RegisterConfig(module, sources)
+        self.RegisterConfig("Shell", [StageConfigInput(SHELL_CFG_JSON)])
+        self.Append(CPPDEFINES=["USE_" + module.upper() for module in (*APP_CONFIGS, "Shell")])
+        # APP_SLOT_INDEX：`boot_app.c` 用来判断"我是哪个槽的镜像"，
+        # 并与链接地址做运行时对账 —— 对不上说明烧错了文件（比如把 AppB
+        # 的镜像刷进了 A 槽），这时宁可在启动时报错也不要带着错地址跑。
+        self.Append(CPPDEFINES=["APP_SLOT_INDEX=%d" % self.SLOT_INDEX])
+        # 命令裁剪：Shell.json 的 disabledCmds → SH_DISABLE_CMD_<NAME>
+        for _n in DISABLED_CMDS:
+            self.Append(CPPDEFINES=["SH_DISABLE_CMD_%s" % str(_n).upper()])
+        # 量产构建：与 boot 用同一个宏（boot/SConscript 里设）。
+        # app 侧读它的地方只有一个 —— `cmd/bootfault_cmd.c` 整文件条件编译，
+        # 量产镜像里既没有这条命令，也没有它的字符串。
+        if GetOption("prod"):
+            self.Append(CPPDEFINES=["BOOT_MODE_PRODUCTION=1"])
+        # USE_PDUR：让生成的 `Com_Cfg.c` 把 TX 的 `TxPduId` 写成 PduR 的
+        # **路径号**（`PDUR_CAN1_*_TX`），而不是它自己的 PDU 下标。
+        # 生成器里这是 `#ifdef USE_PDUR` 分支（Com.py:225），
+        # 不定义就会退回 `COM_ECUC_PDUID_OFFSET + COM_xxx` —— 编得过、
+        # 但 Com 周期发送会打到 PduR 的**诊断路径**上，总线上出现的是
+        # 一串发不出去的请求（NRC 只在 ASLOG 里，本工程没开）。
+        self.Append(CPPDEFINES=["USE_PDUR"])
+        self.source = objs
+        self.Append(LINKFLAGS=[
+            # 启动由厂商 startup_M014x_gcc.S 提供，不要 newlib 的 crt0
+            # （crt0 假设有 _start/_sbrk，会把整套 syscall 桩拉进来）
+            "-nostartfiles",
+            "-T", os.path.join(LINKER_DIR, self.LD_FILE),
+            "-Wl,-Map,%s/%s.map" % (BUILD_DIR, self.MAP_NAME),
+        ])
+
+
+@register_application
+class ApplicationApp(_AppImageBase):
+    """Slot A 镜像（0x00020000，448 KB）—— 日常构建的默认目标"""
+
+    SLOT_INDEX = 0
+    LD_FILE = "CVM0146_app_a.ld"
+    MAP_NAME = "App"
+
+
+@register_application
+class ApplicationAppB(_AppImageBase):
+    """Slot B 镜像（0x00090000，448 KB）—— 验证 B 槽升级时用"""
+
+    SLOT_INDEX = 1
+    LD_FILE = "CVM0146_app_b.ld"
+    MAP_NAME = "AppB"

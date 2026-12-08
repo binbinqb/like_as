@@ -9,7 +9,7 @@
 	大的那个启动；0x37 写完 meta 时新槽的计数 +1，于是自动成为活动槽。
 
 用法：
-	python tools/uds_flash.py --elf build/nt/CM4GCC/AppB/AppB.exe
+	python tools/uds_flash.py --elf project/cvm0146_evb/app/build/nt/CM4GCC/AppB/AppB.exe
 	python tools/uds_flash.py --elf <AppB.exe> --slot B --verify
 	python tools/uds_flash.py --elf <App.exe>  --slot A     # A 坏了要救时
 
@@ -34,7 +34,7 @@ from isotp_lite import Isotp
 
 # ============================ [ 常量 ] ============================
 
-# 与 app/platform/cvm0146/include/boot_flash_map.h 保持一致。
+# 与 project/cvm0146_evb/config/boot_flash_map.h 保持一致。
 # 改分区时两边都要改；这里的数字只用于"算地址和校验范围"，
 # 真正的权威永远是固件里的那份宏。
 #
@@ -317,7 +317,7 @@ def main():
 		time.sleep(2.5)
 
 		# 复位后 Dcm 回到 DEFAULT 会话，而 boot 的 0x27/0x31/0x34 都要求
-		# 编程会话（见 app/boot/config/Dcm_Cfg.c 的 Dcm_SecLevels[].sessionMask）。
+		# 编程会话（见 project/cvm0146_evb/boot/config/Dcm_Cfg.c 的 Dcm_SecLevels[].sessionMask）。
 		# 所以必须**再进一次** —— 这一次由 boot 应答。
 		#
 		# 如果交接没成功（第二次仍是 App 处理），会再复位一次，随后 0x27

@@ -43,6 +43,7 @@
 | V1.1.0 | 2026-11-17 | binbina | 加 sync：构建前置的生成门禁（见 gen_gate.py） |
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import os
 import re
@@ -54,7 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # 允许指向别处：自测脚本用临时目录构造"有缺陷的配置"来证明判据能抓到问题。
 CFG = os.environ.get("LIKEAS_CFG_DIR") or os.path.join(
-	ROOT, "app", "platform", "cvm0146", "src", "config")
+	ROOT, *PROJECT_REL.split("/"), "config")
 
 sys.path.insert(0, HERE)
 import mat_report as mr  # noqa: E402  （同一目录下的对账实现，复用而不是复制）

@@ -29,78 +29,80 @@
 """
 
 import glob
+from gen_gate import APP_BOARD_GEN_REL, CFG_REL, PROJECT_REL
+from source_layout import infras_includes
 import os
 import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(ROOT, "build", "host")
+OUT_DIR = os.path.join(ROOT, PROJECT_REL, "app", "build", "host")
 
 # 业务与运行时源码：**就是目标板上编的那几个文件**，一个字符都不改。
 # 将来新增业务模块在这里加；不要为了 Host 复制一份"能编的版本"，
 # 那样测试和被交付的代码就是两份，等于没测。
 APP_SRCS = [
-	"app/app/src/services/signals/bcm_sig.c",
-	"app/app/src/services/signals/bcm_sig_cfg.c",
-	"app/app/src/features/bcm_biz.c",
-	"app/app/src/features/led_biz.c",
-	"app/app/src/services/signals/rx_mon.c",
-	"app/app/src/rte/rte.c",
-	"app/app/src/rte/rte_cfg.c",
+	PROJECT_REL + "/app/src/services/signals/bcm_sig.c",
+	PROJECT_REL + "/app/src/services/signals/bcm_sig_cfg.c",
+	PROJECT_REL + "/app/src/features/bcm_biz.c",
+	PROJECT_REL + "/app/src/features/led_biz.c",
+	PROJECT_REL + "/app/src/services/signals/rx_mon.c",
+	PROJECT_REL + "/app/src/rte/rte.c",
+	PROJECT_REL + "/app/src/rte/rte_cfg.c",
 	# RTE 的 DIN/AIN/DOUT 端口直接走 IoHwAb，Host 侧用内存后端
-	"app/app/src/services/io/iohwab.c",
-	"app/platform/host/test/iohwab_host_ops.c",
-	"app/platform/cvm0146/src/config/Board/GEN/IoHwAb_Cfg.c",
+	PROJECT_REL + "/app/src/services/io/iohwab.c",
+	"src/platform/host/test/iohwab_host_ops.c",
+	APP_BOARD_GEN_REL + "/IoHwAb_Cfg.c",
 ]
 
-HOST_SRCS = sorted(glob.glob(os.path.join(ROOT, "app/platform/host/src/*.c")))
+HOST_SRCS = sorted(glob.glob(os.path.join(ROOT, "src/platform/host/src/*.c")))
 
 # (名称, 用例源文件, 附加源, 附加头文件目录, 附加 -D)
 # 每个用例单独一个可执行文件；附加源/目录为空表示"用根目录的 APP_SRCS + HOST_SRCS"。
 BOOT_SRCS = [
-	"app/platform/cvm0146/src/BootMeta.c",
-	"app/boot/src/boot_choice.c",
-	"app/platform/host/test/boot_sim_flash.c",
-	"infras/libraries/crc/src/Crc_32.c",
+	"src/platform/cvm0146/src/BootMeta.c",
+	PROJECT_REL + "/boot/src/boot_choice.c",
+	"src/platform/host/test/boot_sim_flash.c",
+	"src/infras/libraries/crc/src/Crc_32.c",
 ]
-BOOT_INCS = ["app/platform/host/include/boot_sim", "app/platform/cvm0146/include", "app/boot/include"]
+BOOT_INCS = ["src/platform/host/include/boot_sim", "src/platform/cvm0146/include", PROJECT_REL + "/boot/include", CFG_REL]
 
 TESTS = [
-	("bcm", "app/platform/host/test/test_bcm.c", [], [], []),
-	("rte", "app/platform/host/test/test_rte.c", [], [], []),
+	("bcm", "src/platform/host/test/test_bcm.c", [], [], []),
+	("rte", "src/platform/host/test/test_rte.c", [], [], []),
 	# 10.6 第一条完整业务闭环：LED 控制/闪烁/超时状态机
-	("led_biz", "app/platform/host/test/test_led_biz.c", [], [], []),
+	("led_biz", "src/platform/host/test/test_led_biz.c", [], [], []),
 	# 22.3 元数据/校验：真编译 BootMeta.c + 假 Flash
-	("boot_meta", "app/platform/host/test/test_boot_meta.c", BOOT_SRCS, BOOT_INCS, []),
+	("boot_meta", "src/platform/host/test/test_boot_meta.c", BOOT_SRCS, BOOT_INCS, []),
 	# 22.3 选槽判定：同一份 boot_choice.c 编两次，分别验开发/量产策略
-	("boot_dev", "app/platform/host/test/test_boot_choice.c", BOOT_SRCS, BOOT_INCS,
+	("boot_dev", "src/platform/host/test/test_boot_choice.c", BOOT_SRCS, BOOT_INCS,
 	 ["-DBOOT_MODE_PRODUCTION=0"]),
-	("boot_prod", "app/platform/host/test/test_boot_choice.c", BOOT_SRCS, BOOT_INCS,
+	("boot_prod", "src/platform/host/test/test_boot_choice.c", BOOT_SRCS, BOOT_INCS,
 	 ["-DBOOT_MODE_PRODUCTION=1"]),
 	# IoHwAb V1.0：Core 与目标板编同一份源码，后端换成内存模拟。
 	# 依赖 Board 生成物（IoHwAb_Cfg.c），先跑一次 build 或 tools/config.py gen。
-	("iohwab", "app/platform/host/test/test_iohwab.c",
-	 ["app/app/src/services/io/iohwab.c",
-	  "app/platform/host/test/iohwab_host_ops.c",
-	  "app/platform/cvm0146/src/config/Board/GEN/IoHwAb_Cfg.c"],
-	 ["app/platform/cvm0146/src/config/Board/GEN"], []),
+	("iohwab", "src/platform/host/test/test_iohwab.c",
+	 [PROJECT_REL + "/app/src/services/io/iohwab.c",
+	  "src/platform/host/test/iohwab_host_ops.c",
+	  APP_BOARD_GEN_REL + "/IoHwAb_Cfg.c"],
+	 [APP_BOARD_GEN_REL], []),
 	# ADC 采样调度：完成才发布/超时丢弃，Host 替身模拟转换延迟
-	("adc_sampler", "app/platform/host/test/test_adc_sampler.c",
-	 ["app/app/src/services/io/adc_sampler.c",
-	  "app/platform/host/test/adc_sampler_host_ops.c"],
+	("adc_sampler", "src/platform/host/test/test_adc_sampler.c",
+	 [PROJECT_REL + "/app/src/services/io/adc_sampler.c",
+	  "src/platform/host/test/adc_sampler_host_ops.c"],
 	 [], []),
 	# MuxManager：状态机与 IoHwAb 胶水一起编，Host 替身模拟 ABC/COM/ADC 时序
-	("mux", "app/platform/host/test/test_mux.c",
-	 ["app/app/src/services/io/mux.c",
-	  "app/app/src/services/io/iohwab_mux.c",
-	  "app/platform/host/test/mux_host_ops.c"],
+	("mux", "src/platform/host/test/test_mux.c",
+	 [PROJECT_REL + "/app/src/services/io/mux.c",
+	  PROJECT_REL + "/app/src/services/io/iohwab_mux.c",
+	  "src/platform/host/test/mux_host_ops.c"],
 	 [], []),
 	# 10.5 runnable 调度表：真实配置（Board.json rte.schedule）驱动替身 runnable，
 	# 验证顺序与分频；多周期/变体配置在 tools/rte_sched_check.py
-	("sched", "app/platform/host/test/test_sched.c",
-	 ["app/app/src/rte/rte_sched.c"],
-	 ["app/platform/cvm0146/src/config/Board/GEN"], []),
+	("sched", "src/platform/host/test/test_sched.c",
+	 [PROJECT_REL + "/app/src/rte/rte_sched.c"],
+	 [APP_BOARD_GEN_REL], []),
 ]
 
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
@@ -108,17 +110,17 @@ TESTS = [
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched"}
 
 INCLUDES = [
-	"app/include",
-	"app/app/src/features",
-	"app/app/src/rte",
-	"app/app/src/services/signals",
-	"app/platform/host/include",
-	"infras/include",
-	"app/platform/cvm0146/src/config",
-	"app/platform/cvm0146/src/config/CanIf",
+	"src/platform/include",
+	PROJECT_REL + "/app/src/features",
+	PROJECT_REL + "/app/src/rte",
+	PROJECT_REL + "/app/src/services/signals",
+	"src/platform/host/include",
+	PROJECT_REL + "/app/src/services/io/include",
+	PROJECT_REL + "/config",
+	PROJECT_REL + "/config/CanIf",
 	# 生成的端口表 / 通道枚举（Rte_Ports.h、IoHwAb_Cfg.h）
-	"app/platform/cvm0146/src/config/Board/GEN",
-]
+	APP_BOARD_GEN_REL,
+] + infras_includes("common", "mcal/Can", "communication/CanIf", "communication/Com", "libraries/crc", "system/timer")
 
 CFLAGS_COMMON = ["-std=c99", "-Wall", "-Wextra"]
 

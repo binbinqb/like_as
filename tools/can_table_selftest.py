@@ -23,6 +23,7 @@
 @version V1.0.0
 """
 
+from gen_gate import PROJECT_REL
 import os
 import re
 import shutil
@@ -32,7 +33,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-CFG = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 FILES = ["Can_Cfg.c", "Can_HwCfg.h", "CanIf_Cfg.c", "CanIf_Cfg.h"]
 
 

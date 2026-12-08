@@ -64,9 +64,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-CFG_REL = "app/platform/cvm0146/src/config"
-STATE_REL = ".genstate.json"
-LOCK_REL = ".genlock"
+PROJECT_REL = "project/" + os.environ.get("LIKEAS_PROJECT", "cvm0146_evb")
+CFG_REL = PROJECT_REL + "/config"
+APP_BOARD_GEN_REL = PROJECT_REL + "/app/build/nt/CM4GCC/App/generated/Board/GEN"
+STATE_REL = PROJECT_REL + "/build/.genstate.json"
+LOCK_REL = PROJECT_REL + "/build/.genlock"
 
 # 状态文件格式版本：改了 compute() 的算法/字段就 +1，旧状态自动作废。
 STATE_VERSION = 1
@@ -222,6 +224,7 @@ def save_state(root=None):
 	st["version"] = STATE_VERSION
 	st["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
 	p = state_path(root)
+	os.makedirs(os.path.dirname(p), exist_ok=True)
 	tmp = p + ".tmp"
 	with io.open(tmp, "w", encoding="utf-8", newline="\n") as f:
 		json.dump(st, f, ensure_ascii=False, indent=2, sort_keys=True)
@@ -313,6 +316,7 @@ def acquire_lock(root=None, timeout=LOCK_STALE_SEC):
 	@return True 拿到 / False 超时
 	"""
 	p = os.path.join(root or ROOT, LOCK_REL)
+	os.makedirs(os.path.dirname(p), exist_ok=True)
 	deadline = time.time() + timeout
 	while True:
 		try:

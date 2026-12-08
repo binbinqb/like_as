@@ -44,6 +44,7 @@
 
 import argparse
 import io
+from gen_gate import APP_BOARD_GEN_REL, PROJECT_REL
 import os
 import re
 import sys
@@ -55,8 +56,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # - GEN/Rte_Schedule.h：应用 runnable 调度表（10.5，Board.json 生成）——
 #   注册进去后，正向检查同样管住"应用 runnable 被写回 main.c 直接调"
 SCHED_TABLES = [
-	"app/app/src/runtime/EcuM_Cfg.c",
-	"app/platform/cvm0146/src/config/Board/GEN/Rte_Schedule.h",
+	PROJECT_REL + "/app/src/runtime/EcuM_Cfg.c",
+	APP_BOARD_GEN_REL + "/Rte_Schedule.h",
 ]
 
 # 各注册点的表体模式：捕获组 1 = 表体文本
@@ -66,17 +67,17 @@ SCHED_PATTERNS = [
 ]
 
 # 主循环文件 —— 这里的直接调用与调度表叠加即为重复调度
-MAIN_FILE = "app/app/src/runtime/main.c"
+MAIN_FILE = PROJECT_REL + "/app/src/runtime/main.c"
 
 # 允许的"等待型"调用：(相对路径, 所在函数)
 # 收取条件：处于有超时的阻塞循环里，目的是推进同一模块，不是周期调度。
 WAIT_LOOP_OK = {
-	("app/app/src/can_test.c", "CanTest_Burst"),          # burst 期间推进存储，否则作业卡 1 s
-	("app/app/src/storage_app.c", "Storage_WaitIdle"),    # 等空闲必须自己驱动引擎
-	("app/app/src/runtime/ecum_callout.c", "EcuM_MemoryService"),  # 服务型，EcuM_EnsureMemoryIdle 用
-	("app/boot/src/main.c", "Boot_NvmWaitIdle"),          # boot 的存储等待，同上
-	("app/boot/src/main.c", "Boot_NvmRead"),              # boot 读块时轮询作业完成
-	("app/boot/src/main.c", "Boot_UdsLoop"),              # boot 是阻塞式诊断循环，不走 EcuM 表
+	(PROJECT_REL + "/app/src/can_test.c", "CanTest_Burst"),          # burst 期间推进存储，否则作业卡 1 s
+	(PROJECT_REL + "/app/src/storage_app.c", "Storage_WaitIdle"),    # 等空闲必须自己驱动引擎
+	(PROJECT_REL + "/app/src/runtime/ecum_callout.c", "EcuM_MemoryService"),  # 服务型，EcuM_EnsureMemoryIdle 用
+	(PROJECT_REL + "/boot/src/main.c", "Boot_NvmWaitIdle"),          # boot 的存储等待，同上
+	(PROJECT_REL + "/boot/src/main.c", "Boot_NvmRead"),              # boot 读块时轮询作业完成
+	(PROJECT_REL + "/boot/src/main.c", "Boot_UdsLoop"),              # boot 是阻塞式诊断循环，不走 EcuM 表
 }
 
 # 定义了 `*_MainFunction()` 但本工程不需要周期调用的模块。
@@ -140,13 +141,13 @@ def parse_registered():
 
 
 def parse_definitions():
-	"""找出 infras/ 里定义了 `*_MainFunction` 的模块（真 BSW 模块）。
+	"""找出 src/infras/ 里定义了 `*_MainFunction` 的模块（真 BSW 模块）。
 
-	只认 infras/ 下的定义：app/ 下的 `BcmSig_MainFunction` 是应用层周期
+	只认 src/infras/ 下的定义：app/ 下的 `BcmSig_MainFunction` 是应用层周期
 	函数，本来就不该进 BSW 调度表，不能算"漏调度"。
 	"""
 	defs = {}
-	for rel in walk(["infras"], ".c"):
+	for rel in walk(["src/infras"], ".c"):
 		lines = read(rel)
 		for i, ln in enumerate(lines):
 			m = RE_FUNC_DEF.match(ln)
@@ -164,7 +165,9 @@ def parse_definitions():
 def parse_calls():
 	"""收集全部调用点，带（文件、行号、所在函数）。"""
 	calls = []
-	for rel in walk(["app", "infras"], ".c"):
+	sources = ["src/platform", "src/infras", PROJECT_REL + "/app/src", PROJECT_REL + "/boot/src",
+	           PROJECT_REL + "/config", PROJECT_REL + "/app/config", PROJECT_REL + "/boot/config"]
+	for rel in walk(sources, ".c"):
 		lines = read(rel)
 		cur = "<file-scope>"
 		for i, ln in enumerate(lines):
@@ -255,7 +258,7 @@ def main():
 	extra = [c for c in calls
 	         if c["name"] in registered
 	         and c["file"] != MAIN_FILE
-	         and not c["file"].startswith("app/platform/host/")
+	         and not c["file"].startswith("src/platform/host/")
 	         and (c["file"], c["func"]) not in WAIT_LOOP_OK]
 	if not extra:
 		print("  PASS  非 main.c 的已注册模块调用全部落在白名单内")

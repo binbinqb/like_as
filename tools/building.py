@@ -4,11 +4,14 @@
 import os
 import glob
 import io
+import json
 import shutil
 import subprocess
 import SCons
 from SCons.Script import *
 import re
+
+from source_layout import infras_includes
 
 RootDir = os.path.abspath(os.path.dirname(__file__) + "/..")
 
@@ -21,6 +24,7 @@ AddOption(
 )
 
 AddOption("--app", dest="application", type=str, default=None, help="to choose which application to be build")
+AddOption("--project", dest="project", type=str, default="cvm0146_evb", help="firmware project under project/")
 
 AddOption("--lib", dest="library", type=str, default=None, help="to choose which library to be build")
 
@@ -66,7 +70,27 @@ CWD = os.path.abspath(".")
 appName = GetOption("application")
 libName = GetOption("library")
 cplName = GetOption("compiler")
-paths = [CWD, "build", os.name]
+projectName = GetOption("project") or os.environ.get("LIKEAS_PROJECT", "cvm0146_evb")
+if not re.fullmatch(r"[A-Za-z0-9_-]+", projectName):
+    raise ValueError("Invalid project name: %s" % projectName)
+PROJECT_DIR = os.path.join(RootDir, "project", projectName)
+if not os.path.isfile(os.path.join(PROJECT_DIR, "SConscript")):
+    raise ValueError("Unknown firmware project: %s" % projectName)
+os.environ["LIKEAS_PROJECT"] = projectName
+with open(os.path.join(PROJECT_DIR, "project.json"), encoding="utf-8") as project_file:
+    project_config = json.load(project_file)
+PROJECT_TARGETS = project_config["targets"]
+PROJECT_SYNC_COMMUNICATION = project_config.get("syncCommunication", False)
+if appName is None:
+    paths = [PROJECT_DIR, "build", os.name]
+else:
+    engineering_dir = PROJECT_TARGETS.get(appName)
+    if engineering_dir is None:
+        raise ValueError("Unknown target %s for %s: %s" % (appName, projectName, ", ".join(PROJECT_TARGETS)))
+    output_dir = os.path.realpath(os.path.join(PROJECT_DIR, engineering_dir))
+    if os.path.commonpath([os.path.realpath(PROJECT_DIR), output_dir]) != os.path.realpath(PROJECT_DIR):
+        raise ValueError("Target directory must be inside the project: %s" % engineering_dir)
+    paths = [output_dir, "build", os.name]
 if cplName != None:
     paths.append(cplName)
 if appName != None:
@@ -76,7 +100,25 @@ elif libName != None:
 
 BUILD_DIR = os.path.join(*paths)
 BUILD_DIR = BUILD_DIR.replace(os.sep, "/")
+if GetOption("project") is not None:
+    os.environ["LIKEAS_GEN_DB"] = os.path.join(BUILD_DIR, ".gendb.pkl")
 Export("BUILD_DIR")
+
+
+def StageConfigInput(source):
+    """Stage a generator input under the current target's build directory."""
+    directory = os.path.join(BUILD_DIR, "generated", os.path.basename(os.path.dirname(source)))
+    os.makedirs(directory, exist_ok=True)
+    target = os.path.join(directory, os.path.basename(source))
+    with open(source, "rb") as stream:
+        content = stream.read()
+    if os.path.isfile(target):
+        with open(target, "rb") as stream:
+            if stream.read() == content:
+                return target
+    with open(target, "wb") as stream:
+        stream.write(content)
+    return target
 
 TARGET_OS = GetOption("os")
 Export("TARGET_OS")
@@ -658,7 +700,7 @@ class ReleaseEnv(CustomEnv):
         self.appName = appName
         self.cplName = getattr(self, "compiler", GetOption("compiler"))
         if self.release == "build":
-            self.WDIR = os.path.join(RootDir, "build", os.name, self.cplName, self.appName).replace(os.sep, "/")
+            self.WDIR = BUILD_DIR
         else:
             self.WDIR = "%s/release/%s" % (RootDir, appName)
         MKDir(self.WDIR)
@@ -828,7 +870,7 @@ class ReleaseEnv(CustomEnv):
         self.w("LINKFLAGS=%s\n" % (linkflags))
         self.w("LIBS=%s\n" % (" ".join("%s%s" % (self.env["LIBLINKPREFIX"], i) for i in kwargs.get("LIBS", []))))
         self.w("LIBPATH=%s\n" % (" ".join('%s"%s"' % (self.env["LIBDIRPREFIX"], i) for i in kwargs.get("LIBPATH", []))))
-        BUILD_DIR = os.path.join("build", os.name, self.cplName, self.appName).replace(os.sep, "/")
+        build_dir = os.path.relpath(build_dir, RootDir).replace(os.sep, "/")
         objd = []
         objm = {}
         for src in objs:
@@ -839,7 +881,7 @@ class ReleaseEnv(CustomEnv):
                 obj = rp[:-4]
             else:
                 raise Exception("unkown file type %s" % (rp))
-            obj = "%s/%s.o" % (BUILD_DIR, obj)
+            obj = "%s/%s.o" % (build_dir, obj)
             d = os.path.dirname(obj)
             if d not in objd:
                 objd.append(d)
@@ -861,15 +903,15 @@ class ReleaseEnv(CustomEnv):
             objm[obj]["CPPPATH"] = " ".join(
                 ['%s"%s"' % (self.env["INCPREFIX"], self.relpath(i, silent=True)) for i in args.get("CPPPATH", [])]
             )
-        self.w("\nall: %s/%s.exe\n" % (BUILD_DIR, self.appName))
-        self.w("%s/%s.exe: $(objs-y)\n" % (BUILD_DIR, self.appName))
+        self.w("\nall: %s/%s.exe\n" % (build_dir, self.appName))
+        self.w("%s/%s.exe: $(objs-y)\n" % (build_dir, self.appName))
         self.w("\t@echo LD $@\n")
         self.GenerateMakefile_LDCOM()
         if "S19" in self.env:
             ss = self.env["S19"].split(" ")
             ss[0] = os.path.basename(ss[0])
             s19 = " ".join(ss)
-            cmd = s19.format("%s/%s.exe" % (BUILD_DIR, self.appName), "%s/%s.s19" % (BUILD_DIR, self.appName))
+            cmd = s19.format("%s/%s.exe" % (build_dir, self.appName), "%s/%s.s19" % (build_dir, self.appName))
             self.w("\t$Q ${CPLPATH}/%s\n\n" % (cmd))
         for d in objd:
             self.w("%s:\n\tmkdir -p $@\n" % (d))
@@ -885,7 +927,7 @@ class ReleaseEnv(CustomEnv):
                 CPPFLAGS = m["ASFLAGS"]
             self.w("\t@echo %s $<\n" % (CC))
             self.GenerateMakefile_CCCOM(CC, CPPFLAGS, m["CPPDEFINES"], m["CPPPATH"])
-        self.w("\nclean:\n\t@rm -fv $(objs-y) %s/%s.exe\n\n" % (BUILD_DIR, self.appName))
+        self.w("\nclean:\n\t@rm -fv $(objs-y) %s/%s.exe\n\n" % (build_dir, self.appName))
         self.mkf.close()
 
     def GenerateGMakefile(self, objs, **kwargs):
@@ -2306,7 +2348,7 @@ class Library(BuildBase):
         # 生成的 *_Cfg.h 会被这些 TU include，顺序错了就会用到上一版配置。
         _stamp = GetConfigStamp(env)
         for _o in objs:
-            if isinstance(_o, SCons.Node.FS.File):
+            if _stamp is not None and isinstance(_o, SCons.Node.FS.File):
                 env.Depends(_o, _stamp)
         return objs
 
@@ -2482,7 +2524,8 @@ class Application(BuildBase):
                     CPPFLAGS=CPPFLAGS,
                     CXXFLAGS=CXXFLAGS,
                 )
-                env.Depends(_o, _stamp)
+                if _stamp is not None:
+                    env.Depends(_o, _stamp)
                 _explicit += _o
             else:
                 _explicit.append(_obj)
@@ -2714,10 +2757,12 @@ def GetConfigStamp(env):
     """
     global CONFIG_STAMP
 
+    if not PROJECT_SYNC_COMMUNICATION:
+        return None
     if CONFIG_STAMP is not None:
         return CONFIG_STAMP
 
-    stampPath = os.path.join(RootDir, ".gen.stamp")
+    stampPath = os.path.join(BUILD_DIR, ".gen.stamp")
     CONFIG_STAMP = env.Command(stampPath, ConfigInputs(), _ConfigStampAction)
     # `--gen`：无条件重生成。默认 SCons 只在输入变化时跑动作，
     # 这里把节点标成 AlwaysBuild 才能"输入没变也重跑一遍"。
@@ -2739,6 +2784,8 @@ def ConfigSync(force=False):
 
     @return 0 继续构建；非 0 必须停（拿旧配置继续编 = 假绿）
     """
+    if not PROJECT_SYNC_COMMUNICATION:
+        return 0
     cmd = [sys.executable, os.path.join(RootDir, "tools", "config.py"), "sync"]
     if force:
         cmd.append("--force")

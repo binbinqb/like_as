@@ -3,8 +3,8 @@
 """生成 compile_commands.json，给 clangd / VSCode C++ 插件做全工程索引。
 
 为什么需要它：
-	本工程按 as-master 的 AC 分层组织 —— `infras/mcal/Port/Port.c` 只声明
-	`PortAc_PinInit()`，实现在 `app/platform/cvm0146/src/PortAc.c`。
+	本工程按 as-master 的 AC 分层组织 —— `src/infras/mcal/Port/Port.c` 只声明
+	`PortAc_PinInit()`，实现在 `src/platform/cvm0146/src/PortAc.c`。
 	这是**链接期绑定**（`U` 找 `T`），语义上"跳转"本来就只能到声明，
 	所以靠 IDE 的 F12 会让人以为"代码不全"。
 

@@ -18,12 +18,13 @@
 ⚠ `--download_only` 只写 Flash，不复位运行；要跑用 `--run`（J-Link r + g）。
 
 用法：
-	python tools/flash.py                          # 烧 build/nt/CM4GCC/App/App.exe
+	python tools/flash.py                          # 烧 project/cvm0146_evb/app/build/nt/CM4GCC/App/App.exe
 	python tools/flash.py --elf <path> --run       # 指定 ELF 并复位运行
 
 @author binbina
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import glob
 import os
@@ -98,7 +99,7 @@ def reset_run():
 
 # ---- A/B 分区：判断 ELF 链接在哪个槽 + 让另一个槽失效 ----------------------
 
-# 与 app/platform/cvm0146/include/boot_flash_map.h 保持一致。
+# 与 project/cvm0146_evb/config/boot_flash_map.h 保持一致。
 # 不在 Python 里 include 那个头文件，所以改分区时这两处都要改
 # （tools/uds_flash.py 也是同样的做法）。
 SLOT_BASE = {"A": 0x00020000, "B": 0x00090000}   # D1：boot 扩到 128 KB 后顺移
@@ -190,7 +191,7 @@ def invalidate_slot_meta(slot, tmpdir, quiet=True):
 def main():
 	ap = argparse.ArgumentParser()
 	ap.add_argument("--elf", default=os.path.join(
-		ROOT, "build", "nt", "CM4GCC", "App", "App.exe"))
+		ROOT, *PROJECT_REL.split("/"), "app", "build", "nt", "CM4GCC", "App", "App.exe"))
 	ap.add_argument("--boot", action="store_true",
 					help="先烧 Boot（0x0）再烧 App（A/B 分区首次部署用）")
 	ap.add_argument("--run", action="store_true", help="烧完复位运行")
@@ -212,7 +213,7 @@ def main():
 	# 的旧 boot（或者干脆是空 Flash，直接 HardFault）。
 	# 所以首次部署、或者改过 boot 之后，一律用 --boot。
 	if a.boot:
-		boot_elf = os.path.join(ROOT, "build", "nt", "CM4GCC", "Boot", "Boot.exe")
+		boot_elf = os.path.join(ROOT, *PROJECT_REL.split("/"), "boot", "build", "nt", "CM4GCC", "Boot", "Boot.exe")
 		if not os.path.isfile(boot_elf):
 			raise SystemExit("找不到 Boot：%s（先跑 build.bat --app=Boot）" % boot_elf)
 		rc, log = flash(boot_elf, tmpdir=tmpdir, quiet=not a.verbose)

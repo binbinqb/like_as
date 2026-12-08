@@ -26,6 +26,7 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：邮箱表 + HTH 表提取 |
 """
 
+from gen_gate import PROJECT_REL
 import io
 import json
 import os
@@ -36,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # 允许指向别处：自测脚本用临时副本构造"有缺陷的配置"来证明判据能抓到问题。
 CFG = os.environ.get("LIKEAS_CAN_CFG_DIR") or os.path.join(
-	ROOT, "app", "platform", "cvm0146", "src", "config")
+	ROOT, *PROJECT_REL.split("/"), "config")
 HWCFG_H = os.path.join(CFG, "Can_HwCfg.h")
 CFG_C = os.path.join(CFG, "Can_Cfg.c")
 CANIF_H = os.path.join(CFG, "CanIf_Cfg.h")

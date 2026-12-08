@@ -28,6 +28,7 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：字面量守卫 + 宏存在性对账 |
 """
 
+from gen_gate import PROJECT_REL
 import io
 import json
 import os
@@ -36,7 +37,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-CFG = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 CAN_JSON = os.path.join(CFG, "Can", "Can.json")
 
 #: 通用工具：这些文件里不许出现项目常量
@@ -95,8 +96,8 @@ def main():
 		check(key in cfg, "Can.json 含 %s" % key)
 
 	# 3) 宏存在性：JSON 说的名字必须真在生成头里
-	canif_h = read("app/platform/cvm0146/src/config/CanIf_Cfg.h")
-	pdur_h = read("app/platform/cvm0146/src/config/PduR_Cfg.h")
+	canif_h = read(PROJECT_REL + "/config/CanIf_Cfg.h")
+	pdur_h = read(PROJECT_REL + "/config/PduR_Cfg.h")
 	miss = []
 	# canIfMacro 在邮箱表里（TX 条目），pdurMacro 还在 txPdus 里
 	for c in cfg.get("channels", []):
@@ -109,7 +110,7 @@ def main():
 	check(not miss, "Can.json 的宏都在生成头里", ", ".join(miss))
 
 	# 4) 邮箱号必须真实存在于 Can_Cfg.c 的邮箱表
-	can_c = read("app/platform/cvm0146/src/config/Can_Cfg.c")
+	can_c = read(PROJECT_REL + "/config/Can_Cfg.c")
 	miss_mb = []
 	# PF 标签的邮箱号必须在 Can_Cfg.c 的 CAN1 邮箱表里真实存在
 	pf_mbs = [(e["pf"], e["mb"]) for c in cfg.get("channels", []) if c.get("index") == 1
@@ -120,8 +121,8 @@ def main():
 	check(len(pf_mbs) == 7, "CAN1 有 7 个 PF 段邮箱", str(len(pf_mbs)))
 
 	# 5) 波特率唯一来源：Can_Cfg 不许再有自己的一份 define
-	can_h = read("app/platform/cvm0146/src/config/Can_Cfg.h")
-	can_c = read("app/platform/cvm0146/src/config/Can_Cfg.c")
+	can_h = read(PROJECT_REL + "/config/Can_Cfg.h")
+	can_c = read(PROJECT_REL + "/config/Can_Cfg.c")
 	check("#define CAN_CFG_BAUDRATE" not in can_h, "Can_Cfg.h 无重复波特率定义")
 	check("BOARD_CAN0_BITRATE" in can_c and "BOARD_CAN1_BITRATE" in can_c,
 	      "Can_Cfg.c 使用 Board.json 生成的波特率")

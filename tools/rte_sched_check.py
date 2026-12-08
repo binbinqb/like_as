@@ -26,6 +26,7 @@
 @version V1.0.0
 """
 
+from gen_gate import PROJECT_REL
 import contextlib
 import io
 import json
@@ -191,11 +192,11 @@ def main():
 		exe = os.path.join(d, "sched_var.exe")
 		with io.open(test_c, "w", encoding="utf-8", newline="\n") as f:
 			f.write(VAR_TEST_C)   # 替身 runnable（A/B/C_Task）与断言都在这里
-		inc = ["-I", d, "-I", os.path.join(ROOT, "app", "app", "src", "rte"),
-		       "-I", os.path.join(ROOT, "app", "include"),
-		       "-I", os.path.join(ROOT, "infras", "include")]
+		inc = ["-I", d, "-I", os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "rte"),
+		       "-I", os.path.join(ROOT, "src", "platform", "include"),
+		       "-I", os.path.join(ROOT, "src", "infras", "common", "include")]
 		p = subprocess.run([cc, "-std=c99", "-Wall", "-Wextra"] + inc
-		                   + [os.path.join(ROOT, "app", "app", "src", "rte", "rte_sched.c"),
+		                   + [os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "rte", "rte_sched.c"),
 		                      test_c, "-o", exe],
 		                   capture_output=True, text=True)
 		ok = (p.returncode == 0)

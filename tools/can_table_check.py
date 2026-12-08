@@ -27,6 +27,7 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：邮箱表 + HTH 表 |
 """
 
+from gen_gate import PROJECT_REL
 import io
 import json
 import os
@@ -40,7 +41,7 @@ from can_table_dump import (CFG_C, CANIF_C, HWCFG_H, load_macros,  # noqa: E402
                             parse_hohs, parse_table, parse_tx_pdus, strip_comments)
 
 CAN_JSON = os.environ.get("LIKEAS_CAN_JSON") or os.path.join(
-	ROOT, "app", "platform", "cvm0146", "src", "config", "Can", "Can.json")
+	ROOT, *PROJECT_REL.split("/"), "config", "Can", "Can.json")
 
 PASS = 0
 FAIL = 0

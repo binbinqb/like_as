@@ -164,7 +164,8 @@ def CalcHash(js):
 def Generate(cfgs, force=False):
     source = {}
     db = {}
-    dbpath = "%s/.gendb.pkl" % (RootDir)
+    dbpath = os.environ.get("LIKEAS_GEN_DB", os.path.join(RootDir, ".gendb.pkl"))
+    os.makedirs(os.path.dirname(dbpath), exist_ok=True)
     if os.path.isfile(dbpath):
         try:
             with open(dbpath, "rb") as f:

@@ -36,6 +36,7 @@
 | V1.0.0 | 2026-11-18 | binbina | 首版：P1~P5 |
 """
 
+from gen_gate import APP_BOARD_GEN_REL, PROJECT_REL
 import contextlib
 import io
 import json
@@ -52,15 +53,13 @@ sys.path.insert(0, HERE)
 import generator.BcmRte as R  # noqa: E402
 from host_build import find_gcc  # noqa: E402
 
-BOARD_JSON = os.path.join(ROOT, "app", "platform", "cvm0146", "src",
-                          "config", "Board", "Board.json")
-GEN_H = os.path.join(ROOT, "app", "platform", "cvm0146", "src",
-                     "config", "Board", "GEN", "Rte_Ports.h")
-BIZ_C = os.path.join(ROOT, "app", "app", "src", "features", "bcm_biz.c")
-BIZ_H = os.path.join(ROOT, "app", "app", "src", "features", "bcm_biz.h")
+BOARD_JSON = os.path.join(ROOT, *PROJECT_REL.split("/"), "config", "Board", "Board.json")
+GEN_H = os.path.join(ROOT, APP_BOARD_GEN_REL, "Rte_Ports.h")
+BIZ_C = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "features", "bcm_biz.c")
+BIZ_H = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "features", "bcm_biz.h")
 # 10.6 起有第二个业务组件：LED 闭环（同样必须只认端口名）
-LED_BIZ_C = os.path.join(ROOT, "app", "app", "src", "features", "led_biz.c")
-LED_BIZ_H = os.path.join(ROOT, "app", "app", "src", "features", "led_biz.h")
+LED_BIZ_C = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "features", "led_biz.c")
+LED_BIZ_H = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "features", "led_biz.h")
 
 CC = find_gcc()
 NM = os.path.join(os.path.dirname(CC), "nm.exe" if os.name == "nt" else "nm") if CC else None
@@ -277,9 +276,9 @@ def main():
 		if CC is None or not os.path.isfile(NM):
 			print("[ERROR] 找不到 Host GCC 或同一工具链的 nm，无法验证端口变体")
 			return 2
-		incs = [os.path.join(ROOT, "app", "include"),
-		        os.path.join(ROOT, "app", "app", "src", "rte"),
-		        os.path.join(ROOT, "infras", "include"),
+		incs = [os.path.join(ROOT, "src", "platform", "include"),
+		        os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "rte"),
+		        os.path.join(ROOT, "src", "infras", "common", "include"),
 		        d]
 		ok, msg = compile_obj(BIZ_C, incs, None, syntax_only=True)
 		check("P3a 业务源在变体配置下能编译（换项目不改业务）", ok,

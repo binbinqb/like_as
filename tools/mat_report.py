@@ -20,6 +20,7 @@ mat_report.py —— 输出真实矩阵的「网络/帧类型/ID/方向/协议/P
 
 用法：python tools/mat_report.py [--dbc 路径]（缺省跑 CAN0/CAN1 两份）
 """
+from gen_gate import PROJECT_REL
 import argparse
 import os
 import re
@@ -28,7 +29,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 CFG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                   "app", "platform", "cvm0146", "src", "config")
+                   *PROJECT_REL.split("/"), "config")
 ME = "BCM"
 
 

@@ -10,7 +10,7 @@ description: >-
 
 ## 选择现有约定
 
-先读目标文件、同层相邻模块和仓库的开发约定。以下规则用于自有应用代码及新模块，命名和实现形式参考 [`led_biz.c`](../../../app/app/src/features/led_biz.c) 和 [`bcm_sig.c`](../../../app/app/src/services/signals/bcm_sig.c)，注释语言以本规范为准。维护上游、SDK 和已有公共接口时沿用对应文件的风格和契约。生成文件的变更从配置源或生成器做起。仅修改任务涉及的代码。
+先读目标文件、同层相邻模块和仓库的开发约定。以下规则用于自有应用代码及新模块，命名和实现形式参考 [`led_biz.c`](../../../project/cvm0146_evb/app/src/features/led_biz.c) 和 [`bcm_sig.c`](../../../project/cvm0146_evb/app/src/services/signals/bcm_sig.c)，注释语言以本规范为准。维护上游、SDK 和已有公共接口时沿用对应文件的风格和契约。生成文件的变更从配置源或生成器做起。仅修改任务涉及的代码。
 
 ## 文件头
 

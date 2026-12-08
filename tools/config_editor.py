@@ -31,6 +31,7 @@
 @version V1.0.0
 """
 
+from gen_gate import PROJECT_REL
 import argparse
 import importlib.util
 import io
@@ -40,7 +41,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CFG = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 EDITOR_DIR = os.path.join(ROOT, "tools", "json.editor")
 SCHEMA_PROJECT = os.path.join(EDITOR_DIR, "schema.project.json")
 TMP_DIR = os.path.join(ROOT, "build", "config", "editor")
@@ -49,7 +50,7 @@ TMP_DIR = os.path.join(ROOT, "build", "config", "editor")
 MODULES = [
 	("Board", os.path.join(CFG, "Board", "Board.json")),
 	("Can", os.path.join(CFG, "Can", "Can.json")),
-	("Shell", os.path.join(CFG, "Shell", "Shell.json")),
+	("Shell", os.path.join(ROOT, PROJECT_REL, "app", "config", "Shell", "Shell.json")),
 	("CanIf", os.path.join(CFG, "CanIf", "CanIf.json")),
 	("PduR", os.path.join(CFG, "PduR", "PduR.json")),
 	("Com", os.path.join(CFG, "Com", "Com.json")),

@@ -24,6 +24,7 @@
 #  * @author  binbina
 #  * @note    运行：python tools/dbc_init_check.py（PC 侧，无需硬件）
 #  */
+from gen_gate import PROJECT_REL
 import os
 import sys
 
@@ -103,7 +104,7 @@ def check_b5_b6():
 def check_b7():
     """真实矩阵回归：修复不改变既有输入的解析结果。"""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                        "app", "platform", "cvm0146", "src", "config", "dbc", "can1.dbc")
+                        *PROJECT_REL.split("/"), "config", "dbc", "can1.dbc")
     if not os.path.isfile(path):
         note("B7 真实矩阵 can1.dbc 解析", False, "本地无客户 DBC，SKIP")
         return

@@ -20,6 +20,7 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：CAN0/CAN1 邮箱表 + HTH 表 |
 """
 
+from gen_gate import PROJECT_REL
 import io
 import json
 import os
@@ -31,7 +32,7 @@ sys.path.insert(0, HERE)
 
 from generator.Can import gen_all  # noqa: E402
 
-CFG_DIR = os.path.join(ROOT, "app", "platform", "cvm0146", "src", "config")
+CFG_DIR = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
 CAN_JSON = os.path.join(CFG_DIR, "Can", "Can.json")
 CAN_C = os.path.join(CFG_DIR, "Can_Cfg.c")
 CANIF_C = os.path.join(CFG_DIR, "CanIf_Cfg.c")
