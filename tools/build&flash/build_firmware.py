@@ -1,16 +1,23 @@
 """Build CVM0146 firmware with CMake and route legacy library targets to SCons."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 
-from gen_gate import FIRMWARE_BUILD_REL
+# 脚本在 tools/build&flash/ 下，公共模块（gen_gate 等）仍在 tools/。
+TOOLS_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS_DIR))
+
+from gen_gate import FIRMWARE_BUILD_REL  # noqa: E402
 
 
-ROOT = Path(__file__).resolve().parents[1]
-APP_SOURCE = ROOT / "project" / "cvm0146_evb_cmake"
+ROOT = TOOLS_DIR.parent
+PROJECT_DIR = ROOT / "project" / "cvm0146_evb"
+# project.json 声明每个镜像属于哪个固件工程；每个工程只用一个 CMakeLists.txt。
+PROJECT_TARGETS = json.loads((PROJECT_DIR / "project.json").read_text(encoding="utf-8"))["targets"]
 
 
 def run(command):
@@ -54,11 +61,11 @@ def main():
     build_dir = ROOT / FIRMWARE_BUILD_REL[image]
     fragment = ""
     if app.profile == "no-shell":
-        build_dir = build_dir.with_name(f"{build_dir.name}_no_shell")
-        fragment = APP_SOURCE / "profiles" / "no-shell.conf"
+        build_dir = build_dir.with_name(f"{build_dir.name}-no-shell")
+        fragment = PROJECT_DIR / "app" / "profiles" / "no-shell.conf"
 
     configure = [
-        "cmake", "-S", str(APP_SOURCE), "-B", str(build_dir), "-G", "Ninja",
+        "cmake", "-S", str(PROJECT_DIR / PROJECT_TARGETS[image]), "-B", str(build_dir), "-G", "Ninja",
         f"-DLIKEAS_IMAGE={image}",
         f"-DLIKEAS_APP_CONFIG_FRAGMENT={fragment}",
         f"-DLIKEAS_BOOT_FORCE_UDS={'ON' if image == 'Boot' and os.environ.get('BOOT_FORCE_UDS') == '1' else 'OFF'}",

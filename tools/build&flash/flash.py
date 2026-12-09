@@ -24,7 +24,6 @@
 @author binbina
 """
 
-from gen_gate import APP_BUILD_REL, FIRMWARE_BUILD_REL
 import argparse
 import glob
 import os
@@ -33,6 +32,12 @@ import subprocess
 import sys
 import tempfile
 
+# 脚本在 tools/build&flash/ 下，公共模块（gen_gate 等）仍在 tools/。
+TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, TOOLS_DIR)
+
+from gen_gate import firmware_artifact  # noqa: E402
+
 IAR = r"C:\iar\ewarm-9.60.3"
 CSPYBAT = os.path.join(IAR, "common", "bin", "CSpyBat.exe")
 IARBUILD = os.path.join(IAR, "common", "bin", "iarbuild.exe")
@@ -40,7 +45,7 @@ JLINK = r"C:\Program Files\SEGGER\JLink\JLink.exe"
 JLINK_SCRIPT = os.path.join(IAR, "arm", "bin", "Devices", "CVA_BLUE_WHALE",
 							"CVM01xx", "CVM0146.JLinkScript")
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(TOOLS_DIR)
 
 # 只用来"借参数"的参考工程：器件 CVM0146、Debug 配置、J-Link 驱动
 # ⚠ 指向芯片资料区的厂商原件，不再从本仓库的 refs/ 里取：
@@ -190,8 +195,7 @@ def invalidate_slot_meta(slot, tmpdir, quiet=True):
 
 def main():
 	ap = argparse.ArgumentParser()
-	ap.add_argument("--elf", default=os.path.join(
-		ROOT, APP_BUILD_REL, "App.exe"))
+	ap.add_argument("--elf", default=firmware_artifact("App", "App.exe"))
 	ap.add_argument("--boot", action="store_true",
 					help="先烧 Boot（0x0）再烧 App（A/B 分区首次部署用）")
 	ap.add_argument("--run", action="store_true", help="烧完复位运行")
@@ -213,7 +217,7 @@ def main():
 	# 的旧 boot（或者干脆是空 Flash，直接 HardFault）。
 	# 所以首次部署、或者改过 boot 之后，一律用 --boot。
 	if a.boot:
-		boot_elf = os.path.join(ROOT, FIRMWARE_BUILD_REL["Boot"], "Boot.exe")
+		boot_elf = firmware_artifact("Boot", "Boot.exe")
 		if not os.path.isfile(boot_elf):
 			raise SystemExit("找不到 Boot：%s（先跑 build.bat --app=Boot）" % boot_elf)
 		rc, log = flash(boot_elf, tmpdir=tmpdir, quiet=not a.verbose)

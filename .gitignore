@@ -112,3 +112,6 @@ Desktop.ini
 
 # 厂商/第三方 PDF 手册只作本地参考，不入公共仓库
 /doc/*.pdf
+
+# 通用方法论技能副本，不属于本工程约定
+/.agents/skills/mao-dialectics/

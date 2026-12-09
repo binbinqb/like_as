@@ -30,7 +30,11 @@ import zlib
 
 import can
 
-from isotp_lite import Isotp
+# 脚本在 tools/build&flash/ 下，isotp_lite 等公共模块仍在 tools/。
+TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, TOOLS_DIR)
+
+from isotp_lite import Isotp  # noqa: E402
 
 # ============================ [ 常量 ] ============================
 

@@ -13,7 +13,7 @@ endfunction()
 function(likeas_image_module directory)
     # Configuration is supplied by the product. It may use this module's private types.
     set(module_config_sources ${ARGN})
-    add_subdirectory("${BSW}/${directory}" "${CMAKE_CURRENT_BINARY_DIR}/bsw/${directory}")
+    add_subdirectory("${BSW}/${directory}" "${CMAKE_CURRENT_BINARY_DIR}/obj/bsw/${directory}")
 endfunction()
 
 function(likeas_bsw_module symbol)

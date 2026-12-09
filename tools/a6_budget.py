@@ -33,7 +33,7 @@
 @author binbina
 """
 
-from gen_gate import APP_BUILD_REL, PROJECT_REL
+from gen_gate import PROJECT_REL, firmware_artifact
 import argparse
 import os
 import re
@@ -47,7 +47,7 @@ except ImportError:
 	serial = None
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-ELF = os.path.join(ROOT, APP_BUILD_REL, "App.exe")
+ELF = firmware_artifact("App", "App.exe")
 LD = os.path.join(ROOT, PROJECT_REL, "app", "linker",
                   "CVM0146_app_a.ld")
 OBJDUMP = os.path.join(os.environ.get("ARMGCC") or "C:/app/GCC/10.3.1", "bin",

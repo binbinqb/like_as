@@ -37,7 +37,7 @@ VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-v
 ### 3.2 烧写（两条路，用途不同）
 | 路 | 操作 | 用途 |
 |---|---|---|
-| A：CSpyBat | Run Task → `flash App (CSpyBat)` | **正式烧写/验收**，与 Bcm_Frame 台架同路径（`tools/flash.py`） |
+| A：CSpyBat | Run Task → `flash App (CSpyBat)` | **正式烧写/验收**，与 Bcm_Frame 台架同路径（`tools/build&flash/flash.py`） |
 | B：GDB 下载 | F5 调试时自动发生 | 只服务于调试会话 |
 
 ### 3.3 调试
@@ -96,4 +96,4 @@ Serial Monitor 扩展 → COM2 / 115200。**与 `boot_accept.py` 互斥**（抢 
 
 - 启动验收矩阵：[[Boot启动判定矩阵]]
 - Flash 缓存性能事故：[[整机执行速度与Flash缓存]]
-- 烧写脚本：`tools/flash.py`（CSpyBat 路径）；验收：`tools/boot_accept.py`
+- 烧写脚本：`tools/build&flash/flash.py`（CSpyBat 路径）；验收：`tools/build&flash/boot_accept.py`

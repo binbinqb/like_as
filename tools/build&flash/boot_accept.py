@@ -37,7 +37,6 @@
 | V1.0.0 | 2026-11-17 | binbina | 首版：H4 / H3 / H3' + 恢复 |
 """
 
-from gen_gate import APP_BUILD_REL, FIRMWARE_BUILD_REL
 import argparse
 import os
 import subprocess
@@ -47,8 +46,11 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, HERE)
+TOOLS_DIR = os.path.dirname(HERE)
+ROOT = os.path.dirname(TOOLS_DIR)
+sys.path.insert(0, TOOLS_DIR)
+
+from gen_gate import firmware_artifact  # noqa: E402
 
 import can  # noqa: E402
 import serial  # noqa: E402
@@ -58,8 +60,8 @@ from isotp_lite import Isotp  # noqa: E402
 PYTHON = sys.executable
 JLINK = r"C:\Program Files\SEGGER\JLink\JLink.exe"
 
-BOOT_ELF = os.path.join(ROOT, FIRMWARE_BUILD_REL["Boot"], "Boot.exe")
-APP_ELF = os.path.join(ROOT, APP_BUILD_REL, "App.exe")
+BOOT_ELF = firmware_artifact("Boot", "Boot.exe")
+APP_ELF = firmware_artifact("App", "App.exe")
 
 results = []
 

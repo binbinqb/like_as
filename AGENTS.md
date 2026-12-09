@@ -8,7 +8,7 @@
 
 ## App 分组与复用边界
 
-`project/cvm0146_evb` 是项目，`app/` 和 `boot/` 是独立固件工程。各工程持有自己的 `SConscript`、配置、链接脚本和 `build/`。App 和 AppB 是 App 工程的两个链接变体。板级配置、Flash 分区和通信矩阵放在项目 `config/`，Boot 使用自己的诊断路由配置。
+`project/cvm0146_evb` 是项目，`app/` 和 `boot/` 是独立固件工程。每个工程只有一个 `CMakeLists.txt`（工具链、配置生成、源码与模块装配、链接与产物都在其中，互不 include），并持有自己的功能开关 `app.conf`/`boot.conf`、链接脚本和 `build/`。App 和 AppB 是 App 工程的两个链接变体。板级配置、Flash 分区和通信矩阵放在项目 `config/`，Boot 使用自己的诊断路由配置。镜像与工程目录的对应关系由 `project.json` 声明。
 
 | `project/cvm0146_evb/app/src` 分组 | 职责与接口 |
 | --- | --- |

@@ -21,17 +21,19 @@ python -m pip install kconfiglib jinja2 ply cantools
 
 | 目标 | 向量表地址 | 构建目录 |
 | --- | --- | --- |
-| `Boot` | `0x00000000` | `build/cmake_boot/` |
-| `App` | `0x00020000` | `build/cmake_app/` |
-| `AppB` | `0x00090000` | `build/cmake_app_b/` |
+| `Boot` | `0x00000000` | `project/cvm0146_evb/boot/build/` |
+| `App` | `0x00020000` | `project/cvm0146_evb/app/build/app_a/` |
+| `AppB` | `0x00090000` | `project/cvm0146_evb/app/build/app_b/` |
 
-三个目录分别输出对应镜像的 ELF、S19、Map 和编译数据库。App 和 AppB 共用 [app.conf](project/cvm0146_evb_cmake/app.conf)，Boot 使用 [boot.conf](project/cvm0146_evb_cmake/boot.conf)。可对选定镜像追加 `--generate` 仅生成配置，或追加 `-c` 清理。VS Code 按 **Ctrl+Shift+B** 构建 App，通过任务面板可构建 Boot、AppB 或刷新 clangd 索引。详见 [VS Code 环境手册](doc/VSCode环境使用手册.md)。
+每个构建树内部分四层：`kconfig/` 配置解析、`generated/` 生成代码、`obj/` 中间目标、`firmware/` 交付固件（`.exe` / `.s19` / `.map`）；CMake 与 Ninja 自己的文件留在构建树根。
+
+三个目录分别输出对应镜像的 ELF、S19、Map 和编译数据库。App 和 AppB 共用 [app.conf](project/cvm0146_evb/app/app.conf)，Boot 使用 [boot.conf](project/cvm0146_evb/boot/boot.conf)。每个固件工程只有一个 `CMakeLists.txt`，构建入口按 [project.json](project/cvm0146_evb/project.json) 声明的镜像归属选择工程目录。可对选定镜像追加 `--generate` 仅生成配置，或追加 `-c` 清理。VS Code 按 **Ctrl+Shift+B** 构建 App，通过任务面板可构建 Boot、AppB 或刷新 clangd 索引。详见 [VS Code 环境手册](doc/VSCode环境使用手册.md)。
 
 ## 目录和入口
 
 | 位置 | 内容 |
 | --- | --- |
-| [App 构建工程](project/cvm0146_evb_cmake/) | Kconfig 配置、CMake 入口和工具链定义 |
+| [项目根](project/cvm0146_evb/) | project.json、两个工程共用的板级与通信配置、板级生成脚本 |
 | [App 源码](project/cvm0146_evb/app/) | 应用、RTE、IoHwAb 和业务 |
 | [Boot 工程](project/cvm0146_evb/boot/) | Bootloader |
 | [src/platform](src/platform/) | CVM0146 平台适配和主机测试 |
