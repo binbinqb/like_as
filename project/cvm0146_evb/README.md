@@ -16,7 +16,7 @@
 
 裁剪版保留 UART 启动日志以及 CAN0 控灯、CAN1 回报功能。Shell 模块、命令源码、Shell 参数生成和运行入口都随开关关闭。直接使用 CMake 时，可通过 `-DLIKEAS_APP_CONFIG_FRAGMENT=<绝对路径>` 指定配置片段。
 
-GCC 默认位于 `C:/app/GCC/10.3.1`。其他安装位置可在首次配置时传入 `-DTOOLCHAIN_DIR=<工具链根目录>`。
+工具链位置只由环境变量 `ARMGCC` 决定。每个工程自带 `CMakePresets.json`，也可以直接用 preset 构建：`cmake --preset app_a`（或 `app_b` / `app_a-no-shell` / `app_b-no-shell` / `boot`），构建目录由 preset 指定。
 
 | 镜像 | 构建目录 | 向量表地址 |
 | --- | --- | --- |

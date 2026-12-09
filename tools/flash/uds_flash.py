@@ -65,7 +65,10 @@ NAME_SLOT = {"A": 0, "B": 1}
 # 120 是 8 的倍数，正好整 phrase 写，少一条"攒尾巴"的路径。
 BLOCK = 120
 
-OBJCOPY = r"C:\soft\gcc\10.3.1\bin\arm-none-eabi-objcopy.exe"
+_armgcc = os.environ.get("ARMGCC")
+if not _armgcc:
+    raise SystemExit("环境变量 ARMGCC 未设置：uds_flash 需要 arm-none-eabi-objcopy")
+OBJCOPY = os.path.join(_armgcc, "bin", "arm-none-eabi-objcopy.exe")
 
 # 常用 NRC，只为把错误信息打成人话
 NRC_TEXT = {

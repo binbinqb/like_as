@@ -55,8 +55,10 @@ ROOT = _ROOT
 ELF = firmware_artifact("App", "App.exe")
 LD = os.path.join(ROOT, PROJECT_REL, "app", "linker",
                   "CVM0146_app_a.ld")
-OBJDUMP = os.path.join(os.environ.get("ARMGCC") or "C:/app/GCC/10.3.1", "bin",
-                       "arm-none-eabi-objdump.exe")
+_armgcc = os.environ.get("ARMGCC")
+if not _armgcc:
+    raise SystemExit("环境变量 ARMGCC 未设置：a6_budget 需要 arm-none-eabi-objdump")
+OBJDUMP = os.path.join(_armgcc, "bin", "arm-none-eabi-objdump.exe")
 
 # 阈值（见文件头表格）
 TH_FLASH = 0.85

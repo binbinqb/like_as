@@ -16,7 +16,7 @@ rem machine-specific path. See cmake/toolchain/arm-none-eabi.cmake.
 if "%ARMGCC%"=="" (
     echo [ERROR] ARMGCC is not set.
     echo         Point it to the Arm GNU GCC root that contains bin\arm-none-eabi-gcc.exe,
-    echo         for example: setx ARMGCC C:\app\GCC\10.3.1
+    echo         for example: setx ARMGCC C:\arm\gcc
     exit /b 2
 )
 

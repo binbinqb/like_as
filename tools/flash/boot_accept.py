@@ -177,9 +177,6 @@ def build(target, prod=False):
 		cmd.append("--prod")
 	env = dict(os.environ)
 	env.setdefault("PYTHON", PYTHON)
-	env.setdefault("ARMGCC", "C:/app/GCC/10.3.1")
-	env.setdefault("ARMGCC_VERSION", "10.3.1")
-	env["PATH"] = env.get("ARMGCC", "") + r"\bin;" + env.get("PATH", "")
 	p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
 	tail = "\n".join((p.stdout or "").splitlines()[-3:])
 	return p.returncode == 0, tail

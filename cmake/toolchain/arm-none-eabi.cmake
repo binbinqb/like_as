@@ -17,7 +17,7 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 if(NOT DEFINED ENV{ARMGCC} OR "$ENV{ARMGCC}" STREQUAL "")
 	message(FATAL_ERROR
 		"环境变量 ARMGCC 未设置。请指向含 bin/arm-none-eabi-gcc 的目录，"
-		"例如 setx ARMGCC C:/app/GCC/10.3.1 后重开终端。")
+		"例如 setx ARMGCC C:\\arm\\gcc 后重开终端。")
 endif()
 set(LIKEAS_TOOLCHAIN_ROOT "$ENV{ARMGCC}" CACHE PATH "Arm GNU toolchain root")
 
