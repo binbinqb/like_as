@@ -23,6 +23,7 @@ python tools/checks/hardcode_check.py                     # 项目参数不许�
 python tools/checks/gen_gate_check.py                     # 门禁自测
 python tools/checks/a4_gen_check.py --static              # 生成物幂等（静态段）
 python tools/checks/a6_budget.py                          # Flash / RAM / 栈预算
+python tools/checks/tool_boundary_check.py                # 工具边界 B1~B5（--root 可指向另一份仓库做负例）
 ```
 
 ## 用例与职责
@@ -32,6 +33,7 @@ python tools/checks/a6_budget.py                          # Flash / RAM / 栈预
 | `can_table_check`（在 `config/`） | 邮箱表 / HTH 表与 `Can.json` 是否逐字段等价 |
 | `pdu_route_check.py` | PduR 50 条路由的模块 / 句柄 / API / 索引是否正确 |
 | `hardcode_check.py` | 项目参数有没有被写回通用脚本 |
+| `tool_boundary_check.py` | 工具链路径、依赖方向、构建写仓库、项目名、skill 路径五条边界是否守住 |
 | `gen_gate_check.py` | 门禁在 15 个场景下是否逐条证伪 |
 | `a4_gen_check.py` | 重新生成是否逐字节不变 |
 | `mux_cfg_check.py` / `rte_cfg_check.py` | MUX、RTE 端口的生成规则是否"合法能过、非法必拒" |

@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""工具边界检查：把设计文档里的规则变成可执行断言。
+
+## 为什么需要它
+
+《构建框架设计方案》里的边界此前只写在文档里，靠人记。规则一旦不可执行，
+重构几轮就会重新长出重复定义。本脚本把五条规则变成可判定的断言，进静态回归。
+
+## 断言
+
+| 编号 | 规则 | 级别 | 违规后果 |
+|------|------|------|----------|
+| B1 | 工具链绝对路径只允许出现在 `cmake/toolchain/` | 错误 | 换机器要改多处，漏改即漂移 |
+| B2 | `tools/config/` 不得 import `tools/checks/` | 错误 | 依赖成环，checks 不再能独立跑 |
+| B3 | 构建期不得写仓库（CMake 调 `config.py sync`） | 告警 | 构建不再是纯函数 |
+| B4 | 项目名字面量只允许在 `tools/common/project.py` | 错误 | 换项目要逐个脚本改 |
+| B5 | `SKILL.md` 里引用的源码路径必须存在 | 错误 | 文档指路指向已删除的文件 |
+
+## 为什么 B3 只是告警
+
+通信同步目前仍挂在构建图里（见方案 §4.7 的 P5：移出构建图需要 `sync --check`
+兜底，而仓库还没有 CI）。这条现在必须**看得见但不算失败**——把它做成常红，
+回归就会失去信号。P5 完成后再切成错误。
+
+## 用法
+
+    python tools/checks/tool_boundary_check.py
+    python tools/checks/tool_boundary_check.py --root <另一份仓库>   # 负例验证用
+
+@author binbina
+"""
+
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+
+import argparse
+import os
+import re
+import sys
+
+ROOT = _ROOT
+
+SKIP_DIRS = {".git", "build", ".cache", ".workbuddy", "__pycache__", "node_modules"}
+CODE_SUFFIX = (".py", ".cmake", ".bat", ".json", ".txt")
+CMAKELISTS = "CMakeLists.txt"
+
+# ── B1：工具链绝对路径 ───────────────────────────────────────────────────
+# 本文件必须包含这些模式本身，因此 B1 与 B4 都会跳过自身。
+SELF = os.path.join("tools", "checks", "tool_boundary_check.py")
+TOOLCHAIN_HOME = os.path.join("cmake", "toolchain")
+TOOLCHAIN_RE = re.compile(
+    r"(?:[A-Za-z]:[\\/](?:app|soft)[\\/][Gg][Cc][Cc])"          # 常见安装根目录
+    r"|(?:[A-Za-z]:[\\/][^\s\"']*arm-none-eabi-(?:gcc|objcopy|gdb))"  # 绝对路径调用
+)
+
+# ── B2：反向依赖 ────────────────────────────────────────────────────────
+REVERSE_IMPORT_RE = re.compile(r"^\s*(?:from|import)\s+tools\.checks\b")
+
+# ── B4：项目名 ──────────────────────────────────────────────────────────
+PROJECT_NAME = "cvm0146_evb"
+PROJECT_HOME = os.path.join("tools", "common", "project.py")
+
+# ── B5：skill 里的路径 ──────────────────────────────────────────────────
+SKILL_ROOT = os.path.join(".agents", "skills")
+BACKTICK_RE = re.compile(r"`([^`]+)`")
+PATH_PREFIXES = ("tools/", "project/", "cmake/", "src/", "doc/")
+SKIP_PATH_CHARS = set("*?<>{}|$\\ ")
+
+results = []  # (编号, 级别, 是否通过, 说明)
+
+
+def walk(root):
+    """遍历仓库文件，跳过构建产物、缓存与 VCS 目录。"""
+    for current, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(files):
+            yield os.path.join(current, name)
+
+
+def rel(root, path):
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
+def read(path):
+    # utf-8-sig：Windows 编辑器可能写 BOM，带 BOM 会让 ^ 锚点失效、漏判。
+    with open(path, encoding="utf-8-sig", errors="replace") as stream:
+        return stream.read()
+
+
+def check_b1(root):
+    """工具链绝对路径只允许出现在 cmake/toolchain/。"""
+    offenders = []
+    for path in walk(root):
+        if path.endswith(".md"):
+            continue                      # 文档里的安装路径是正常内容
+        if not (path.endswith(CODE_SUFFIX) or os.path.basename(path) == CMAKELISTS):
+            continue
+        if rel(root, path).startswith(TOOLCHAIN_HOME + "/"):
+            continue
+        if rel(root, path) == SELF.replace(os.sep, "/"):
+            continue
+        for number, line in enumerate(read(path).splitlines(), 1):
+            if TOOLCHAIN_RE.search(line):
+                offenders.append("%s:%d" % (rel(root, path), number))
+    results.append(("B1", "ERROR", not offenders,
+                    "工具链绝对路径只出现在 cmake/toolchain/" if not offenders
+                    else "工具链路径泄漏：%s" % ", ".join(offenders[:6])))
+
+
+def check_b2(root):
+    """tools/config 不得 import tools.checks。"""
+    config_dir = os.path.join(root, "tools", "config")
+    offenders = []
+    for path in walk(config_dir):
+        if not path.endswith(".py"):
+            continue
+        for number, line in enumerate(read(path).splitlines(), 1):
+            if REVERSE_IMPORT_RE.match(line):
+                offenders.append("%s:%d" % (rel(root, path), number))
+    results.append(("B2", "ERROR", not offenders,
+                    "tools/config 未反向依赖 checks" if not offenders
+                    else "反向依赖：%s" % ", ".join(offenders)))
+
+
+def check_b3(root):
+    """构建期不得写仓库：CMake 里不应同时出现 config.py 与 sync。"""
+    offenders = []
+    for path in walk(root):
+        if not (path.endswith(".cmake") or os.path.basename(path) == CMAKELISTS):
+            continue
+        text = read(path)
+        if "config.py" in text and "sync" in text:
+            offenders.append(rel(root, path))
+    results.append(("B3", "WARN", not offenders,
+                    "构建图未调用配置同步" if not offenders
+                    else "构建期仍调用 sync（P5 待移出）：%s" % ", ".join(offenders)))
+
+
+def check_b4(root):
+    """项目名字面量只允许在 tools/common/project.py。"""
+    tools_dir = os.path.join(root, "tools")
+    offenders = []
+    for path in walk(tools_dir):
+        if not path.endswith(".py") or "__pycache__" in path:
+            continue
+        if rel(root, path) == PROJECT_HOME.replace(os.sep, "/"):
+            continue
+        if rel(root, path) == SELF.replace(os.sep, "/"):
+            continue
+        for number, line in enumerate(read(path).splitlines(), 1):
+            if PROJECT_NAME in line:
+                offenders.append("%s:%d" % (rel(root, path), number))
+    results.append(("B4", "ERROR", not offenders,
+                    "项目名只在 tools/common/project.py" if not offenders
+                    else "项目名写死：%s" % ", ".join(offenders[:6])))
+
+
+def skill_paths(root):
+    """抽取 SKILL.md 里以仓库目录开头的反引号路径。"""
+    base = os.path.join(root, SKILL_ROOT)
+    for current, dirs, files in os.walk(base):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        for name in files:
+            if name != "SKILL.md":
+                continue
+            for token in BACKTICK_RE.findall(read(os.path.join(current, name))):
+                token = token.strip().rstrip(".,;:()")
+                if not token.startswith(PATH_PREFIXES):
+                    continue
+                if SKIP_PATH_CHARS & set(token):
+                    continue              # 通配、占位、带空格的一律跳过
+                if "/build/" in token:
+                    continue              # 构建产物目录，克隆后本来就不存在
+                yield rel(root, os.path.join(current, name)), token
+
+
+def check_b5(root):
+    """SKILL.md 里引用的源码路径必须存在。"""
+    missing = []
+    for skill, token in skill_paths(root):
+        if not os.path.exists(os.path.join(root, token)):
+            missing.append("%s → %s" % (skill, token))
+    results.append(("B5", "ERROR", not missing,
+                    "skill 文档路径均存在" if not missing
+                    else "指向不存在的路径：%s" % "；".join(missing[:6])))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="工具边界检查")
+    parser.add_argument("--root", default=ROOT, help="仓库根（默认本脚本所在仓库）")
+    args = parser.parse_args()
+    root = os.path.abspath(args.root)
+
+    check_b1(root)
+    check_b2(root)
+    check_b3(root)
+    check_b4(root)
+    check_b5(root)
+
+    failed = 0
+    warned = 0
+    print("== 工具边界检查 ==")
+    for code, level, ok, message in results:
+        if ok:
+            print("  [PASS] %-2s %s" % (code, message))
+        elif level == "ERROR":
+            failed += 1
+            print("  [FAIL] %-2s %s" % (code, message))
+        else:
+            warned += 1
+            print("  [WARN] %-2s %s" % (code, message))
+    print("-- %d 项断言，%d 项失败，%d 项告警" % (len(results), failed, warned))
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

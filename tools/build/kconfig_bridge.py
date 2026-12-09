@@ -40,10 +40,12 @@ import sys
 
 import kconfiglib
 
-# 脚本位于 tools/menuconfig/，回退三级才是仓库根。
+from tools.common.project import default_name
+
+# 脚本位于 tools/build/，回退三级才是仓库根。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KCONFIG_FILE = os.path.join(ROOT, "Kconfig")
-PROJECT = os.environ.get("LIKEAS_PROJECT", "cvm0146_evb")
+PROJECT = default_name()
 # 默认编辑 App 工程的功能开关；Boot 用 --config 指到 boot/boot.conf。
 DEFAULT_CONFIG = os.path.join(ROOT, "project", PROJECT, "app", "app.conf")
 BUILD_CONFIG_DIR = os.path.join(ROOT, "build", "config")

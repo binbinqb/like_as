@@ -49,6 +49,7 @@ CASES = [
 	("pdu_route",     "PduR 50 条路由静态核对",       [PY, "tools/checks/pdu_route_check.py"], 120),
 	("check_pdu",     "PDU 注册一致性",               [PY, "tools/config/config.py", "check-pdu"], 120),
 	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/checks/hardcode_check.py"], 120),
+	("tool_boundary", "工具边界 B1~B5",               [PY, "tools/checks/tool_boundary_check.py"], 120),
 	("gen_gate",      "生成门禁自测（15 场景）",      [PY, "tools/checks/gen_gate_check.py"], 300),
 	("a4_gen",        "生成物幂等（7 项）",           [PY, "tools/checks/a4_gen_check.py"], 300),
 	("mux_cfg",       "MUX/ADC 配置规则（26 项）",    [PY, "tools/checks/mux_cfg_check.py"], 120),

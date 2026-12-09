@@ -109,7 +109,7 @@ def reset_run():
 
 # ---- A/B 分区：判断 ELF 链接在哪个槽 + 让另一个槽失效 ----------------------
 
-# 与 project/cvm0146_evb/config/boot_flash_map.h 保持一致。
+# 与 项目 config/boot_flash_map.h 保持一致。
 # 不在 Python 里 include 那个头文件，所以改分区时这两处都要改
 # （tools/uds_flash.py 也是同样的做法）。
 SLOT_BASE = {"A": 0x00020000, "B": 0x00090000}   # D1：boot 扩到 128 KB 后顺移
