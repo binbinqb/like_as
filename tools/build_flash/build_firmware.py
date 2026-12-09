@@ -1,4 +1,4 @@
-"""Build CVM0146 firmware with CMake and route legacy library targets to SCons."""
+"""Build CVM0146 firmware (App / AppB / Boot) with CMake and Ninja."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-# 脚本在 tools/build&flash/ 下，公共模块（gen_gate 等）仍在 tools/。
+# 脚本在 tools/build_flash/ 下，公共模块（gen_gate 等）仍在 tools/。
 TOOLS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS_DIR))
 
@@ -38,7 +38,8 @@ def main():
     selection, _ = parser.parse_known_args(args)
     if (selection.project != "cvm0146_evb" or (selection.app or "App") not in FIRMWARE_BUILD_REL
             or selection.lib is not None or selection.os is not None):
-        return run([sys.executable, "-m", "SCons", "--cpl=CM4GCC", *args])
+        # SCons 已随构建收敛移除：旧单库 / OS 目标不再提供。
+        parser.error("只支持 --project=cvm0146_evb 与 --app=App|AppB|Boot")
 
     parser.add_argument("-h", "--help", action="help", help="show this help message and exit")
     action = parser.add_mutually_exclusive_group()

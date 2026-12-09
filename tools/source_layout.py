@@ -1,4 +1,4 @@
-"""Resolve public infrastructure headers without importing SCons."""
+"""Resolve public infrastructure headers without importing the build system."""
 
 from pathlib import Path
 

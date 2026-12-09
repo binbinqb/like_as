@@ -19,11 +19,11 @@
 | `project/cvm0146_evb/config/` | 定义引脚复用、DIO 通道、CAN 邮箱、ADC 物理输入等映射 |
 | `src/platform/cvm0146/sdk/` | 提供寄存器定义和 `PinsDrv`、`FlexCanDrv`、`AdcDrv` 等厂商驱动 |
 
-**构建时**，通用的 `Dio.c` 引用 `DioAc_WriteChannel()`，CVM0146 的 `DioAc.c` 提供同名实现。平台 SCons 脚本把 AC 和 SDK 源码编入 `Cvm0146`，把 `Dio_Cfg.c` 等配置注册给对应模块，链接器把调用解析到平台实现。
+**构建时**，通用的 `Dio.c` 引用 `DioAc_WriteChannel()`，CVM0146 的 `DioAc.c` 提供同名实现。平台 `CMakeLists.txt` 按功能把 AC 和 SDK 源码编入当前镜像目标，把 `Dio_Cfg.c` 等配置注册给对应模块，链接器把调用解析到平台实现。
 
 **启动时**，`Platform_Init()` 建立厂商驱动对象 `g_mcu` 并配置时钟，EcuM 初始化表再调用 Port、Can 和 Adc。以后 AC 层从 `g_mcu` 取得已经绑定硬件基址的驱动对象，例如 PTD 和 FlexCAN0。
 
-[平台 SCons 脚本](../src/platform/cvm0146/SConscript) · [平台初始化](../src/platform/cvm0146/src/platform_cvm0146.c) · [EcuM 初始化表](../project/cvm0146_evb/app/src/runtime/EcuM_Cfg.c)
+[平台构建脚本](../src/platform/cvm0146/CMakeLists.txt) · [平台初始化](../src/platform/cvm0146/src/platform_cvm0146.c) · [EcuM 初始化表](../project/cvm0146_evb/app/src/runtime/EcuM_Cfg.c)
 
 ## 2. GPIO 从逻辑通道到 PTD1
 

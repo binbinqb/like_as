@@ -32,7 +32,7 @@ import subprocess
 import sys
 import tempfile
 
-# 脚本在 tools/build&flash/ 下，公共模块（gen_gate 等）仍在 tools/。
+# 脚本在 tools/build_flash/ 下，公共模块（gen_gate 等）仍在 tools/。
 TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, TOOLS_DIR)
 

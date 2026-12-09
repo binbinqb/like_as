@@ -17,7 +17,7 @@ python -m pip install kconfiglib jinja2 ply cantools
 .\build.bat --app=Boot
 ```
 
-`cvm0146_evb` 是默认项目。可显式传入 `--project=cvm0146_evb`，也可进入项目的 `app/` 或 `boot/` 直接运行工程内的 `build.bat`。旧单库等入口仍使用 SCons，构建这些目标时另装 `scons==4.11.1`。
+`cvm0146_evb` 是默认项目，可显式传入 `--project=cvm0146_evb`。三个固件目标统一由 CMake/Ninja 构建，SCons 已移除。
 
 | 目标 | 向量表地址 | 构建目录 |
 | --- | --- | --- |

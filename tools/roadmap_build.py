@@ -81,8 +81,8 @@ TASK_EDITS = {
 	("配置工具 / Generator", 6): [
 		{"text": "生成幂等性", "check": "两次生成逐字节一致", "state": "PASS",
 		 "evidence": "a4_gen_check.py C1/C2/C3：去 wall-clock 时间戳后幂等"},
-		{"text": "SCons 自动生成集成", "check": "配置改动触发重编，无需手工跑生成器", "state": "TODO",
-		 "evidence": "当前由人工调 Generate()；SCons 未挂生成步骤"},
+		{"text": "生成步骤进构建图", "check": "配置改动触发重编，无需手工跑生成器", "state": "TODO",
+		 "evidence": "CMake 已声明 Board / Shell / 通信三段输入依赖（firmware_configuration 目标），尚未做端到端触发实测"},
 	],
 	("Can / CanAc", 2): [
 		{"text": "第三路 CAN", "check": "各通道独立、DLC 正确", "state": "BLOCKED",

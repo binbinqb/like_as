@@ -1,53 +1,13 @@
 # SSAS - Simple Smart Automotive Software
 # Copyright (C) 2022 Parai Wang <parai@foxmail.com>
-
-import glob
-import os
-import sys
-import json
-import importlib.util
+#
+# 上游生成器入口，like_as 侧只保留一个明确的失败出口：
+# 本文件依赖 SCons 的 Package 助手拉取外部 arxml/cfile 仓库，而 SCons 已随
+# 构建收敛移除。like_as 的 RTE 实际由 generator/BcmRte.py 生成，不走这条路径。
 
 __all__ = ["Gen"]
 
 
 def Gen(cfg):
-    # Only the legacy ARXML generator uses the SCons package helper.
-    from building import Package
-
-    pkgArxml = Package("https://github.com/autoas/arxml.git", version="v5.0")
-    pkgCfile = Package("https://github.com/autoas/cfile.git", version="7ed5d2584e4c711d2fb219dfdf228f100f609186")
-    sys.path.append(pkgArxml + "/src")
-    sys.path.append(pkgArxml + "/examples/template")
-    sys.path.append(pkgCfile + "/src")
-    bsw = os.path.dirname(cfg)
-    bswName = os.path.basename(bsw)
-    genDir = os.path.join(bsw, "GEN")
-    os.makedirs(genDir, exist_ok=True)
-    with open(cfg) as f:
-        cfg = json.load(f)
-    if "py" in cfg:
-        for inc in cfg.get("includes", []):
-            p = os.path.abspath(os.path.join(bsw, inc))
-            sys.path.append(p)
-        rte = os.path.join(bsw, cfg["py"])
-        spec = importlib.util.spec_from_file_location(bswName, rte)
-        rteM = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(rteM)
-        rteM.main(genDir)
-    else:
-        from generator import asar
-
-        arxmls = []
-        if type(cfg["arxml"]) is str:
-            arxmls_ = [cfg["arxml"]]
-        else:
-            arxmls_ = cfg["arxml"]
-        for arxml in arxmls_:
-            arxml = os.path.join(bsw, arxml)
-            if os.path.isfile(arxml):
-                arxmls.append(arxml)
-            elif os.path.isdir(arxml):
-                arxmls.extend(glob.glob(f"{arxml}/*.arxml"))
-            else:
-                arxmls.extend(glob.glob(arxml))
-        asar.GenFromArxml(arxmls, genDir)
+    raise SystemExit(
+        "Rte（ARXML）生成器已随 SCons 移除；like_as 的 RTE 由 generator/BcmRte.py 生成。")

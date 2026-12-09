@@ -4,15 +4,11 @@
 @file    host_build.py
 @brief   Host（PC）最小构建：把业务源码编成可执行文件并跑用例
 
-@details @section HOSTBUILD_WHY 为什么不直接接 SCons
-         building.py 的 `--cpl=MSVC` 对宿主编译器会强制追加 `Det` 库
-         （`Application.__init__`：`IsBuildForHost()` 为真就 `LIBS += ["Det"]`），
-         而 Host 应用到目前**不需要** DET，也不想为了它把整个 infras 拖进来。
-         与其改公共构建脚本，不如先用一个独立驱动把 26.1 跑通：
-         判据是"同一份业务代码能在 PC 上编过并跑出预期"，不是"构建方式统一"。
-
-         接 SCons 留给 02.7（生成幂等与 SCons 集成），那时再决定是给
-         Host 应用单独开一个 compiler，还是让 Det 成为可选。
+@details @section HOSTBUILD_WHY 为什么独立于固件构建
+         固件走 CMake/Ninja：交叉编译、链接脚本、镜像产物一条链。
+         Host 用例的判据只是"同一份业务代码能在 PC 上编过并跑出预期"，
+         不需要镜像，也不想把 Det 等固件依赖拖进来，所以保留这个独立驱动，
+         直接调宿主编译器。
 
 @note    每个用例是**独立可执行文件**（各自一个 main、各自一份全局状态），
          不是一个进程里跑多个 suite：BcmSig / RTE 都有静态影子，

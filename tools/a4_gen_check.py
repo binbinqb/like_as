@@ -19,8 +19,8 @@
 
 ## 三种产物形态（容易混淆，先分清）
 
-1. **就地生成**：`Board` / `Shell`。`GEN/Xxx_Cfg.c` 由 `GEN/SConscript`
-   直接参与编译，没有"拷入"这一步。
+1. **就地生成**：`Board` / `Shell`。产物由 CMake 的生成步骤直接写进构建目录的
+   `generated/`，没有"拷入"这一步。
 2. **生成后拷入**：`Com`。产物在 `GEN/`，人工（或脚本）拷到 `config/` 根，
    编译用的是 `config/Com_Cfg.c`。**这份是入 git 的**，所以最容易和
    `GEN/` 长出差异 —— C4 就是盯它。

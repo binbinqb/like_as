@@ -41,12 +41,12 @@
 			"problemMatcher": []
 		},
 		{
-			// 烧写走已验证的 IAR CSpyBat 路径（tools/build&flash/flash.py），与 Bcm_Frame 台架一致
-			// type 用 process：脚本路径含 &，交给 shell 会被当成命令分隔符。
+			// 烧写走已验证的 IAR CSpyBat 路径（tools/build_flash/flash.py），与 Bcm_Frame 台架一致
+			// type 用 process：直接执行解释器不经 shell，路径里的特殊字符不会被二次解析。
 			"label": "flash App (CSpyBat)",
 			"type": "process",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/build&flash/flash.py", "--elf", "project/cvm0146_evb/app/build/app_a/firmware/App.exe", "--run"],
+			"args": ["tools/build_flash/flash.py", "--elf", "project/cvm0146_evb/app/build/app_a/firmware/App.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		},
@@ -54,7 +54,7 @@
 			"label": "flash Boot (CSpyBat)",
 			"type": "process",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/build&flash/flash.py", "--elf", "project/cvm0146_evb/boot/build/firmware/Boot.exe", "--run"],
+			"args": ["tools/build_flash/flash.py", "--elf", "project/cvm0146_evb/boot/build/firmware/Boot.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		}

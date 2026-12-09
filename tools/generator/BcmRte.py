@@ -230,8 +230,7 @@ def Gen_Rte(board_cfg, dir):
 	h.close()
 
 	# 返回值固定为空：本生成器只产**头文件**（Rte_Ports.h / Rte_Schedule.h）。
-	# 返回路径会被 building.py 的 Generate() 当成编译源注册（PkgGlob 会为
-	# 每个 .h 写一条 `Glob('Xxx.h')`，SCons 直接报"不知道怎么编 .h"）。
-	# 头文件对构建不可见没关系 —— 它们在 GEN/ 目录里，靠 include 路径生效。
+	# 调用方若把返回路径当成编译源注册，头文件会被当成编译单元；
+	# 头文件对构建不可见没关系 —— 它们靠 include 路径生效。
 	_gen_schedule(board_cfg, dir)
 	return []

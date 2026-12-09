@@ -6,7 +6,7 @@
 # ============================================================================
 
 # ── 构建产物 ─────────────────────────────────────────────────────────────
-# build/ 是 SCons 的 variant_dir，整目录都是产物（含 .exe/.map/.s19）
+# build/ 是 CMake/Ninja 的构建树，整目录都是产物（含 .exe/.map/.s19）
 /build/
 /project/**/build/
 *.o
@@ -31,8 +31,6 @@ Listings/
 # ── 工具生成 ─────────────────────────────────────────────────────────────
 # tools/gen_compdb.py 生成的编译数据库，路径含本机绝对路径，换机器即失效
 compile_commands.json
-# SCons 的构建状态缓存（每次编译都会变，含绝对路径与时间戳）
-.sconsign.dblite
 .sconf_temp/
 config.log
 
@@ -57,7 +55,7 @@ tools/generator/.gendb.pkl
 /.gendb.pkl.*.tmp
 # 生成锁：App / AppB 并发构建时串行化生成，进程崩溃会留下残留（超时自动清）。
 /.genlock
-# 配置生成的 stamp 节点（SCons Command 的 target，用来表达这批输入已处理过）。
+# 配置生成的 stamp 节点（CMake add_custom_command 的 target，用来表达这批输入已处理过）。
 # 它是构建中间物，换机器/清构建都会重建。
 /.gen.stamp
 tools/generator/dbc/parsetab.py

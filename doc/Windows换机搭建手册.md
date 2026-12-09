@@ -1,13 +1,13 @@
 # like_as Windows 换机搭建手册
 
-适用于 Windows x64 上的 CVM0146 开发。首次迁移先完成三个固件目标的本地构建，再接 J-Link、串口和 Kvaser 做台架验证。平时使用 SCons、Arm GNU GCC 和 VS Code。
+适用于 Windows x64 上的 CVM0146 开发。首次迁移先完成三个固件目标的本地构建，再接 J-Link、串口和 Kvaser 做台架验证。平时使用 CMake/Ninja、Arm GNU GCC 和 VS Code。
 
 ## 1. 安装工具
 
 | 用途 | 工具 | 与当前仓库配置一致的路径 |
 | --- | --- | --- |
 | 拉取仓库 | [Git for Windows](https://git-scm.com/install/windows) | `git` 可在 PowerShell 中运行 |
-| 运行 SCons | [Python 3.12 Windows x64](https://www.python.org/downloads/release/python-31210/) | `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` |
+| 运行构建脚本 | [Python 3.12 Windows x64](https://www.python.org/downloads/release/python-31210/) | `%LOCALAPPDATA%\Programs\Python\Python312\python.exe` |
 | 交叉编译 | [Arm GNU Embedded Toolchain 10.3-2021.10](https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-win32.zip)，GCC 版本 **10.3.1** | `C:\app\GCC\10.3.1\bin\arm-none-eabi-gcc.exe` |
 | 编辑和代码跳转 | [VS Code Windows x64](https://code.visualstudio.com/Download) 和 [clangd 21.1.8](https://github.com/clangd/clangd/releases/tag/21.1.8) | `C:\app\clangd\clangd_21.1.8\bin\clangd.exe` |
 
@@ -22,8 +22,10 @@ git clone https://github.com/binbinqb/like_as.git
 Set-Location like_as
 
 $python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
-& $python -m pip install scons==4.11.1 jinja2 ply cantools
-& $python -m SCons --version
+& $python -m pip install jinja2 ply cantools kconfiglib
+& $python -c "import kconfiglib; print('kconfiglib ok')"
+cmake --version
+ninja --version
 & 'C:\app\GCC\10.3.1\bin\arm-none-eabi-gcc.exe' --version
 
 .\build.bat --app=Boot -j8
