@@ -54,6 +54,10 @@ def main():
     parser.add_argument("--gen", action="store_true", help="force communication configuration sync")
     parser.add_argument("--prod", action="store_true")
     parser.add_argument("--profile", choices=["default"] + profiles, default="default")
+    parser.add_argument("--flash", action="store_true",
+                        help="构建成功后用 J-Link 烧写并复位运行")
+    parser.add_argument("--flash-boot", action="store_true",
+                        help="烧写时先烧 Boot（首次部署或改过 Boot 时用），隐含 --flash")
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("-n", "--dry-run", action="store_true")
     parser.add_argument("-j", "--jobs", type=int)
@@ -101,7 +105,19 @@ def main():
         build += ["--verbose"]
     if app.dry_run:
         build += ["--", "-n"]
-    return run(build)
+    rc = run(build)
+    if rc or app.dry_run:
+        return rc
+
+    # 烧写是独立的显式动作：只有给了 --flash / --flash-boot 才碰板子。
+    if app.flash or app.flash_boot:
+        flash = [sys.executable, "-B",
+                 os.path.join(ROOT, "tools", "flash", "jlink_flash.py"),
+                 "--image", image, "--run"]
+        if app.flash_boot:
+            flash.append("--boot")
+        return run(flash)
+    return rc
 
 
 if __name__ == "__main__":

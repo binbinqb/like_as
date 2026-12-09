@@ -258,7 +258,8 @@ int main(void)
 	Platform_Puts("  AS / CVM0146  bring-up  (M4)\n");
 	Platform_Puts("  build : " __DATE__ " " __TIME__ "\n");
 	Platform_Puts("  core  : PLL 120 MHz\n");
-	Platform_Puts("  uart  : UART2 115200 8N1  (PC: COM2)\n");
+	/* 只声明 MCU 侧的 UART2；PC 端枚举成 COMx 由 USB 串口芯片决定，写死会误导。 */
+	Platform_Puts("  uart  : UART2 115200 8N1  (host: USB serial)\n");
 	/* A/B：本镜像链接在哪个槽。与 boot 打印的 "jump to slot X" 对照，
 	 * 能一眼看出"是不是真的换了镜像"—— 升级排查时这是第一个要确认的事。 */
 	Platform_Printf("  slot  : %c  (link 0x%08X)\n",

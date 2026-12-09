@@ -66,7 +66,8 @@ python tools/bench/m0_check.py --port COM5      # 启动横幅 + printf + 心跳
 固件得先烧进板子：
 
 ```powershell
-python tools/flash/jlink_flash.py --image App --boot --run   # 有 J-Link 即可，不需要 IAR
+.\build.bat --app=App --flash        # 构建 + J-Link 烧写 + 复位运行（一条命令）
+python tools/flash/jlink_flash.py --image App --boot --run   # 只烧写（含 Boot）
 python tools/flash/flash.py --image App --boot --run         # 有 IAR 时走 CSpyBat
 ```
 

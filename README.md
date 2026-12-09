@@ -15,7 +15,10 @@ python -m pip install kconfiglib jinja2 ply cantools
 .\build.bat --app=App
 .\build.bat --app=AppB
 .\build.bat --app=Boot
+.\build.bat --app=App --flash        # 构建后直接用 J-Link 烧写并复位运行
 ```
+
+`--flash` 是显式动作，默认不烧；首次部署或改过 Boot 时用 `--flash-boot`（先烧 Boot 再烧 App）。
 
 `cvm0146_evb` 是默认项目，可显式传入 `--project=cvm0146_evb`。三个固件目标统一由 CMake/Ninja 构建，SCons 已移除。
 

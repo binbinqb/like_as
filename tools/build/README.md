@@ -27,6 +27,8 @@ python tools/build/build.py --app=App          # 或根目录 .\build.bat --app=
 python tools/build/build.py --app=AppB
 python tools/build/build.py --app=Boot
 python tools/build/build.py --app=App --profile=no-shell
+python tools/build/build.py --app=App --flash  # 构建成功后用 J-Link 烧写并运行
+python tools/build/build.py --app=App --flash-boot  # 首次部署：先烧 Boot 再烧 App
 python tools/build/toolchain_check.py          # 四件套自检
 python tools/build/kconfig_bridge.py menuconfig
 python tools/build/kconfig_bridge.py list
