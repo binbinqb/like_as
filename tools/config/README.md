@@ -23,7 +23,24 @@ python tools/config/config.py sync --check  # 只读漂移判定：OK / UNKNOWN 
 python tools/config/config.py validate    # 矩阵 / 邮箱 / CanIf / Hoh 对账
 python tools/config/config.py check-pdu   # PDU 注册一致性（只读）
 python tools/config/config.py import-dbc  # 解析 DBC 并核对 JSON 引用（只读）
+python tools/config/config_view.py        # 只读：把配置渲染成单文件 HTML（build/config_view.html）
 ```
+
+## 可视化
+
+`config_view.py` 生成一张离线面板，**只读**、不引入第二份配置：端口表读
+`Board.json` + 生成的 `Rte_Ports.h`，调度表读 `Rte_Schedule.h`，邮箱与信号
+分别读 `Can.json` 和 `Com_Cfg.h`，IO 与引脚读 `Board.json`。缺生成目录时对应
+区块为空，不报错。
+
+```powershell
+python tools/config/config_view.py --open   # 生成并打开
+```
+
+> 带图形界面的配置**编辑器**（PyQt5 + 上游 `json.editor`，GPLv3）在 `0474d2c`
+> 中作为"越界工具"删除：它会从 GUI 直接触发 `generate`，与"配置只有一个显式
+> 入口"的边界冲突。需要 GUI 编辑时，先在 `doc/架构设计/构建框架设计方案.md`
+> 里补一条边界再恢复。
 
 ## 模块职责
 
