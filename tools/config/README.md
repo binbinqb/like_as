@@ -18,6 +18,7 @@
 ## 入口命令
 
 ```powershell
+python tools/config/tool.py               # 图形入口：改 JSON + 生成 + 校验 + 查看
 python tools/config/config.py sync        # 生成 + 注入 + 拷入 + 静态复核，产物入库
 python tools/config/config.py sync --check  # 只读漂移判定：OK / UNKNOWN / DRIFT，DRIFT 退出 2
 python tools/config/config.py validate    # 矩阵 / 邮箱 / CanIf / Hoh 对账
@@ -26,7 +27,33 @@ python tools/config/config.py import-dbc  # 解析 DBC 并核对 JSON 引用（�
 python tools/config/config_view.py        # 只读：把配置渲染成单文件 HTML（build/config_view.html）
 ```
 
-## 可视化
+## 配置工具（GUI）
+
+`tool.py` 是唯一的图形入口：一个窗口改完板级、通信与裁剪配置。
+
+```powershell
+python tools/config/tool.py              # 打开窗口
+python tools/config/tool.py --self-test  # 无界面：六个 JSON 加载/序列化自检
+python tools/config/tool.py --screenshot build/tool.png   # 离屏截图，验证界面能起来
+```
+
+| 动作 | 做什么 | 走哪个入口 |
+|---|---|---|
+| 保存 | 写回 JSON（LF、沿用原缩进、末尾换行） | 本工具 |
+| 生成 | JSON → C 入库产物 | `config.py sync`（唯一入口） |
+| 校验 | PDU 注册一致性 + 漂移判定 | `check-pdu`、`sync --check` |
+| 查看 | 渲染只读面板并打开 | `config_view.py` |
+
+**设计前提：文档即模型。** 上游 `json.editor` 的思路是"schema 白名单 + 保存前比对
+字段树"，因为 schema 外的键会被静默丢掉。本工具直接把 JSON 读成 Python 对象，在树上
+改，保存时序列化同一个对象——不认识的字段从来没被过滤，**丢字段在构造上不可能发生**。
+保存前仍会提示"这次删掉了哪些字段路径"，那是给你确认删除动作，不是补救。
+
+**功能开关为什么只读**：选模块与特性属于 Kconfig 平面（`autoconf.h`、`modules.env`），
+与板级/通信 JSON 是两回事。工具展示当前选择，并给一个按钮打开 `menuconfig`；不在表格里
+假装能改，否则会造出第二个真源。
+
+## 可视化（只读）
 
 `config_view.py` 生成一张离线面板，**只读**、不引入第二份配置：端口表读
 `Board.json` + 生成的 `Rte_Ports.h`，调度表读 `Rte_Schedule.h`，邮箱与信号
@@ -36,30 +63,6 @@ python tools/config/config_view.py        # 只读：把配置渲染成单文件
 ```powershell
 python tools/config/config_view.py --open   # 生成并打开
 ```
-
-"> 带图形界面的配置**编辑器**（PyQt5 + 上游 `json.editor`，GPLv3）在 `0474d2c`
-> 中作为"越界工具"删除：它会从 GUI 直接触发 `generate`，与"配置只有一个显式
-> 入口"的边界冲突。需要 GUI 编辑时，先在 `doc/架构设计/构建框架设计方案.md`
-> 里补一条边界再恢复。
-
-## 图形编辑器（json.editor）
-
-已恢复，入口在 `config_editor.py`：
-
-```powershell
-python tools/config/config_editor.py             # 打开 GUI
-python tools/config/config_editor.py --check     # 只检查 schema 覆盖率，不开界面
-python tools/config/config_editor.py --self-test # 无界面加载/回写自检
-python tools/config/config_editor.py --make-schema
-```
-
-- 编辑 **Board / Can / Shell / CanIf / PduR / Com** 六份 JSON，标签页顺序即 `MODULES`；
-- **保存守卫**：schema 是"编辑器认识的字段"白名单，本项目 JSON 里的 `_comment`、
-  `shimPrefixRx`、`hohFrom` 等字段不在其中。保存前比较字段路径集合，缺一个就拒绝写盘；
-- **File → Generate** 调的是 `tools/config/config.py generate`，与命令行同一个入口，
-  GUI 不复制生成逻辑；缺 OEM DBC 时 Generate 会失败，编辑与保存不受影响；
-- 上游 `json.editor/` **原样保留**（GPLv3 + 商业双许可，见其中的 `NOTICE.md`）。
-  它的插件按顶层包名导入 `generator`，所以编辑器会把 `tools/` 一并放进 `sys.path`。
 
 ## 模块职责
 
