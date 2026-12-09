@@ -58,6 +58,9 @@ def _hex(v, width=None):
 	return s + "u"
 
 
+# 标准帧 ID/掩码在 FlexCAN ID 字里的起始位（SDK 只在写 ID 时移位，掩码要自己移）
+CAN_HW_STD_ID_SHIFT = 18
+
 def _field_widths(entries):
 	"""算 id / mask 两列的宽度，让生成出来的表像手写的一样对齐。"""
 	wid = len(_hex(0))
@@ -66,11 +69,23 @@ def _field_widths(entries):
 	return wid
 
 
-def _mask_of(e):
-	"""RX 默认全掩码、TX 恒 0（TX 的受控字段被 `Can_Write` 忽略，但仍要填）。"""
+def mask_of(e):
+	"""RX 默认全掩码、TX 恒 0（TX 的受控字段被 `Can_Write` 忽略，但仍要填）。
+
+	@note 标准帧的掩码必须**左移 18 位**再写进硬件：FlexCAN 把 11 位 ID 存到
+	ID 字的 bit28..18（SDK 在 `FlexCanDrv_SetMsgId()` 里做了这个移位），但
+	RXIMR 是原样写入的。少这一步的后果是掩码落在 ID 域外、等于"全收"，
+	表现为前面的邮箱把后面的报文全截走 —— M14 的 0x100/0x110 段收不到
+	就是这个原因（`CAN_HW_MASK_STD_*` 宏里一直带着这个移位，生成器却没跟）。
+	"""
 	if "mask" in e:
-		return int(e["mask"], 0)
-	return 0xFFFFFFFF if e["dir"] == "RX" else 0
+		mask = int(e["mask"], 0)
+	else:
+		mask = 0xFFFFFFFF if e["dir"] == "RX" else 0
+
+	if not e["ext"] and mask != 0:
+		return (mask & 0x7FF) << CAN_HW_STD_ID_SHIFT
+	return mask
 
 
 def _validate(entries, ch):
@@ -100,7 +115,7 @@ def _validate(entries, ch):
 		if e["dir"] == "RX" and "hth" in e:
 			raise SystemExit("CAN%d mb%d: RX 邮箱不该有 hth" % (ch, mb))
 
-		mask = _mask_of(e)
+		mask = mask_of(e)
 		if e["dir"] == "TX" and mask != 0:
 			raise SystemExit("CAN%d mb%d: TX 邮箱的掩码必须是 0" % (ch, mb))
 		if e["dir"] == "RX" and (mask & ~0x1FFFFFFF) and not e["ext"]:
@@ -128,7 +143,7 @@ def gen_mailbox_table(cfg, ch):
 		dlc = e.get("dlc", DEFAULT_DLC)
 		ln = e.get("len", DEFAULT_LEN)
 		it = "true" if e.get("int", DEFAULT_INT) else "false"
-		mask = _mask_of(e)
+		mask = mask_of(e)
 		note = e.get("note")
 
 		if note:

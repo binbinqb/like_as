@@ -119,22 +119,22 @@ const Can_ConfigType Can_Config = {
 /* @generated BEGIN: CAN0 mailboxes */
 static const CanHw_MsgCfgType CanHw_MsgCfgs0[] = {
 	{  0u, 1u,       0x123u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb0  HEARTBEAT    TX 0x123 */
-	{  1u, 1u,       0x321u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb1  TESTRX       RX 0x321 */
+	{  1u, 1u,       0x321u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb1  TESTRX       RX 0x321 */
 	{  2u, 1u,  0x18FF0000u, true , CAN_HW_MB_RX, 8u, true ,  0x1FFF0000u },   /**< mb2  J1939_SEG_FF RX 0x18FF0000 */
 	{  3u, 1u,  0x18FF0002u, true , CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb3  EXT_TX       TX 0x18FF0002 */
 	{  4u, 1u,       0x7E8u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb4  DIAG_RESP    TX 0x7E8 */
-	{  5u, 1u,       0x7E0u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb5  DIAG_REQ     RX 0x7E0 */
+	{  5u, 1u,       0x7E0u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb5  DIAG_REQ     RX 0x7E0 */
 	{  6u, 1u,  0x18FE0000u, true , CAN_HW_MB_RX, 8u, true ,  0x1FFF0000u },   /**< mb6  J1939_SEG_FE RX 0x18FE0000 */
-	{  7u, 1u,        0xA0u, false, CAN_HW_MB_RX, 8u, true ,       0x7F8u },   /**< mb7  STD_FAST     RX 0xA0 */
-	{  8u, 1u,       0x100u, false, CAN_HW_MB_RX, 8u, true ,       0x7F8u },   /**< mb8  STD_LIGHT    RX 0x100 */
-	{  9u, 1u,       0x110u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb9  STD_BODY     RX 0x110 */
-	{ 10u, 1u,       0x771u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb10 LED_CONTROL  RX 0x771 */
+	{  7u, 1u,        0xA0u, false, CAN_HW_MB_RX, 8u, true ,  0x1FE00000u },   /**< mb7  STD_FAST     RX 0xA0 */
+	{  8u, 1u,       0x100u, false, CAN_HW_MB_RX, 8u, true ,  0x1FE00000u },   /**< mb8  STD_LIGHT    RX 0x100 */
+	{  9u, 1u,       0x110u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb9  STD_BODY     RX 0x110 */
+	{ 10u, 1u,       0x771u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb10 LED_CONTROL  RX 0x771 */
 	/* NM 发送：与 mb12 同一 ID，方向不同（FlexCAN 邮箱方向配置期定死）。int 必须为 true：发送完成中断是 s_txPending 的唯一释放点，关掉会让首帧之后永久 CAN_BUSY。 */
 	{ 11u, 1u,       0x500u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb11 NM_TX        TX 0x500 */
-	{ 12u, 1u,       0x500u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb12 NM_RX        RX 0x500 */
+	{ 12u, 1u,       0x500u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb12 NM_RX        RX 0x500 */
 	/* Com 测试报文：与 mb14 配对，避免注入测试与自发报文撞车。int 必须为 true（同 NM_TX）：否则 0x200 只出首帧，Com 的 bTxRetry 永远为 1。 */
 	{ 13u, 1u,       0x200u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb13 COM_TX       TX 0x200 */
-	{ 14u, 1u,       0x201u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb14 COM_RX       RX 0x201 */
+	{ 14u, 1u,       0x201u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb14 COM_RX       RX 0x201 */
 };
 /* @generated END: CAN0 mailboxes */
 
@@ -161,7 +161,7 @@ static const CanHw_MsgCfgType CanHw_MsgCfgs0[] = {
 /* @generated BEGIN: CAN1 mailboxes */
 static const CanHw_MsgCfgType CanHw_MsgCfgs1[] = {
 	{  0u, 1u,       0x124u, false, CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb0  TEST_TX      TX 0x124 */
-	{  1u, 1u,       0x322u, false, CAN_HW_MB_RX, 8u, true ,  0xFFFFFFFFu },   /**< mb1  TEST_RX      RX 0x322 */
+	{  1u, 1u,       0x322u, false, CAN_HW_MB_RX, 8u, true ,  0x1FFC0000u },   /**< mb1  TEST_RX      RX 0x322 */
 	{  2u, 1u,  0x18FE4021u, true , CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb2  TX_LCSF      TX 0x18FE4021 */
 	{  3u, 1u,  0x18FF0C21u, true , CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb3  TX_CTRL      TX 0x18FF0C21 */
 	{  4u, 1u,   0xCFDCC21u, true , CAN_HW_MB_TX, 8u, true ,         0x0u },   /**< mb4  TX_OEL       TX 0xCFDCC21 */

@@ -62,6 +62,8 @@ def check(ok, what, detail=""):
 		print("  [FAIL] %s%s" % (what, ("  <- " + detail) if detail else ""))
 
 
+from tools.generator.Can import mask_of
+
 def c_side():
 	"""解析 `Can_Cfg.c` 的当前内容，返回 (两张邮箱表, HTH 表)。"""
 	macros = load_macros(HWCFG_H)
@@ -90,6 +92,8 @@ def main():
 
 		for mb in sorted(set(jmap) & set(cmap)):
 			j, c = jmap[mb], cmap[mb]
+			# 掩码用硬件布局比较：标准帧在生成时会左移 18 位（与 SDK 的 ID 移位对齐），
+			# 直接拿 JSON 原值比会全部误报。规则唯一来源是 generator/Can.py 的 mask_of()。
 			want = {
 				"id":   int(j["id"], 0),
 				"ext":  bool(j["ext"]),
@@ -97,8 +101,7 @@ def main():
 				"len":  j.get("len", 1),
 				"dlc":  j.get("dlc", 8),
 				"int":  bool(j.get("int", True)),
-				"mask": int(j["mask"], 0) if "mask" in j
-				        else (0xFFFFFFFF if j["dir"] == "RX" else 0),
+				"mask": mask_of(j),
 			}
 			bad = {k: (c[k], v) for k, v in want.items() if c[k] != v}
 			check(not bad, "CAN%d mb%-2u %-12s 字段一致" % (ch, mb, j.get("name", "")),
