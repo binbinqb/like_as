@@ -73,71 +73,71 @@ typedef struct Can_Config_s Can_ConfigType;
 
 /**
  * @brief 初始化驱动
- * @param[in] Config 配置指针；传 `NULL` 表示使用工程内静态配置
+ * @param[in] config 配置指针；传 `NULL` 表示使用工程内静态配置
  * @note  初始化后各控制器处于 `CAN_CS_STOPPED`
  */
-void Can_Init(const Can_ConfigType *Config);
+void Can_Init(const Can_ConfigType *config);
 
 /** @brief 反初始化：已启动的控制器先停机，再置 `CAN_CS_UNINIT` */
 void Can_DeInit(void);
 
 /**
  * @brief 请求控制器模式迁移
- * @param[in] Controller 通道号
- * @param[in] Transition 目标状态：`CAN_CS_STARTED` / `CAN_CS_STOPPED` / `CAN_CS_SLEEP`
+ * @param[in] controller 通道号
+ * @param[in] transition 目标状态：`CAN_CS_STARTED` / `CAN_CS_STOPPED` / `CAN_CS_SLEEP`
  * @return `E_OK` 迁移成功；`E_NOT_OK` 参数非法或硬件启动失败
  * @note  `CAN_CS_UNINIT` 下拒绝迁移，需先 `Can_Init()`
  */
-Std_ReturnType Can_SetControllerMode(uint8_t Controller, Can_ControllerStateType Transition);
+Std_ReturnType Can_SetControllerMode(uint8_t controller, Can_ControllerStateType transition);
 
 /**
  * @brief 读当前控制器模式
- * @param[in]  Controller      通道号
- * @param[out] ControllerModePtr 当前状态
+ * @param[in]  controller 通道号
+ * @param[out] modePtr 当前状态
  */
-Std_ReturnType Can_GetControllerMode(uint8_t Controller,
-                                     Can_ControllerStateType *ControllerModePtr);
+Std_ReturnType Can_GetControllerMode(uint8_t controller,
+                                     Can_ControllerStateType *modePtr);
 
 /* ============================ [ 发送 ] ============================ */
 
 /**
  * @brief 发送一帧
- * @param[in] Hth     硬件发送对象句柄（`CanHw_Hohs[]` 下标）
- * @param[in] PduInfo 数据、长度、发送句柄
+ * @param[in] hth     硬件发送对象句柄（`CanHw_Hohs[]` 下标）
+ * @param[in] pdu     数据、长度、发送句柄
  * @return `E_OK` 已受理；`CAN_BUSY` 邮箱忙；`E_NOT_OK` 参数/ID/DLC 非法
  *
  * @note   HTH 的报文 ID 与 DLC 在配置期写死，传错 ID 直接返回 `E_NOT_OK`，
  *         不会静默发出一帧"ID 不对"的报文。
  * @warning 只表示"已交给硬件"，真正的发送完成由 `CanIf_TxConfirmation` 通知。
  */
-Std_ReturnType Can_Write(Can_HwHandleType Hth, const Can_PduType *PduInfo);
+Std_ReturnType Can_Write(Can_HwHandleType hth, const Can_PduType *pdu);
 
 /* ============================ [ 错误状态与计数 ] ============================ */
 
 #ifdef CAN_SET_BAUDRATE_API
 /**
  * @brief 重配置波特率（ECUC_Can_00095 CanSetBaudrateApi）
- * @param[in] Controller       通道号
- * @param[in] BaudRateConfigID 波特率配置号；本工程单配置，只接受 0
+ * @param[in] controller       通道号
+ * @param[in] baudrateConfigId 波特率配置号；本工程单配置，只接受 0
  * @return `E_OK` 已应用；`E_NOT_OK` 非 STOPPED 或本平台不支持运行期重配
  * @note  SWS_Can_91022；由 `CONFIG_CAN_SET_BAUDRATE_API` 决定是否存在
  */
-Std_ReturnType Can_SetBaudrate(uint8_t Controller, uint16_t BaudRateConfigID);
+Std_ReturnType Can_SetBaudrate(uint8_t controller, uint16_t baudrateConfigId);
 #endif
 
 /**
  * @brief 读控制器错误状态（error active / passive / bus-off）
  */
-Std_ReturnType Can_GetControllerErrorState(uint8_t Controller,
-                                           Can_ErrorStateType *ErrorStatePtr);
+Std_ReturnType Can_GetControllerErrorState(uint8_t controller,
+                                           Can_ErrorStateType *errorStatePtr);
 
 /** @brief 读接收错误计数（ECR.RXERRCNT） */
-Std_ReturnType Can_GetControllerRxErrorCounter(uint8_t Controller,
-                                               uint16_t *RxErrorCounterPtr);
+Std_ReturnType Can_GetControllerRxErrorCounter(uint8_t controller,
+                                               uint16_t *rxCounterPtr);
 
 /** @brief 读发送错误计数（ECR.TXERRCNT） */
-Std_ReturnType Can_GetControllerTxErrorCounter(uint8_t Controller,
-                                               uint16_t *TxErrorCounterPtr);
+Std_ReturnType Can_GetControllerTxErrorCounter(uint8_t controller,
+                                               uint16_t *txCounterPtr);
 
 /* ============================ [ 中断与唤醒 ] ============================ */
 
@@ -145,16 +145,16 @@ Std_ReturnType Can_GetControllerTxErrorCounter(uint8_t Controller,
  * @brief 关闭控制器邮箱中断（临界区保护用）
  * @note  只翻转配置中启用了中断的邮箱，未用邮箱保持关闭
  */
-Std_ReturnType Can_DisableControllerInterrupts(uint8_t Controller);
+Std_ReturnType Can_DisableControllerInterrupts(uint8_t controller);
 
 /** @brief 恢复控制器邮箱中断 */
-Std_ReturnType Can_EnableControllerInterrupts(uint8_t Controller);
+Std_ReturnType Can_EnableControllerInterrupts(uint8_t controller);
 
 /**
  * @brief 检查唤醒事件
  * @return 本工程无收发器唤醒源，恒返回 `E_NOT_OK`
  */
-Std_ReturnType Can_CheckWakeup(uint8_t Controller);
+Std_ReturnType Can_CheckWakeup(uint8_t controller);
 
 /* ============================ [ 版本 ] ============================ */
 
@@ -175,8 +175,8 @@ void Can_GetVersionInfo(Std_VersionInfoType *versionInfo);
 
 void Can_MainFunction_Write(void);
 void Can_MainFunction_Read(void);
-void Can_MainFunction_WriteChannel(uint8_t Channel);
-void Can_MainFunction_ReadChannel(uint8_t Channel);
+void Can_MainFunction_WriteChannel(uint8_t channel);
+void Can_MainFunction_ReadChannel(uint8_t channel);
 void Can_MainFunction_BusOff(void);
 void Can_MainFunction_WakeUp(void);
 void Can_MainFunction_Mode(void);

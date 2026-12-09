@@ -1,6 +1,6 @@
 /**
- * @file    CanAc_Local.h
- * @brief   CanAc.c 与 CanAcDbg.c 之间的内部契约
+ * @file    CanAc_Priv.h
+ * @brief   CanAc.c 与 CanAcDbg.c 之间的内部契约（私有头，命名对齐 *_Priv.h 惯例）
  *
  * @details 调试文件不直接访问核心的静态表，只通过这里声明的只读访问器取
  *          "驱动对象 / 邮箱条数 / 邮箱条目"。这样核心状态的写入口仍然只有
@@ -13,8 +13,8 @@
  * @version V2.0.0
  */
 
-#ifndef CANAC_LOCAL_H
-#define CANAC_LOCAL_H
+#ifndef CANAC_PRIV_H
+#define CANAC_PRIV_H
 
 #include "Can_Cfg.h"
 #include "Can_Priv.h"
@@ -42,4 +42,4 @@ const FlexCanDrv_MsgCfgType *CanAc_MsgCfg(uint8_t controller, uint8_t index);
 }
 #endif
 
-#endif /* CANAC_LOCAL_H */
+#endif /* CANAC_PRIV_H */

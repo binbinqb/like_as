@@ -125,7 +125,7 @@ Std_ReturnType Can_SetControllerMode(uint8_t controller, Can_ControllerStateType
 	Std_ReturnType ret = E_OK;
 
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_SET_MODE,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 	CAND_CHECK((transition >= CAN_CS_STARTED) && (transition <= CAN_CS_SLEEP),
 	             CAND_API_SET_MODE, CAN_E_TRANSITION, return E_NOT_OK);
 
@@ -183,7 +183,7 @@ Std_ReturnType Can_GetControllerMode(uint8_t controller,
                                      Can_ControllerStateType *modePtr)
 {
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_GET_MODE,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 	CAND_CHECK(NULL != modePtr, CAND_API_GET_MODE, CAN_E_PARAM_POINTER,
 	             return E_NOT_OK);
 
@@ -199,7 +199,7 @@ Std_ReturnType Can_Write(Can_HwHandleType hth, const Can_PduType *pdu)
 	const CanHw_HohType *hoh;
 
 	CAND_CHECK((uint32_t)hth < (uint32_t)CAN_HW_HOH_NUM, CAND_API_WRITE,
-	             CAN_E_PARAM_HANDLE, return E_NOT_OK);
+	           CAN_E_PARAM_HANDLE, return E_NOT_OK);
 	CAND_CHECK(NULL != pdu, CAND_API_WRITE, CAN_E_PARAM_POINTER, return E_NOT_OK);
 	CAND_CHECK(NULL != pdu->sdu, CAND_API_WRITE, CAN_E_PARAM_POINTER, return E_NOT_OK);
 
@@ -227,9 +227,9 @@ Std_ReturnType Can_Write(Can_HwHandleType hth, const Can_PduType *pdu)
 Std_ReturnType Can_SetBaudrate(uint8_t controller, uint16_t baudrateConfigId)
 {
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_SET_BAUD,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 	CAND_CHECK(0u == baudrateConfigId, CAND_API_SET_BAUD,
-	             CAN_E_PARAM_BAUDRATE, return E_NOT_OK);
+	           CAN_E_PARAM_BAUDRATE, return E_NOT_OK);
 
 	/* 只在 STOPPED 下允许：运行中重配置会丢在途报文 */
 	if (CAN_CS_STOPPED != CanDrv_State(controller))
@@ -249,9 +249,9 @@ Std_ReturnType Can_GetControllerErrorState(uint8_t controller,
 	uint8_t fltConf;
 
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_ERROR_STATE,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 	CAND_CHECK(NULL != errorStatePtr, CAND_API_ERROR_STATE,
-	             CAN_E_PARAM_POINTER, return E_NOT_OK);
+	           CAN_E_PARAM_POINTER, return E_NOT_OK);
 
 	if (FALSE == CanAc_GetFaultConf(controller, &fltConf))
 	{
@@ -281,9 +281,9 @@ Std_ReturnType Can_GetControllerRxErrorCounter(uint8_t controller,
 	uint16_t tx;
 
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_RX_ERRCNT,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 	CAND_CHECK(NULL != counterPtr, CAND_API_RX_ERRCNT,
-	             CAN_E_PARAM_POINTER, return E_NOT_OK);
+	           CAN_E_PARAM_POINTER, return E_NOT_OK);
 
 	if (FALSE == CanAc_GetErrorCounters(controller, &rx, &tx))
 	{
@@ -301,9 +301,9 @@ Std_ReturnType Can_GetControllerTxErrorCounter(uint8_t controller,
 	uint16_t tx;
 
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_TX_ERRCNT,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 	CAND_CHECK(NULL != counterPtr, CAND_API_TX_ERRCNT,
-	             CAN_E_PARAM_POINTER, return E_NOT_OK);
+	           CAN_E_PARAM_POINTER, return E_NOT_OK);
 
 	if (FALSE == CanAc_GetErrorCounters(controller, &rx, &tx))
 	{
@@ -319,7 +319,7 @@ Std_ReturnType Can_GetControllerTxErrorCounter(uint8_t controller,
 Std_ReturnType Can_DisableControllerInterrupts(uint8_t controller)
 {
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_DIS_INT,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 
 	return CanAc_SetInterrupts(controller, FALSE) ? E_OK : E_NOT_OK;
 }
@@ -327,7 +327,7 @@ Std_ReturnType Can_DisableControllerInterrupts(uint8_t controller)
 Std_ReturnType Can_EnableControllerInterrupts(uint8_t controller)
 {
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_ENA_INT,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 
 	return CanAc_SetInterrupts(controller, TRUE) ? E_OK : E_NOT_OK;
 }
@@ -335,7 +335,7 @@ Std_ReturnType Can_EnableControllerInterrupts(uint8_t controller)
 Std_ReturnType Can_CheckWakeup(uint8_t controller)
 {
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_WAKEUP,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	           CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
 
 	/* 无收发器唤醒源（STB 由平台直接控制），按不支持返回 */
 	return E_NOT_OK;
@@ -347,7 +347,7 @@ Std_ReturnType Can_CheckWakeup(uint8_t controller)
 void Can_GetVersionInfo(Std_VersionInfoType *versionInfo)
 {
 	DET_VALIDATE(NULL != versionInfo, CAND_API_VERSION,
-	             CAN_E_PARAM_POINTER, return);
+	           CAN_E_PARAM_POINTER, return);
 
 	versionInfo->vendorID = (uint16_t)CAN_VENDOR_ID;
 	versionInfo->moduleID = (uint16_t)MODULE_ID_CAN;

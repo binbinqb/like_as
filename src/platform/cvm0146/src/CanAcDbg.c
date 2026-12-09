@@ -15,7 +15,7 @@
 #ifdef CANAC_DEBUG_SUPPORT
 
 #include "CanAc_Dbg.h"
-#include "CanAc_Local.h"
+#include "CanAc_Priv.h"
 
 /* ============================ [ 调试 ] ============================ */
 

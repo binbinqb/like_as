@@ -26,7 +26,7 @@
  *          | 发一帧 | `CanAc_Transmit`，完成回调在 `CanAc_MbIsr` 的 TX 分支 |
  *          | 收一帧 | `CANx_ORed_*_MB_Handler` → `CanAc_MbIsr` → `CanIf_RxIndication` |
  *          | bus-off 怎么上报 | `CanAc_OredIsr` → `CanIf_ControllerBusOff`；查询用 `CanAc_GetBusOffInfo` |
- *          | 启动 / 停止控制器 | `CanAc_StartController` / `CanAc_StopController` |
+ *          | 启动 / 停止控制器 | `CanAc_Init` / `CanAc_DeInit` |
  *          | 邮箱表从哪来 | `CanAc_TranslateCfgs`（中性表 → 厂商格式） |
  *          | 改波特率 / 采样点 | `CanAc_ConfigureFirst` 里的 `FlexCanDrv_BitTimingCalc` |
  *          | 压测计数 | `Platform_CanRxTotal` / `CanRxByMb` / `CanIsrCount` |
@@ -40,8 +40,8 @@
  * | V2.0.0 | 2026-12-09 | binbina | 按可读性重写：小函数分段、注释只留约束与原因、调试拆分到 CanAcDbg.c |
  */
 
-#include "CanAc_Local.h"
 #include "CanAc.h"
+#include "CanAc_Priv.h"
 
 #include "CanIf.h"
 #include "CanIf_Can.h"   /* CanAc 上行：RxIndication / TxConfirmation / ControllerBusOff */
@@ -50,6 +50,9 @@
 
 /** @brief 位时序采样跳宽：相对位时间 0.01% 单位 */
 #define CANAC_SJW_PERMILLE      (2500u)
+
+/** @brief PCC 时钟寄存器解锁键（SoC 约定值） */
+#define CANAC_PCC_UNLOCK_KEY    (0x70637577u)
 
 /** @brief 单控制器邮箱条数上限（翻译表维度） */
 #define CANAC_MAX_MSG_CFGS      (32u)
@@ -179,7 +182,7 @@ static bool CanAc_EnableClock(uint8_t controller)
 	}
 	pcc = obj->pccReg;
 
-	PccReg_SetLockKey(pcc, 0x70637577u);
+	PccReg_SetLockKey(pcc, CANAC_PCC_UNLOCK_KEY);
 
 	if (0u == controller)
 	{
@@ -297,9 +300,9 @@ static void CanAc_MailboxBit(uint16_t msgBufId, uint32_t *regId, uint32_t *bit)
  * @note  `cfg` 是栈变量；`FlexCanDrv_GetDefaultCfg()` 漏掉了部分字段，
  *        必须先清零再取默认值，否则残留栈内容会随机打开告警中断。
  */
-static Std_ReturnType CanAc_ConfigureFirst(uint8_t controller,
-                                           const Can_ChannelConfigType *config,
-                                           FlexCanDrvType *obj)
+static void CanAc_ConfigureFirst(uint8_t controller,
+                                 const Can_ChannelConfigType *config,
+                                 FlexCanDrvType *obj)
 {
 	FlexCanDrv_ControllerCfgType cfg;
 	uint32_t busClk = 0u;
@@ -329,18 +332,14 @@ static Std_ReturnType CanAc_ConfigureFirst(uint8_t controller,
 	                         (uint16_t)CANAC_SJW_PERMILLE, 0u);
 
 	FlexCanDrv_Configure(obj, &cfg);
-
-	return E_OK;
 }
 
 /**
  * @brief 再次启动：只清 freeze/halt，配置与掩码全部保留（O(1)）
  */
-static Std_ReturnType CanAc_Restart(uint8_t controller, FlexCanDrvType *obj)
+static void CanAc_Restart(FlexCanDrvType *obj)
 {
-	(void)controller;
 	FlexCanDrv_Start(obj);
-	return E_OK;
 }
 
 /** @brief 按配置打开邮箱中断（TX 也必须开：它是发送完成为数不多的释放点） */
@@ -384,8 +383,7 @@ static void CanAc_EnableNvic(uint8_t controller)
  * @retval E_OK     已启动
  * @retval E_NOT_OK 通道非法、表翻译失败或硬件握手超时
  */
-static Std_ReturnType CanAc_StartController(uint8_t controller,
-                                            const Can_ChannelConfigType *config)
+Std_ReturnType CanAc_Init(uint8_t controller, const Can_ChannelConfigType *config)
 {
 	FlexCanDrvType *obj;
 
@@ -407,11 +405,11 @@ static Std_ReturnType CanAc_StartController(uint8_t controller,
 
 	if (!s_configured[controller])
 	{
-		(void)CanAc_ConfigureFirst(controller, config, obj);
+		CanAc_ConfigureFirst(controller, config, obj);
 	}
 	else
 	{
-		(void)CanAc_Restart(controller, obj);
+		CanAc_Restart(obj);
 	}
 
 	/* Configure/Start 内部握手失败会提前 return，只能回看标志。
@@ -439,9 +437,12 @@ static Std_ReturnType CanAc_StartController(uint8_t controller,
  *          文件头约束 1/2）。复位后模块默认就在低功耗态时直接报成功 ——
  *          那本身就意味着"不会在总线上通信"。
  */
-static Std_ReturnType CanAc_StopController(uint8_t controller)
+Std_ReturnType CanAc_DeInit(uint8_t controller,
+                            const Can_ChannelConfigType *config)
 {
 	FlexCanDrvType *obj;
+
+	(void)config;
 
 	obj = CanAc_WaitBegin(controller);
 	if (obj == NULL)
@@ -490,17 +491,6 @@ Std_ReturnType CanAc_GlobalDeInit(const Can_ConfigType *Config)
 {
 	(void)Config;
 	return E_OK;
-}
-
-Std_ReturnType CanAc_Init(uint8_t Controller, const Can_ChannelConfigType *config)
-{
-	return CanAc_StartController(Controller, config);
-}
-
-Std_ReturnType CanAc_DeInit(uint8_t Controller, const Can_ChannelConfigType *config)
-{
-	(void)config;
-	return CanAc_StopController(Controller);
 }
 
 Std_ReturnType CanAc_SetSleepMode(uint8_t Controller, const Can_ChannelConfigType *config)
