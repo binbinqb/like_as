@@ -42,6 +42,7 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 from tools.common.project import APP_BOARD_GEN_REL, PROJECT_REL
+from tools.config import config_source
 import contextlib
 import io
 import json
@@ -58,7 +59,7 @@ sys.path.insert(0, HERE)
 from tools.generator import BcmRte as R  # noqa: E402
 from tools.host.host_build import find_gcc  # noqa: E402
 
-BOARD_JSON = os.path.join(ROOT, *PROJECT_REL.split("/"), "config", "Board", "Board.json")
+BOARD_JSON = os.path.join(ROOT, *PROJECT_REL.split("/"), "config", "board.yaml")
 GEN_H = os.path.join(ROOT, APP_BOARD_GEN_REL, "Rte_Ports.h")
 BIZ_C = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "features", "bcm_biz.c")
 BIZ_H = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src", "features", "bcm_biz.h")
@@ -228,7 +229,7 @@ def main():
 	      "缺失=%s 引用=%s" % (missing, sorted(used)))
 
 	# ---- P3/P4 变体配置：改绑定 + 改索引 ----
-	cfg = json.loads(read(BOARD_JSON))
+	cfg = config_source.load(BOARD_JSON)
 	variant = json.loads(json.dumps(cfg))   # 深拷贝
 	ports = variant["rte"]["ports"]
 	# 1) 只去掉会被"复用"的 DOOR_FL；LED_R 端口必须保留（业务依赖它），

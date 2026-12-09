@@ -15,6 +15,13 @@
   并提示跑 `sync`），绝不在构建里生成或改写文件；
 - 不依赖构建产物（本层只读仓库文件）。
 
+## 真源格式
+
+配置真源用 **YAML**（可注释、可锚点）。上游生成器只认 JSON，所以构建期由
+`tools/config/config_source.py` 在构建目录里落一份 JSON 中间产物，仓库不放 JSON。
+目前完成迁移的是板级 `config/board.yaml`；通信四份与 Shell 仍在 JSON，分期见
+[配置组织与 YAML 迁移](../../doc/架构设计/配置组织与YAML迁移.md)。
+
 ## 入口命令
 
 ```powershell

@@ -107,7 +107,7 @@ function(likeas_configuration project_dir)
 	file(GLOB_RECURSE generator_inputs CONFIGURE_DEPENDS
 		"${REPO_ROOT}/tools/generator/*.py" "${REPO_ROOT}/tools/generator/templates/*")
 
-	set(board_json "${project_dir}/config/Board/Board.json")
+	set(board_json "${project_dir}/config/board.yaml")
 	set(board_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/Board/GEN")
 	set(board_sources
 		"${board_gen}/Board_Cfg.c" "${board_gen}/IoHwAb_Cfg.c" "${board_gen}/Mux_Cfg.c")

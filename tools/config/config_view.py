@@ -36,6 +36,7 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 from tools.common.project import build_dir, config_dir
+from tools.config import config_source
 import argparse
 import html
 import io
@@ -80,7 +81,7 @@ def esc(s):
 
 def parse_rte_ports():
 	"""Board.json 的端口名 + GEN 头里的索引/类型。"""
-	board = load_json(os.path.join(CFG, "Board", "Board.json"))
+	board = config_source.load(os.path.join(CFG, "board.yaml"))
 	ports = board.get("rte", {}).get("ports", [])
 	hdr = read(os.path.join(GEN, "Rte_Ports.h"))
 
