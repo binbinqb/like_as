@@ -30,7 +30,8 @@ python tools/build/build.py --app=App --profile=no-shell
 python tools/build/build.py --app=App --flash  # 构建成功后用 J-Link 烧写并运行
 python tools/build/build.py --app=App --flash-boot  # 首次部署：先烧 Boot 再烧 App
 python tools/build/toolchain_check.py          # 四件套自检
-python tools/build/kconfig_bridge.py menuconfig
+python tools/build/kconfig_gui.py             # 功能开关 GUI（推荐）
+python tools/build/kconfig_bridge.py menuconfig  # 终端菜单（无图形环境时用）
 python tools/build/kconfig_bridge.py list
 ```
 
