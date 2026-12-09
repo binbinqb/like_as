@@ -1,6 +1,7 @@
 menu "BSW modules"
 
 source "src/infras/mcal/Can/Kconfig"
+source "src/infras/mcal/CanTrcv/Kconfig"
 source "src/infras/mcal/Dio/Kconfig"
 source "src/infras/mcal/Port/Kconfig"
 source "src/infras/mcal/Adc/Kconfig"

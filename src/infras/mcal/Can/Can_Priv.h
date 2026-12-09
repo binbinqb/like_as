@@ -21,7 +21,6 @@
 
 #include "ComStack_Types.h"
 #include "Can_GeneralTypes.h"
-#include "Dio.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -64,7 +63,6 @@ typedef struct
  */
 typedef struct
 {
-	CanTrcv_TrcvModeType    trcvMode;   /**< 收发器模式 */
 	Can_ControllerStateType state;      /**< 控制器状态 */
 #ifdef CAN_USE_CTRL_AC_CONTEXT_TYPE
 	Can_CtrlAcContextType   acCtx;      /**< 平台层额外上下文（如需要） */
@@ -78,23 +76,12 @@ typedef struct
 typedef struct
 {
 	Can_ChannelContextType *context;    /**< 运行上下文 */
-#ifndef USE_PORT
-	const Can_CtrlPinType  *CtrlPins;   /**< 控制引脚表 */
-#endif
 #ifdef CAN_USE_CTRL_AC_CONFIG_TYPE
 	const Can_CtrlAcConfigType *acCfg;  /**< 平台层额外配置 */
 #endif
 	uint32_t                baudrate;   /**< 波特率（bps） */
-#ifdef USE_PORT
-	Dio_ChannelType         TrcvPinSTB; /**< 收发器 STB 引脚 */
-#endif
 	uint8_t                 samplePoint;/**< 采样点，单位 1% */
 	uint8_t                 hwInstanceId;/**< 硬件控制器实例号 */
-#ifndef USE_PORT
-	uint8_t                 numOfCtrlPins; /**< 控制引脚数 */
-	uint8_t                 TrcvPinSTB;    /**< STB 在控制引脚表中的下标 */
-#endif
-	Dio_LevelType           NormalValueOfTrcvPinSTB; /**< STB 正常态电平 */
 #if defined(linux) || defined(_WIN32)
 	char                    device[32]; /**< 主机模拟设备名 */
 #endif

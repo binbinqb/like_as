@@ -69,6 +69,7 @@
 /* ---- 阶段 Zero ---- */
 #include "Port.h"
 #include "Can.h"
+#include "CanTrcv.h"
 #include "Adc.h"        /* M15：ADC 属于 MCAL，排在 Port 之后 */
 #include "Adc_Cfg.h"    /* Adc_Config：表项的 config 字段要用 */
 #include "Pwm.h"        /* M18：PWM 同属 MCAL，排在 ADC 之后 */
@@ -94,6 +95,7 @@
 static const EcuM_DriverInitItemType EcuM_DriverInitListZero[] = {
 	{ (EcuM_DriverInitFncType)Port_Init, NULL },
 	{ (EcuM_DriverInitFncType)Can_Init,  NULL },
+{ (EcuM_DriverInitFncType)CanTrcv_Init, NULL },   /* 收发器先置 SLEEP，等待 CanSM 开 NORMAL */
 	/**
 	 * @brief ADC 初始化
 	 * @note  这一项是**唯一带参数**的 MCAL 初始化项 —— 标准 `Adc_Init()`

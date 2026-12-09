@@ -57,6 +57,7 @@
 #include "Dio.h"        /* Dio_ReadChannel：回读收发器 STB 实际电平 */
 #include "Dio_Cfg.h"    /* DIO_CHANNEL_CAN0_STB */
 #include "Can.h"
+#include "CanTrcv.h"
 #include "Can_Cfg.h"
 #ifdef CANAC_DEBUG_SUPPORT
 #include "CanAc_Dbg.h"  /* CanAc_Dbg*（Kconfig 可选） */
@@ -387,6 +388,7 @@ static Std_ReturnType Boot_UdsInit(void)
 	Port_Init(NULL);        /* NULL = 用本工程的 Port_Config（与 app 同一份） */
 
 	Can_Init(&Can_Config);
+	CanTrcv_Init(NULL);   /* STB 先置 SLEEP，下面再切 NORMAL */
 	CanIf_Init(&CanIf_Config);
 	CanTp_Init(&CanTp_Config);
 	PduR_Init(&PduR_Config);

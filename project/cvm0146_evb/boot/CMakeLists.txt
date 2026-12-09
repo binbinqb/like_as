@@ -44,7 +44,7 @@ likeas_kconfig(
     PLATFORM cvm0146
     REQUIRE_FEATURES can gpio storage flash update
     ALLOWED_FEATURES can gpio storage flash update
-    ALLOWED_MODULES CAN DIO PORT NVM MEMENGINE CANIF CANTP PDUR DCM DET)
+    ALLOWED_MODULES CAN CANTRCV DIO PORT NVM MEMENGINE CANIF CANTP PDUR DCM DET)
 
 # ============================ [ 生成：板级 / 通信 ] ============================
 likeas_configuration("${PROJECT_DIR}")
@@ -77,6 +77,7 @@ likeas_image_module(memory/NvM "${shared_config}/NvM_Cfg.c")
 likeas_image_module(memory/vendor "${shared_config}/Fee_Cfg.c")
 likeas_image_module(system/Det)
 likeas_image_module(mcal/Can "${shared_config}/Can_Cfg.c")
+likeas_image_module(mcal/CanTrcv "${shared_config}/CanTrcv_Cfg.c")
 likeas_image_module(mcal/Dio "${shared_config}/Dio_Cfg.c")
 likeas_image_module(mcal/Port "${shared_config}/Port_Cfg.c")
 likeas_image_module(communication/CanIf "${boot_config}/CanIf_Cfg.c")

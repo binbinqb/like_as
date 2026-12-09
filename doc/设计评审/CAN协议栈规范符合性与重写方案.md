@@ -82,11 +82,13 @@
 
 ## 6 CanTrcv 矩阵（SWS_CANTRCV，17 个 API）
 
-现状：`src/infras/mcal/CanTrcv/include/CanTrcv.h` 仅 26 行，声明 `CanTrcv_SetOpMode`；**无实现、无 Kconfig、工程未启用**。`CanIf_SetTrcvMode` 实现在 `Can.c`（违反 `[SWS_CANIF_00358]`：应调用 CanTrcv 服务）。
+现状：已落地独立模块 `src/infras/mcal/CanTrcv/`（Kconfig `MODULE_CANTRCV`、`CanTrcv.c`、公共头），
+配置在 `config/CanTrcv_Cfg.c/h`（手写，后续由配置工具生成）。`CanIf_SetTrcvMode/GetTrcvMode`
+由 `CanIf_Trcv.c` 转调 CanTrcv（符合 `[SWS_CANIF_00358]`），不再由平台层实现。
 
-| 子集 | API | 判定 |
+| 子集 | API | 状态 |
 |---|---|---|
-| 必备 | `Init` / `DeInit` / `SetOpMode` / `GetOpMode` / `MainFunction` | 补齐（STB 引脚 + 模式查询） |
+| 必备 | `Init` / `DeInit` / `SetOpMode` / `GetOpMode` / `MainFunction` / `GetVersionInfo` | 已实现（STB 引脚 + 模式状态） |
 | 唤醒/PN | `SetWakeupMode`/`CheckWakeup`/`ClearTrcvWufFlag`/`GetBusWuReason` 等 | 登记不支持 |
 
 ## 7 每层配置边界（`xxx_Cfg.c/h`）
@@ -127,7 +129,8 @@
 | 2026-12-09 | 复审修正：DET 服务号按 R25-11 对齐（原来 5 个 API 取值错误）；补 Kconfig 开关 `CAN_SET_BAUDRATE_API` / `CAN_VERSION_INFO_API` 并按 ECUC 参数映射；`app.conf`/`boot.conf` 显式写入；修 `CanAc.c` 过期注释（CanSM 实际已启用） | 完成，上板 m2/m14 复验通过 |
 | 2026-12-09 | CanAc 重写（单文件）：`CanAc.c` 1549→785 行，按"对象/时钟 → 配置翻译 → 生命周期 → 发送 → 中断 → 查询 → 计数 → 收发器"重排，长函数拆成小 helper（ConfigureFirst/Restart/EnableMailboxIrqs/EnableNvic/StopController），历史证据压缩为文件头四条硬约束；调试仍单独 `CanAcDbg.c`（219 行，Kconfig 可选）；头文件 `CanAc.h`（功能）/`CanAc_Dbg.h`（调试）/`CanAc_Local.h`（内部访问器） | 完成，上板 m2/m14/m19 复验通过 |
 | 2026-12-09 | CanAc 拆分：`CanAc.c`（1549→1186 行）只留配置翻译/启动/发送/ISR/bus-off 查询；调试（快照/探针/状态，219 行）移到 `CanAcDbg.c`，由 Kconfig `CANAC_DEBUG_SUPPORT` 控制编译（默认 y，关闭后文件为空、调用点同宏保护）；平台扩展头按职责拆为 `CanAc.h`（功能：bus-off 统计/实时状态/清零）与 `CanAc_Dbg.h`（调试）；内部访问器收在 `CanAc_Local.h` | 完成，上板 m2/m14 复验通过 |
-| 待办 | §8 步骤 4（CanTrcv 补齐 + `CanIf_SetTrcvMode` 迁移）、步骤 5（CanIf 5 个回调 + `TriggerTransmit`） | 未开始 |
+| 2026-12-09 | §8 步骤 4：CanTrcv 模块落地（`MODULE_CANTRCV` + `CanTrcv.c` + `config/CanTrcv_Cfg.c/h`），`CanIf_Trcv.c` 按 SWS_CANIF_00358 转调；`CanAc.c` 移除收发器实现与 STB 字段（952→约 880 行），Can 通道配置不再含引脚 | 完成，上板 m2（trcv sleep）/m14/m19 复验通过 |
+| 待办 | §8 步骤 5（CanIf 5 个回调 + `TriggerTransmit`） | 未开始 |
 | 待办 | 强制回调 `CanIf_ControllerModeIndication` 暂未调用：CanIf 侧只有声明没有实现，调用会链接失败；属步驟 5 范围 | 未开始 |
 
 ## 9 验收矩阵

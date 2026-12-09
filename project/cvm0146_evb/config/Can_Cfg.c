@@ -30,7 +30,6 @@
 #include "Can_HwCfg.h"
 #include "Board_Cfg.h"   /* BOARD_CANx_BITRATE：波特率唯一来源是 Board.json */
 
-#include "Dio_Cfg.h"
 
 /* ============================ [ 数据 ] ============================ */
 
@@ -44,20 +43,16 @@ static Can_ChannelContextType Can_ChannelContexts[CAN_CFG_NUM_CHANNELS];
  */
 static const Can_ChannelConfigType Can_ChannelConfigs[CAN_CFG_NUM_CHANNELS] = {
 	{
-		.context              = &Can_ChannelContexts[0],
-		.baudrate             = BOARD_CAN0_BITRATE,      /* 唯一来源：Board.json */
-		.TrcvPinSTB           = DIO_CHANNEL_CAN0_STB,    /* STB 引脚由 Dio 管理 */
-		.samplePoint          = (uint8_t)CAN_CFG_SAMPLE_POINT,
-		.hwInstanceId         = 0u,                      /* 硬件实例 CAN0 */
-		.NormalValueOfTrcvPinSTB = STD_LOW,              /* TJA1044：低=Normal */
+		.context      = &Can_ChannelContexts[0],
+		.baudrate     = BOARD_CAN0_BITRATE,      /* 唯一来源：Board.json */
+		.samplePoint  = (uint8_t)CAN_CFG_SAMPLE_POINT,
+		.hwInstanceId = 0u,                      /* 硬件实例 CAN0 */
 	},
 	{
-		.context              = &Can_ChannelContexts[1],
-		.baudrate             = BOARD_CAN1_BITRATE,
-		.TrcvPinSTB           = DIO_CHANNEL_CAN1_STB,    /* PTE13 */
-		.samplePoint          = (uint8_t)CAN_CFG_SAMPLE_POINT,
-		.hwInstanceId         = 1u,                      /* 硬件实例 CAN1 */
-		.NormalValueOfTrcvPinSTB = STD_LOW,
+		.context      = &Can_ChannelContexts[1],
+		.baudrate     = BOARD_CAN1_BITRATE,
+		.samplePoint  = (uint8_t)CAN_CFG_SAMPLE_POINT,
+		.hwInstanceId = 1u,                      /* 硬件实例 CAN1 */
 	},
 };
 

@@ -100,6 +100,7 @@ set_property(SOURCE "${APP_DIR}/src/runtime/ecum_callout.c" "${APP_DIR}/src/runt
 set(shared_config "${PROJECT_DIR}/config")
 set(app_config "${APP_DIR}/config")
 likeas_image_module(mcal/Can "${shared_config}/Can_Cfg.c")
+likeas_image_module(mcal/CanTrcv "${shared_config}/CanTrcv_Cfg.c")
 likeas_image_module(mcal/Dio "${shared_config}/Dio_Cfg.c")
 likeas_image_module(mcal/Port "${shared_config}/Port_Cfg.c")
 likeas_image_module(mcal/Adc "${app_config}/Adc_Cfg.c")

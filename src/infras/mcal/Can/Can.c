@@ -92,7 +92,6 @@ void Can_Init(const Can_ConfigType *config)
 	for (i = 0u; i < CAN_CONFIG->numOfChannels; i++)
 	{
 		CanDrv_SetState(i, CAN_CS_STOPPED);
-		CAN_CONFIG->channelConfigs[i].context->trcvMode = CANTRCV_TRCVMODE_SLEEP;
 	}
 
 #ifdef CAN_USE_CTRL_AC_GLOBAL

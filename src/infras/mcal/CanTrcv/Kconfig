@@ -1,0 +1,14 @@
+# CAN transceiver driver (SWS_CANTRCV subset)
+#
+# 本移植只实现板级需要的能力：STB 引脚的模式控制（NORMAL / STANDBY / SLEEP）。
+# 唤醒、PN（Partial Networking）、WUF 标志等未实现，登记在
+# doc/设计评审/CAN协议栈规范符合性与重写方案.md §6。
+
+config MODULE_CANTRCV
+	bool "CAN transceiver driver"
+	default y
+	depends on MODULE_CAN
+	help
+	  STB pin control for the CAN transceiver. CanIf_SetTrcvMode() delegates
+	  here as required by SWS_CANIF_00358. Wakeup and partial networking are
+	  not implemented by this port.

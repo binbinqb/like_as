@@ -19,6 +19,18 @@
  *
  *          背景证据见 `doc/设计评审/CAN协议栈规范符合性与重写方案.md`。
  *
+ *          @section CANAC_MAP 按任务找代码（读者通常带着一个问题来，不按数据流读）
+ *
+ *          | 我要… | 看这里 |
+ *          |------|--------|
+ *          | 发一帧 | `CanAc_Transmit`，完成回调在 `CanAc_MbIsr` 的 TX 分支 |
+ *          | 收一帧 | `CANx_ORed_*_MB_Handler` → `CanAc_MbIsr` → `CanIf_RxIndication` |
+ *          | bus-off 怎么上报 | `CanAc_OredIsr` → `CanIf_ControllerBusOff`；查询用 `CanAc_GetBusOffInfo` |
+ *          | 启动 / 停止控制器 | `CanAc_StartController` / `CanAc_StopController` |
+ *          | 邮箱表从哪来 | `CanAc_TranslateCfgs`（中性表 → 厂商格式） |
+ *          | 改波特率 / 采样点 | `CanAc_ConfigureFirst` 里的 `FlexCanDrv_BitTimingCalc` |
+ *          | 压测计数 | `Platform_CanRxTotal` / `CanRxByMb` / `CanIsrCount` |
+ *
  * @author  binbina
  * @version V2.0.0
  *
@@ -33,7 +45,6 @@
 
 #include "CanIf.h"
 #include "CanIf_Can.h"   /* CanAc 上行：RxIndication / TxConfirmation / ControllerBusOff */
-#include "Det.h"
 
 /* ============================ [ 常量 ] ============================ */
 
@@ -49,8 +60,6 @@
  */
 #define CANAC_WAIT_SPIN_LIMIT   (200000u)
 
-/** @brief 工程配置表（定义在 Can_Cfg.c，声明在 Can_Priv.h） */
-#define CAN_CONFIG              (&Can_Config)
 
 /* ============================ [ 数据 ] ============================ */
 
@@ -846,76 +855,6 @@ Std_ReturnType CanAc_SetBaudrate(uint8_t controller, uint32_t baudrate,
 	(void)samplePoint;
 
 	return E_NOT_OK;
-}
-
-/* ============================ [ 收发器模式：过渡实现 ] ============================ */
-/*
- * SWS_CANIF_00358 要求 CanIf_SetTrcvMode 转调 CanTrcv 驱动；本工程暂无 CanTrcv
- * 模块，由平台直接控制 STB 引脚。补齐 CanTrcv 后这两个函数整体迁出。
- */
-
-Std_ReturnType CanIf_SetTrcvMode(uint8_t TransceiverId,
-                                 CanTrcv_TrcvModeType TransceiverMode)
-{
-	Std_ReturnType ret = E_OK;
-	const Can_ChannelConfigType *config;
-
-	DET_VALIDATE(TransceiverId < CAN_CONFIG->numOfChannels, 0xF1,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
-	DET_VALIDATE(TransceiverMode <= CANTRCV_TRCVMODE_NORMAL, 0xF1,
-	             CAN_E_TRANSITION, return E_NOT_OK);
-
-	config = &CAN_CONFIG->channelConfigs[TransceiverId];
-
-#ifdef USE_PORT
-	if (DIO_INVALID_CHANNEL != config->TrcvPinSTB)
-	{
-		if (CANTRCV_TRCVMODE_NORMAL == TransceiverMode)
-		{
-			Dio_WriteChannel(config->TrcvPinSTB,
-			                 config->NormalValueOfTrcvPinSTB);
-		}
-		else
-		{
-			Dio_WriteChannel(config->TrcvPinSTB,
-			                 (~config->NormalValueOfTrcvPinSTB) & STD_HIGH);
-		}
-	}
-#else
-	if (config->TrcvPinSTB < config->numOfCtrlPins)
-	{
-		if (CANTRCV_TRCVMODE_NORMAL == TransceiverMode)
-		{
-			ret = CanAc_WritePin(&config->CtrlPins[config->TrcvPinSTB],
-			                     config->NormalValueOfTrcvPinSTB);
-		}
-		else
-		{
-			ret = CanAc_WritePin(&config->CtrlPins[config->TrcvPinSTB],
-			                     (~config->NormalValueOfTrcvPinSTB) & STD_HIGH);
-		}
-	}
-#endif
-
-	if (E_OK == ret)
-	{
-		config->context->trcvMode = TransceiverMode;
-	}
-
-	return ret;
-}
-
-Std_ReturnType CanIf_GetTrcvMode(uint8_t TransceiverId,
-                                 CanTrcv_TrcvModeType *TransceiverModePtr)
-{
-	DET_VALIDATE(TransceiverId < CAN_CONFIG->numOfChannels, 0xF2,
-	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
-	DET_VALIDATE(NULL != TransceiverModePtr, 0xF2, CAN_E_PARAM_POINTER,
-	             return E_NOT_OK);
-
-	*TransceiverModePtr = CAN_CONFIG->channelConfigs[TransceiverId].context->trcvMode;
-
-	return E_OK;
 }
 
 /* ============================ [ 压测计数（m14 台架） ] ============================ */
