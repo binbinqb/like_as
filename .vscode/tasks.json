@@ -46,7 +46,7 @@
 			"label": "flash App (CSpyBat)",
 			"type": "process",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/build_flash/flash.py", "--elf", "project/cvm0146_evb/app/build/app_a/firmware/App.exe", "--run"],
+			"args": ["tools/flash/flash.py", "--elf", "project/cvm0146_evb/app/build/app_a/firmware/App.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		},
@@ -54,7 +54,7 @@
 			"label": "flash Boot (CSpyBat)",
 			"type": "process",
 			"command": "${env:LOCALAPPDATA}/Programs/Python/Python312/python.exe",
-			"args": ["tools/build_flash/flash.py", "--elf", "project/cvm0146_evb/boot/build/firmware/Boot.exe", "--run"],
+			"args": ["tools/flash/flash.py", "--elf", "project/cvm0146_evb/boot/build/firmware/Boot.exe", "--run"],
 			"options": { "cwd": "${workspaceFolder}" },
 			"problemMatcher": []
 		}

@@ -51,7 +51,7 @@ if(LIKEAS_APP_CONFIG_FRAGMENT)
     list(APPEND kconfig_inputs "${LIKEAS_APP_CONFIG_FRAGMENT}")
 endif()
 set(KCONFIG_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/kconfig")
-set(bridge "${REPO_ROOT}/tools/menuconfig/kconfig_bridge.py")
+set(bridge "${REPO_ROOT}/tools/build/kconfig_bridge.py")
 file(GLOB_RECURSE module_kconfigs CONFIGURE_DEPENDS "${REPO_ROOT}/src/*Kconfig*")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${REPO_ROOT}/Kconfig" ${module_kconfigs} ${kconfig_inputs} "${bridge}")
@@ -82,7 +82,7 @@ foreach(feature IN ITEMS can gpio storage flash update adc_pwm io timer)
 endforeach()
 
 # ============================ [ 生成：板级 / Shell / 通信 ] ============================
-set(generator "${PROJECT_DIR}/tools/generate_app_config.py")
+set(generator "${REPO_ROOT}/tools/build/generate_config.py")
 set(generator_inputs_root "${REPO_ROOT}/tools")
 file(GLOB_RECURSE generator_inputs CONFIGURE_DEPENDS
     "${REPO_ROOT}/tools/generator/*.py" "${REPO_ROOT}/tools/generator/templates/*")
@@ -132,7 +132,7 @@ if("SHELL" IN_LIST LIKEAS_MODULES)
         VERBATIM)
 endif()
 
-# 通信参数同步仍由 tools/config.py 持有锁与入库产物，Ninja 只认这个 stamp。
+# 通信参数同步仍由 tools/config/config.py 持有锁与入库产物，Ninja 只认这个 stamp。
 set(communication_dir "${PROJECT_DIR}/config")
 file(GLOB communication_dbcs CONFIGURE_DEPENDS "${communication_dir}/dbc/*.dbc")
 set(communication_inputs
@@ -148,13 +148,13 @@ add_custom_command(OUTPUT "${COMMUNICATION_STAMP}"
     COMMAND "${CMAKE_COMMAND}" -E env
         --unset=LIKEAS_CFG_DIR "LIKEAS_PROJECT=cvm0146_evb"
         "LIKEAS_GEN_DB=${CMAKE_CURRENT_BINARY_DIR}/generated/communication.gendb"
-        "${Python3_EXECUTABLE}" -B "${REPO_ROOT}/tools/config.py" sync
+        "${Python3_EXECUTABLE}" -B "${REPO_ROOT}/tools/config/config.py" sync
     COMMAND "${CMAKE_COMMAND}" -E touch "${COMMUNICATION_STAMP}"
     DEPENDS ${communication_inputs} ${generator_inputs}
-        "${REPO_ROOT}/tools/config.py" "${REPO_ROOT}/tools/gen_gate.py"
-        "${REPO_ROOT}/tools/sync_can.py" "${REPO_ROOT}/tools/sync_canif.py"
-        "${REPO_ROOT}/tools/sync_pdur.py" "${REPO_ROOT}/tools/can_table_check.py"
-        "${REPO_ROOT}/tools/a4_gen_check.py"
+        "${REPO_ROOT}/tools/config/config.py" "${REPO_ROOT}/tools/config/gen_gate.py"
+        "${REPO_ROOT}/tools/config/sync_can.py" "${REPO_ROOT}/tools/config/sync_canif.py"
+        "${REPO_ROOT}/tools/config/sync_pdur.py" "${REPO_ROOT}/tools/config/can_table_check.py"
+        "${REPO_ROOT}/tools/checks/a4_gen_check.py"
     WORKING_DIRECTORY "${REPO_ROOT}"
     VERBATIM)
 add_custom_target(firmware_configuration DEPENDS

@@ -31,6 +31,8 @@ Listings/
 # ── 工具生成 ─────────────────────────────────────────────────────────────
 # tools/gen_compdb.py 生成的编译数据库，路径含本机绝对路径，换机器即失效
 compile_commands.json
+# menuconfig 的临时产物：功能选择的唯一真相是各工程的 app.conf / boot.conf
+/.config
 .sconf_temp/
 config.log
 

@@ -18,5 +18,5 @@ if not exist "%ARMGCC%\bin\arm-none-eabi-gcc.exe" (
     exit /b 2
 )
 
-"%PYTHON%" -B "%~dp0tools\build_flash\build_firmware.py" %*
+"%PYTHON%" -B "%~dp0tools\build\build.py" %*
 exit /b %ERRORLEVEL%
