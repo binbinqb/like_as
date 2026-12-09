@@ -42,7 +42,7 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__fi
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
-from tools.config.gen_gate import PROJECT_REL
+from tools.common.project import PROJECT_REL
 import hashlib
 import io
 import os

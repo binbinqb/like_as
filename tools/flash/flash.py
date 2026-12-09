@@ -41,7 +41,7 @@ import tempfile
 TOOLS_DIR = os.path.join(_ROOT, "tools")
 sys.path.insert(0, TOOLS_DIR)
 
-from tools.config.gen_gate import firmware_artifact  # noqa: E402
+from tools.common.project import firmware_artifact  # noqa: E402
 
 IAR = r"C:\iar\ewarm-9.60.3"
 CSPYBAT = os.path.join(IAR, "common", "bin", "CSpyBat.exe")

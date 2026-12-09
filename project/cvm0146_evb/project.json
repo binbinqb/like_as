@@ -1,8 +1,29 @@
 {
-  "targets": {
-    "App": "app",
-    "AppB": "app",
-    "Boot": "boot"
+  "name": "cvm0146_evb",
+  "platform": "cvm0146",
+  "configDir": "config",
+  "images": {
+    "App": {
+      "project": "app",
+      "buildDir": "app/build/app_a",
+      "conf": "app/app.conf"
+    },
+    "AppB": {
+      "project": "app",
+      "buildDir": "app/build/app_b",
+      "conf": "app/app.conf"
+    },
+    "Boot": {
+      "project": "boot",
+      "buildDir": "boot/build",
+      "conf": "boot/boot.conf"
+    }
   },
-  "syncCommunication": true
+  "profiles": {
+    "no-shell": {
+      "fragment": "app/profiles/no-shell.conf",
+      "buildDirSuffix": "-no-shell",
+      "images": ["App", "AppB"]
+    }
+  }
 }

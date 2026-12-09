@@ -30,7 +30,7 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 import glob
-from tools.config.gen_gate import APP_BOARD_GEN_REL, CFG_REL, PROJECT_REL
+from tools.common.project import APP_BOARD_GEN_REL, CFG_REL, PROJECT_REL
 from tools.host.source_layout import infras_includes
 import os
 import shutil

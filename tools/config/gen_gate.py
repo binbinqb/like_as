@@ -66,26 +66,13 @@ import json
 import os
 import time
 
+from tools.common.project import CFG_REL, PROJECT_REL
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = _ROOT
 
-PROJECT_REL = "project/" + os.environ.get("LIKEAS_PROJECT", "cvm0146_evb")
-CFG_REL = PROJECT_REL + "/config"
-FIRMWARE_BUILD_REL = {
-    "App": "project/cvm0146_evb/app/build/app_a",
-    "AppB": "project/cvm0146_evb/app/build/app_b",
-    "Boot": "project/cvm0146_evb/boot/build",
-}
-# 每个构建树内部分四层：kconfig/ 配置解析、generated/ 生成代码、obj/ 中间目标、
-# firmware/ 交付固件。工具只通过下面的函数取产物，避免各自拼路径。
-FIRMWARE_OUT_DIR = "firmware"
-
-
-def firmware_artifact(image, filename):
-    """镜像产物路径：<构建树>/firmware/<filename>。"""
-    return os.path.join(ROOT, FIRMWARE_BUILD_REL[image], FIRMWARE_OUT_DIR, filename)
-APP_BUILD_REL = FIRMWARE_BUILD_REL["App"]
-APP_BOARD_GEN_REL = APP_BUILD_REL + "/generated/Board/GEN"
+# 构建目录与产物路径统一由 tools/common/project.py 从 project.json 推导；
+# 本模块只保留门禁自身的状态文件位置。
 STATE_REL = PROJECT_REL + "/build/.genstate.json"
 LOCK_REL = PROJECT_REL + "/build/.genlock"
 

@@ -6,23 +6,13 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 import argparse
-import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 
-# 脚本在 tools/build_flash/ 下，公共模块（gen_gate 等）仍在 tools/。
-TOOLS_DIR = Path(_ROOT) / "tools"
-sys.path.insert(0, str(TOOLS_DIR))
+from tools.common.project import build_dir, fragment, image_project, load  # noqa: E402
 
-from tools.config.gen_gate import FIRMWARE_BUILD_REL  # noqa: E402
-
-
-ROOT = TOOLS_DIR.parent
-PROJECT_DIR = ROOT / "project" / "cvm0146_evb"
-# project.json 声明每个镜像属于哪个固件工程；每个工程只用一个 CMakeLists.txt。
-PROJECT_TARGETS = json.loads((PROJECT_DIR / "project.json").read_text(encoding="utf-8"))["targets"]
+ROOT = _ROOT
 
 
 def run(command):
@@ -36,15 +26,18 @@ def run(command):
 def main():
     args = sys.argv[1:]
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, add_help=False)
-    parser.add_argument("--project", default="cvm0146_evb")
+    parser.add_argument("--project", default=None)
     parser.add_argument("--app")
     parser.add_argument("--lib")
     parser.add_argument("--os")
     selection, _ = parser.parse_known_args(args)
-    if (selection.project != "cvm0146_evb" or (selection.app or "App") not in FIRMWARE_BUILD_REL
-            or selection.lib is not None or selection.os is not None):
+    # 镜像与构建目录只有一个来源：project/<name>/project.json
+    contract = load(selection.project)
+    images = contract["images"]
+    profiles = sorted(contract.get("profiles") or {})
+    if selection.lib is not None or selection.os is not None:
         # SCons 已随构建收敛移除：旧单库 / OS 目标不再提供。
-        parser.error("只支持 --project=cvm0146_evb 与 --app=App|AppB|Boot")
+        parser.error("只支持 --app=App|AppB|Boot")
 
     parser.add_argument("-h", "--help", action="help", help="show this help message and exit")
     action = parser.add_mutually_exclusive_group()
@@ -52,7 +45,7 @@ def main():
     action.add_argument("--generate", action="store_true")
     parser.add_argument("--gen", action="store_true", help="force communication configuration sync")
     parser.add_argument("--prod", action="store_true")
-    parser.add_argument("--profile", choices=("default", "no-shell"), default="default")
+    parser.add_argument("--profile", choices=["default"] + profiles, default="default")
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("-n", "--dry-run", action="store_true")
     parser.add_argument("-j", "--jobs", type=int)
@@ -61,19 +54,18 @@ def main():
         parser.error("--jobs requires a positive number")
 
     image = app.app or "App"
-    if image == "Boot" and app.profile != "default":
-        parser.error("Boot has its own configuration; App profiles apply to App and AppB")
+    if image not in images:
+        parser.error("未知镜像 %s；可选：%s" % (image, ", ".join(sorted(images))))
+    profile = None if app.profile == "default" else app.profile
+    if profile and image not in contract["profiles"][profile]["images"]:
+        parser.error("%s 不适用于镜像 %s；该 profile 支持：%s" % (
+            profile, image, ", ".join(contract["profiles"][profile]["images"])))
 
-    build_dir = ROOT / FIRMWARE_BUILD_REL[image]
-    fragment = ""
-    if app.profile == "no-shell":
-        build_dir = build_dir.with_name(f"{build_dir.name}-no-shell")
-        fragment = PROJECT_DIR / "app" / "profiles" / "no-shell.conf"
-
+    directory = build_dir(image, profile, selection.project)
     configure = [
-        "cmake", "-S", str(PROJECT_DIR / PROJECT_TARGETS[image]), "-B", str(build_dir), "-G", "Ninja",
+        "cmake", "-S", image_project(image, selection.project), "-B", directory, "-G", "Ninja",
         f"-DLIKEAS_IMAGE={image}",
-        f"-DLIKEAS_APP_CONFIG_FRAGMENT={fragment}",
+        f"-DLIKEAS_APP_CONFIG_FRAGMENT={fragment(profile, selection.project)}",
         f"-DLIKEAS_BOOT_FORCE_UDS={'ON' if image == 'Boot' and os.environ.get('BOOT_FORCE_UDS') == '1' else 'OFF'}",
         f"-DPython3_EXECUTABLE={sys.executable}",
         f"-DTOOLCHAIN_DIR={os.environ.get('ARMGCC') or 'C:/app/GCC/10.3.1'}",
@@ -83,11 +75,12 @@ def main():
     if rc:
         return rc
     if app.gen and not (app.clean or app.dry_run):
-        rc = run([sys.executable, "-B", str(ROOT / "tools/config.py"), "sync", "--force"])
+        rc = run([sys.executable, "-B",
+                  os.path.join(ROOT, "tools", "config", "config.py"), "sync", "--force"])
         if rc:
             return rc
 
-    build = ["cmake", "--build", str(build_dir)]
+    build = ["cmake", "--build", directory]
     if app.clean:
         build += ["--target", "clean"]
     elif app.generate:

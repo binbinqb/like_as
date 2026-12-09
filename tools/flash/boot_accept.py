@@ -55,7 +55,7 @@ TOOLS_DIR = os.path.dirname(HERE)
 ROOT = _ROOT
 sys.path.insert(0, TOOLS_DIR)
 
-from tools.config.gen_gate import firmware_artifact  # noqa: E402
+from tools.common.project import firmware_artifact  # noqa: E402
 
 import can  # noqa: E402
 import serial  # noqa: E402
