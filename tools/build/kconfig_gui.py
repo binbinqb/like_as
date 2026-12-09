@@ -50,6 +50,9 @@ class Session(object):
 
 	def __init__(self, conf_path):
 		self.conf_path = conf_path
+		# `source` 的相对路径以 srctree 为基准；不设它会退回当前目录，
+		# 从 tools/build 里启动就找不到 src/infras/Kconfig。
+		os.environ["srctree"] = ROOT
 		self.kconf = kconfiglib.Kconfig(KCONFIG_ROOT, warn_to_stderr=False)
 		self.kconf.load_config(conf_path)
 
