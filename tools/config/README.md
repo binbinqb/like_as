@@ -37,10 +37,29 @@ python tools/config/config_view.py        # 只读：把配置渲染成单文件
 python tools/config/config_view.py --open   # 生成并打开
 ```
 
-> 带图形界面的配置**编辑器**（PyQt5 + 上游 `json.editor`，GPLv3）在 `0474d2c`
+"> 带图形界面的配置**编辑器**（PyQt5 + 上游 `json.editor`，GPLv3）在 `0474d2c`
 > 中作为"越界工具"删除：它会从 GUI 直接触发 `generate`，与"配置只有一个显式
 > 入口"的边界冲突。需要 GUI 编辑时，先在 `doc/架构设计/构建框架设计方案.md`
 > 里补一条边界再恢复。
+
+## 图形编辑器（json.editor）
+
+已恢复，入口在 `config_editor.py`：
+
+```powershell
+python tools/config/config_editor.py             # 打开 GUI
+python tools/config/config_editor.py --check     # 只检查 schema 覆盖率，不开界面
+python tools/config/config_editor.py --self-test # 无界面加载/回写自检
+python tools/config/config_editor.py --make-schema
+```
+
+- 编辑 **Board / Can / Shell / CanIf / PduR / Com** 六份 JSON，标签页顺序即 `MODULES`；
+- **保存守卫**：schema 是"编辑器认识的字段"白名单，本项目 JSON 里的 `_comment`、
+  `shimPrefixRx`、`hohFrom` 等字段不在其中。保存前比较字段路径集合，缺一个就拒绝写盘；
+- **File → Generate** 调的是 `tools/config/config.py generate`，与命令行同一个入口，
+  GUI 不复制生成逻辑；缺 OEM DBC 时 Generate 会失败，编辑与保存不受影响；
+- 上游 `json.editor/` **原样保留**（GPLv3 + 商业双许可，见其中的 `NOTICE.md`）。
+  它的插件按顶层包名导入 `generator`，所以编辑器会把 `tools/` 一并放进 `sys.path`。
 
 ## 模块职责
 

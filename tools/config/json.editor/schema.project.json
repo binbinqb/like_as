@@ -1,0 +1,939 @@
+[
+  {
+    "title": "Board",
+    "type": "object",
+    "properties": {
+      "class": {
+        "type": "string",
+        "default": "Board"
+      },
+      "boardName": {
+        "type": "string",
+        "default": "CVM0146-EVK"
+      },
+      "mcu": {
+        "type": "string",
+        "default": "CVM0146FMLQ"
+      },
+      "coreClockHz": {
+        "type": "integer",
+        "default": 120000000
+      },
+      "console": {
+        "type": "object",
+        "properties": {
+          "uart": {
+            "type": "integer",
+            "default": 2
+          },
+          "baud": {
+            "type": "integer",
+            "default": 115200
+          }
+        }
+      },
+      "can": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "instance": {
+              "type": "integer",
+              "default": 0
+            },
+            "bitrate": {
+              "type": "integer",
+              "default": 500000
+            }
+          }
+        }
+      },
+      "adc": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "integer",
+            "default": 2
+          }
+        }
+      },
+      "pwm": {
+        "type": "object",
+        "properties": {
+          "frequencyHz": {
+            "type": "integer",
+            "default": 100
+          },
+          "channels": {
+            "type": "integer",
+            "default": 4
+          }
+        }
+      },
+      "selectBuses": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "default": "",
+          "title": "Item"
+        }
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "default": "",
+          "title": "Item"
+        }
+      },
+      "rte": {
+        "type": "object",
+        "properties": {
+          "_comment": {
+            "type": "string",
+            "default": "\u5e94\u7528\u7aef\u53e3\uff08\u6700\u5c0f RTE\uff09\u3002kind=com_tx/com_rx \u7ed1 BcmSig \u4fe1\u53f7\uff1bio_* \u7ed1 io \u6bb5\u7684\u903b\u8f91\u901a\u9053\u3002\u6362\u9879\u76ee\u53ea\u6539\u8fd9\u91cc\uff0c\u4e1a\u52a1\u4ee3\u7801\u4e0d\u52a8"
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "Item",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "LIGHT_LOW"
+                },
+                "kind": {
+                  "type": "string",
+                  "default": "com_tx"
+                },
+                "ref": {
+                  "type": "string",
+                  "default": "BCM_SIG_LOW_BEAM"
+                }
+              }
+            }
+          },
+          "_comment_schedule": {
+            "type": "string",
+            "default": "\u5e94\u7528 runnable \u8c03\u5ea6\u8868\uff0810.5\uff09\u3002\u6570\u7ec4\u987a\u5e8f = \u540c\u4e00\u62cd\u5185\u7684\u6267\u884c\u987a\u5e8f\uff1bperiod_ms \u5fc5\u987b\u662f 10 \u7684\u500d\u6570\u3002\u8868\u7531 BcmRte.py \u751f\u6210\u5230 Rte_Schedule.h\uff0c\u7531 rte_sched.c \u7684 Rte_MainFunction() \u6267\u884c\uff08main.c 10ms \u8282\u62cd\u5728 EcuM_BswService \u4e4b\u540e\u8c03\u7528\uff09"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "Item",
+              "properties": {
+                "func": {
+                  "type": "string",
+                  "default": "BcmSig_MainFunction"
+                },
+                "period_ms": {
+                  "type": "integer",
+                  "default": 10
+                }
+              }
+            }
+          }
+        }
+      },
+      "io": {
+        "type": "object",
+        "properties": {
+          "_comment": {
+            "type": "string",
+            "default": "\u903b\u8f91 IO \u901a\u9053\uff08IoHwAb V1.0.1\uff09\u3002source=direct \u7ed1 dioChannels/ADC/PWM\uff1bhost \u4ec5 Host \u6d4b\u8bd5\u7528\uff1bmux \u7ecf selectBuses/devices \u9009\u901a\uff08\u5f53\u524d\u65e0\u5b9e\u7269\uff0c\u6545\u4e24\u8868\u4e3a\u7a7a\uff09"
+          },
+          "din": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "Item",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "DOOR_FL"
+                },
+                "source": {
+                  "type": "string",
+                  "default": "host"
+                },
+                "channel": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "activeLevel": {
+                  "type": "string",
+                  "default": "LOW"
+                },
+                "debounceMs": {
+                  "type": "integer",
+                  "default": 20
+                },
+                "staleMs": {
+                  "type": "integer",
+                  "default": 500
+                }
+              }
+            }
+          },
+          "ain": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "Item",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "VBAT"
+                },
+                "source": {
+                  "type": "string",
+                  "default": "host"
+                },
+                "channel": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "filterShift": {
+                  "type": "integer",
+                  "default": 3
+                },
+                "factor": {
+                  "type": "integer",
+                  "default": 33
+                },
+                "offset": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "staleMs": {
+                  "type": "integer",
+                  "default": 200
+                },
+                "_note": {
+                  "type": "string",
+                  "default": "\u677f\u8f7d\u7535\u4f4d\u8ba1 1\uff08ADC0_SE12\uff0cslot 0\uff09\uff1bmV = raw*3300/4095"
+                },
+                "adcGroup": {
+                  "type": "integer",
+                  "default": 0
+                }
+              }
+            }
+          },
+          "dout": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "Item",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "LED_R"
+                },
+                "source": {
+                  "type": "string",
+                  "default": "direct"
+                },
+                "pin": {
+                  "type": "string",
+                  "default": "LED_R"
+                },
+                "activeLevel": {
+                  "type": "string",
+                  "default": "LOW"
+                },
+                "safeLevel": {
+                  "type": "bool",
+                  "default": false
+                },
+                "channel": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "_note": {
+                  "type": "string",
+                  "default": "Host \u4e13\u7528\uff1a\u4f4e\u6709\u6548\uff0c\u9a8c\u8bc1\u6781\u6027\u5728 Core \u5b8c\u6210\u3001Adapter \u53ea\u89c1\u7535\u6c14\u7535\u5e73"
+                }
+              }
+            }
+          },
+          "pwm": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "Item",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "DIM_HOST"
+                },
+                "source": {
+                  "type": "string",
+                  "default": "host"
+                },
+                "channel": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "freqHz": {
+                  "type": "integer",
+                  "default": 100
+                },
+                "safeDuty": {
+                  "type": "integer",
+                  "default": 0
+                }
+              }
+            }
+          },
+          "hsd": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "default": "",
+              "title": "Item"
+            }
+          },
+          "lsd": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "default": "",
+              "title": "Item"
+            }
+          },
+          "hbridge": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "default": "",
+              "title": "Item"
+            }
+          },
+          "expanders": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "default": "",
+              "title": "Item"
+            }
+          }
+        }
+      },
+      "pins": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "CAN0_RX"
+            },
+            "mode": {
+              "type": "string",
+              "default": "CAN"
+            },
+            "dir": {
+              "type": "string",
+              "default": "UNUSED"
+            },
+            "level": {
+              "type": "string",
+              "default": "LOW"
+            },
+            "port": {
+              "type": "string",
+              "default": "E"
+            },
+            "pin": {
+              "type": "integer",
+              "default": 4
+            },
+            "mux": {
+              "type": "integer",
+              "default": 5
+            }
+          }
+        }
+      },
+      "dioChannels": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "default": "CAN0_STB",
+          "title": "Item"
+        }
+      },
+      "Class": {
+        "type": "string",
+        "default": "Board"
+      }
+    }
+  },
+  {
+    "title": "Can",
+    "type": "object",
+    "properties": {
+      "class": {
+        "type": "string",
+        "default": "Can"
+      },
+      "pdurIdBase": {
+        "type": "integer",
+        "default": 8
+      },
+      "txPdus": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "dbc": {
+              "type": "string",
+              "default": "BCM_LCSF"
+            },
+            "short": {
+              "type": "string",
+              "default": "LCSF"
+            },
+            "pdurMacro": {
+              "type": "string",
+              "default": "PDUR_CAN1_BCM_LCSF_TX"
+            }
+          }
+        }
+      },
+      "channels": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "default": 0
+            },
+            "mailboxes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "title": "Item",
+                "properties": {
+                  "mb": {
+                    "type": "integer",
+                    "default": 0
+                  },
+                  "name": {
+                    "type": "string",
+                    "default": "HEARTBEAT"
+                  },
+                  "id": {
+                    "type": "string",
+                    "default": "0x123"
+                  },
+                  "ext": {
+                    "type": "bool",
+                    "default": false
+                  },
+                  "dir": {
+                    "type": "string",
+                    "default": "TX"
+                  },
+                  "hth": {
+                    "type": "integer",
+                    "default": 0
+                  },
+                  "canIfMacro": {
+                    "type": "string",
+                    "default": "CANIF_TX_HEARTBEAT"
+                  },
+                  "txConfirm": {
+                    "type": "string",
+                    "default": "App_CanIfTxConfirmation"
+                  },
+                  "mask": {
+                    "type": "string",
+                    "default": "0xFFFFFFFF"
+                  },
+                  "int": {
+                    "type": "bool",
+                    "default": true
+                  },
+                  "note": {
+                    "type": "string",
+                    "default": "NM \u53d1\u9001\uff1a\u4e0e mb12 \u540c\u4e00 ID\uff0c\u65b9\u5411\u4e0d\u540c\uff08FlexCAN \u90ae\u7bb1\u65b9\u5411\u914d\u7f6e\u671f\u5b9a\u6b7b\uff09\u3002int \u5fc5\u987b\u4e3a true\uff1a\u53d1\u9001\u5b8c\u6210\u4e2d\u65ad\u662f s_txPending \u7684\u552f\u4e00\u91ca\u653e\u70b9\uff0c\u5173\u6389\u4f1a\u8ba9\u9996\u5e27\u4e4b\u540e\u6c38\u4e45 CAN_BUSY\u3002"
+                  },
+                  "pf": {
+                    "type": "string",
+                    "default": "0xEB"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "_comment": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "default": "PDU \u7f16\u53f7\u8d77\u70b9\u4e0d\u5728\u8fd9\u91cc\uff1aCanIf \u7684\u5728 CanIf.json \u7684 rxPduIdBase\uff0cPduR \u7684\u5728\u6587\u4ef6\u5f00\u5934\u7684 pdurIdBase\u3002",
+          "title": "Item"
+        }
+      },
+      "Class": {
+        "type": "string",
+        "default": "Can"
+      }
+    }
+  },
+  {
+    "title": "Shell",
+    "type": "object",
+    "properties": {
+      "class": {
+        "type": "string",
+        "default": "Shell"
+      },
+      "boardName": {
+        "type": "string",
+        "default": "CVM014x-BCM"
+      },
+      "version": {
+        "type": "string",
+        "default": "1.0.0"
+      },
+      "prompt": {
+        "type": "string",
+        "default": "CVM014x >> "
+      },
+      "lineMax": {
+        "type": "integer",
+        "default": 128
+      },
+      "maxArgs": {
+        "type": "integer",
+        "default": 16
+      },
+      "txRing": {
+        "type": "integer",
+        "default": 1024
+      },
+      "printBuf": {
+        "type": "integer",
+        "default": 256
+      },
+      "historyDepth": {
+        "type": "integer",
+        "default": 8
+      },
+      "ctxPool": {
+        "type": "integer",
+        "default": 2
+      },
+      "defaultMode": {
+        "type": "string",
+        "default": "manual"
+      },
+      "disabledCmds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "default": "",
+          "title": "Item"
+        }
+      },
+      "Class": {
+        "type": "string",
+        "default": "Shell"
+      }
+    }
+  },
+  {
+    "title": "CanIf",
+    "type": "object",
+    "properties": {
+      "class": {
+        "type": "string",
+        "default": "CanIf"
+      },
+      "RxPacketPoolSize": {
+        "type": "integer",
+        "default": 0
+      },
+      "TxPacketPoolSize": {
+        "type": "integer",
+        "default": 0
+      },
+      "RxPacketDataSize": {
+        "type": "integer",
+        "default": 64
+      },
+      "TxPacketDataSize": {
+        "type": "integer",
+        "default": 64
+      },
+      "networks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "CAN1"
+            },
+            "me": {
+              "type": "string",
+              "default": "BCM"
+            },
+            "dbc": {
+              "type": "string",
+              "default": "../dbc/can1.dbc"
+            },
+            "RxPdus": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": "",
+                "title": "Item"
+              }
+            },
+            "TxPdus": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "default": "",
+                "title": "Item"
+              }
+            },
+            "shimPrefixRx": {
+              "type": "string",
+              "default": "CanIfCfg_RxPduR_"
+            },
+            "shimPrefixTx": {
+              "type": "string",
+              "default": "CanIfCfg_TxPduR_"
+            },
+            "NumHrh": {
+              "type": "integer",
+              "default": 15
+            },
+            "NumHth": {
+              "type": "integer",
+              "default": 12
+            },
+            "rxPduNamePrefix": {
+              "type": "string",
+              "default": "RX_"
+            },
+            "rxIndicationShim": {
+              "type": "bool",
+              "default": true
+            },
+            "hohFrom": {
+              "type": "string",
+              "default": "../Can/Can.json"
+            }
+          }
+        }
+      },
+      "rxPduIdBase": {
+        "type": "integer",
+        "default": 23
+      },
+      "Class": {
+        "type": "string",
+        "default": "CanIf"
+      }
+    }
+  },
+  {
+    "title": "PduR",
+    "type": "object",
+    "properties": {
+      "class": {
+        "type": "string",
+        "default": "PduR"
+      },
+      "routines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "P2P_RX"
+            },
+            "from": {
+              "type": "string",
+              "default": "CanTp"
+            },
+            "to": {
+              "type": "string",
+              "default": "Dcm"
+            }
+          }
+        }
+      },
+      "networks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "CAN1"
+            },
+            "me": {
+              "type": "string",
+              "default": "BCM"
+            },
+            "network": {
+              "type": "string",
+              "default": "CAN"
+            },
+            "dbc": {
+              "type": "string",
+              "default": "../dbc/can1.dbc"
+            },
+            "manualPaths": {
+              "type": "object",
+              "properties": {
+                "tx": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "title": "Item",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "default": "PDUR_CANTEST_TX_TEST"
+                      },
+                      "com": {
+                        "type": "string",
+                        "default": "COM_CANTEST_TX_TEST"
+                      },
+                      "canIf": {
+                        "type": "string",
+                        "default": "CANIF_TX_COM_TEST"
+                      },
+                      "note": {
+                        "type": "string",
+                        "default": "0x200 \u4fe1\u53f7\u6d4b\u8bd5\u5e27\uff08M10\uff09"
+                      }
+                    }
+                  }
+                },
+                "rx": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "title": "Item",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "default": "PDUR_CANTEST_RX_TEST"
+                      },
+                      "com": {
+                        "type": "string",
+                        "default": "COM_CANTEST_RX_TEST"
+                      },
+                      "note": {
+                        "type": "string",
+                        "default": "0x201 \u4fe1\u53f7\u6d4b\u8bd5\u5e27\uff08M10\uff09"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Class": {
+        "type": "string",
+        "default": "PduR"
+      }
+    }
+  },
+  {
+    "title": "Com",
+    "type": "object",
+    "properties": {
+      "class": {
+        "type": "string",
+        "default": "Com"
+      },
+      "networks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "title": "Item",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "CAN1"
+            },
+            "network": {
+              "type": "string",
+              "default": "CAN"
+            },
+            "device": {
+              "type": "string",
+              "default": "cvm0146"
+            },
+            "port": {
+              "type": "integer",
+              "default": 0
+            },
+            "baudrate": {
+              "type": "integer",
+              "default": 250000
+            },
+            "me": {
+              "type": "string",
+              "default": "BCM"
+            },
+            "use_dbc": {
+              "type": "bool",
+              "default": true
+            },
+            "dbc": {
+              "type": "string",
+              "default": "../dbc/can1.dbc"
+            },
+            "messages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "title": "Item",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "default": 512
+                  },
+                  "name": {
+                    "type": "string",
+                    "default": "CANTEST_TX_TEST"
+                  },
+                  "dlc": {
+                    "type": "integer",
+                    "default": 8
+                  },
+                  "node": {
+                    "type": "string",
+                    "default": "BCM"
+                  },
+                  "CycleTime": {
+                    "type": "integer",
+                    "default": 100
+                  },
+                  "FirstTime": {
+                    "type": "integer",
+                    "default": 0
+                  },
+                  "signals": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "title": "Item",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "default": "TX_COUNTER"
+                        },
+                        "start": {
+                          "type": "integer",
+                          "default": 0
+                        },
+                        "size": {
+                          "type": "integer",
+                          "default": 8
+                        },
+                        "endian": {
+                          "type": "string",
+                          "default": "little"
+                        },
+                        "sign": {
+                          "type": "string",
+                          "default": "+"
+                        },
+                        "factor": {
+                          "type": "integer",
+                          "default": 1
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "default": 0
+                        },
+                        "min": {
+                          "type": "integer",
+                          "default": 0
+                        },
+                        "max": {
+                          "type": "integer",
+                          "default": 255
+                        },
+                        "unit": {
+                          "type": "string",
+                          "default": "\"\""
+                        },
+                        "node": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "default": "Vector__XXX",
+                            "title": "Item"
+                          }
+                        },
+                        "InitialValue": {
+                          "type": "integer",
+                          "default": 0
+                        },
+                        "FirstTimeout": {
+                          "type": "integer",
+                          "default": 0
+                        },
+                        "Timeout": {
+                          "type": "integer",
+                          "default": 1000
+                        },
+                        "RxDataTimeoutAction": {
+                          "type": "string",
+                          "default": "SUBSTITUTE"
+                        },
+                        "TimeoutSubstitutionValue": {
+                          "type": "integer",
+                          "default": 238
+                        }
+                      }
+                    }
+                  },
+                  "FirstTimeout": {
+                    "type": "integer",
+                    "default": 0
+                  },
+                  "Timeout": {
+                    "type": "integer",
+                    "default": 1000
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Class": {
+        "type": "string",
+        "default": "Com"
+      }
+    }
+  }
+]
