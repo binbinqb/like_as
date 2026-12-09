@@ -58,6 +58,9 @@
 #include "Dio_Cfg.h"    /* DIO_CHANNEL_CAN0_STB */
 #include "Can.h"
 #include "Can_Cfg.h"
+#ifdef CANAC_DEBUG_SUPPORT
+#include "CanAc_Dbg.h"  /* CanAc_Dbg*（Kconfig 可选） */
+#endif
 #include "CanIf.h"
 #include "CanIf_Cfg.h"
 #include "CanTp.h"
@@ -444,7 +447,9 @@ static uint8_t Boot_UdsLoop(uint32_t idleTimeoutMs)
 
 	/* 寄存器快照：CAN 起不来的现场只有这里能看出来
 	 * （MCR 的 MDIS、CTRL0 的 HALT、ECR 的错误计数） */
+	#ifdef CANAC_DEBUG_SUPPORT
 	CanAc_DbgDump(0u);
+	#endif
 
 #if BOOT_CAN_PROBE
 	/**
@@ -460,7 +465,9 @@ static uint8_t Boot_UdsLoop(uint32_t idleTimeoutMs)
 	 */
 	Platform_Printf("[boot] STB(CAN0) = %u（0=低=Normal，1=高=Standby）\n",
 	                (unsigned)Dio_ReadChannel(DIO_CHANNEL_CAN0_STB));
+	#ifdef CANAC_DEBUG_SUPPORT
 	CanAc_DbgProbe(0u);
+	#endif
 #endif
 
 	for (;;) {
@@ -505,7 +512,9 @@ static uint8_t Boot_UdsLoop(uint32_t idleTimeoutMs)
 		if ((stCnt < 12u) && ((uint32_t)(Platform_NowMs() - nextSt) >= 1000u)) {
 			nextSt = Platform_NowMs();
 			stCnt++;
-			CanAc_DbgStatus(0u);
+			#ifdef CANAC_DEBUG_SUPPORT
+	CanAc_DbgStatus(0u);
+	#endif
 		}
 #endif
 		/* 邮箱收发全在中断里（`CanAc_MbIsr`），主循环不需要轮询 CAN */

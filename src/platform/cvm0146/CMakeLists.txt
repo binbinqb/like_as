@@ -12,7 +12,7 @@ function(append_platform_sources feature)
     endif()
 endfunction()
 
-append_platform_sources(can src/CanAc.c)
+append_platform_sources(can src/CanAc.c src/CanAcDbg.c)
 append_platform_sources(gpio src/PortAc.c src/DioAc.c)
 append_platform_sources(adc_pwm src/AdcAc.c src/PwmAc.c)
 append_platform_sources(io src/AdcSamplerAc.c src/IoHwAbAc.c src/MuxAc.c)
@@ -35,3 +35,7 @@ foreach(module IN ITEMS Can Port Dio Adc Pwm)
     set_property(SOURCE "src/${module}Ac.c" TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY
         INCLUDE_DIRECTORIES "${BSW}/mcal/${module}")
 endforeach()
+
+# 调试实现与核心分开文件，但同样需要 MCAL 模块头
+set_property(SOURCE "src/CanAcDbg.c" TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${BSW}/mcal/Can")

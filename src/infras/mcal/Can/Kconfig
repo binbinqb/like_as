@@ -28,6 +28,15 @@ if MODULE_CAN
 
 menu "CAN driver options"
 
+config CANAC_DEBUG_SUPPORT
+	bool "CAN AC debug helpers (register dump / probe)"
+	default y
+	help
+	  Compiles src/platform/<name>/src/CanAcDbg.c: register snapshot,
+	  active transmit probe and receive-state printout. These are
+	  bring-up / bench helpers, not part of the CAN stack; turn this off
+	  for production images to keep the binary clean.
+
 config CAN_SET_BAUDRATE_API
 	bool "Can_SetBaudrate() API"
 	default y

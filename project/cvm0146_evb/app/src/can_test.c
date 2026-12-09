@@ -20,6 +20,7 @@
 
 #include "Can.h"
 #include "Can_Cfg.h"
+#include "CanAc.h"      /* bus-off 统计与实时状态（平台扩展） */
 #include "CanIf.h"
 #include "CanIf_Cfg.h"
 #include "CanTp.h"

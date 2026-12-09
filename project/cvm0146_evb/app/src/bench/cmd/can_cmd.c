@@ -26,7 +26,10 @@
 #include "can_test.h"
 
 #include "Can.h"
-#include "Can_Cfg.h"   /* CanAc_DbgDump（平台寄存器快照） */
+#include "Can_Cfg.h"
+#ifdef CANAC_DEBUG_SUPPORT
+#include "CanAc_Dbg.h"   /* CanAc_DbgDump（平台寄存器快照，Kconfig 可选） */
+#endif
 #include "CanIf.h"
 #include "platform_cvm0146.h"
 
@@ -129,7 +132,9 @@ static int sh_cmd_can(int argc, char *argv[])
 		return SH_OK;
 	}
 	if (strcmp(sub, "regs") == 0) {
-		CanAc_DbgDump(0u);
+		#ifdef CANAC_DEBUG_SUPPORT
+	CanAc_DbgDump(0u);
+	#endif
 		return SH_OK;
 	}
 	if (strcmp(sub, "burst") == 0) {
