@@ -50,6 +50,7 @@ CASES = [
 	("check_pdu",     "PDU 注册一致性",               [PY, "tools/config/config.py", "check-pdu"], 120),
 	("config_drift",  "配置漂移（sync --check）",     [PY, "tools/config/config.py", "sync", "--check"], 120),
 	("config_tool",   "配置工具文档自检",             [PY, "tools/config/tool.py", "--self-test"], 120),
+	("kconfig_model", "Kconfig 会话读写往返",          [PY, "tools/config/kconfig_model.py", "--roundtrip"], 120),
 	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/checks/hardcode_check.py"], 120),
 	("tool_boundary", "工具边界 B1~B5",               [PY, "tools/checks/tool_boundary_check.py"], 120),
 	("gen_gate",      "生成门禁自测（15 场景）",      [PY, "tools/checks/gen_gate_check.py"], 300),

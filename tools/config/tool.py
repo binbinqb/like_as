@@ -37,6 +37,7 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 from tools.common.project import build_dir, config_dir, load, project_dir  # noqa: E402
+from tools.config import kconfig_model  # noqa: E402
 
 ROOT = _ROOT
 PYTHON = sys.executable
@@ -546,38 +547,179 @@ def build_gui():
 				self.grid.addWidget(card, index // 3, index % 3)
 				self.cards.append((card, page))
 
-	# ── 功能开关页 ─────────────────────────────────────────────────
-	class FeaturesPage(QtWidgets.QWidget):
+	# ── 功能开关页（Kconfig）────────────────────────────────────────
+	class KconfigPage(QtWidgets.QWidget):
+		"""把 Kconfig 树渲染成表单：勾选即改 `.conf`，再生成头文件。"""
+
+		CONFS = [("App / AppB", "app/app.conf"), ("Boot", "boot/boot.conf")]
+
 		def __init__(self, log):
 			super().__init__()
 			self.setObjectName("page")
 			self.log = log
+			self.session = None
+			self.widgets = []
+
 			title = QtWidgets.QLabel("功能开关")
 			title.setObjectName("title")
-			sub = QtWidgets.QLabel("Kconfig 平面：选哪些模块与特性。改这一层请用 menuconfig，"
-			                       "这里的 JSON 管的是板级与通信数据。")
+			sub = QtWidgets.QLabel(
+				"Kconfig 平面：选平台、功能与 BSW 模块。改动会写回工程的 .conf，"
+				"再生成 autoconf.h 与 modules.env；构建时自动重新求值。")
 			sub.setObjectName("subtitle")
 			sub.setWordWrap(True)
-			self.text = QtWidgets.QPlainTextEdit()
-			self.text.setReadOnly(True)
-			button = QtWidgets.QPushButton("打开 menuconfig（新终端）")
-			button.setObjectName("primary")
-			button.clicked.connect(self.open_menuconfig)
+
+			self.selector = QtWidgets.QComboBox()
+			for label, rel in self.CONFS:
+				self.selector.addItem(label, rel)
+			self.selector.currentIndexChanged.connect(self.reload)
+
+			self.badge = QtWidgets.QLabel("")
+			self.badge.setObjectName("badge")
+			self.apply_button = QtWidgets.QPushButton("应用并写入")
+			self.apply_button.setObjectName("primary")
+			self.apply_button.clicked.connect(self.apply)
+			reload_button = QtWidgets.QPushButton("重新加载")
+			reload_button.clicked.connect(self.reload)
+			gen_button = QtWidgets.QPushButton("生成头文件")
+			gen_button.clicked.connect(self.generate)
+
+			bar = QtWidgets.QHBoxLayout()
+			bar.addWidget(QtWidgets.QLabel("配置："))
+			bar.addWidget(self.selector)
+			bar.addWidget(self.badge)
+			bar.addStretch(1)
+			bar.addWidget(reload_button)
+			bar.addWidget(gen_button)
+			bar.addWidget(self.apply_button)
+
+			self.body = QtWidgets.QWidget()
+			self.body_layout = QtWidgets.QVBoxLayout(self.body)
+			self.body_layout.setSpacing(12)
+			scroll = QtWidgets.QScrollArea()
+			scroll.setWidgetResizable(True)
+			scroll.setWidget(self.body)
+			scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+
 			layout = QtWidgets.QVBoxLayout(self)
 			layout.addWidget(title)
 			layout.addWidget(sub)
-			layout.addWidget(self.text, 1)
-			layout.addWidget(button)
-			self.refresh()
+			layout.addLayout(bar)
+			layout.addWidget(scroll, 1)
+
+			self.reload()
+
+		# ── 数据 ──
+		def conf_path(self):
+			rel = self.selector.currentData()
+			return os.path.join(project_dir(), *rel.split("/"))
+
+		def reload(self):
+			if self.session and self.dirty():
+				answer = QtWidgets.QMessageBox.question(
+					self, "放弃修改", "当前有未应用的改动，确定重新加载？")
+				if answer != QtWidgets.QMessageBox.Yes:
+					return
+			self.session = kconfig_model.Session(self.conf_path())
+			self._rebuild()
+
+		def _rebuild(self):
+			self.widgets = []
+			while self.body_layout.count():
+				item = self.body_layout.takeAt(0)
+				widget = item.widget()
+				if widget is not None:
+					widget.deleteLater()
+
+			for group in self.session.sections():
+				box = QtWidgets.QFrame()
+				box.setObjectName("card")
+				box_layout = QtWidgets.QVBoxLayout(box)
+				head = QtWidgets.QLabel(group["title"])
+				head.setObjectName("title")
+				box_layout.addWidget(head)
+				for entry in group["items"]:
+					box_layout.addWidget(self._row(entry))
+				self.body_layout.addWidget(box)
+			self.body_layout.addStretch(1)
+			self._sync_badge()
+
+		def _row(self, entry):
+			if entry["kind"] == "choice":
+				widget = QtWidgets.QComboBox()
+				widget.addItems(entry["levels"])
+				if entry["value"]:
+					widget.setCurrentText(entry["value"])
+				widget.setEnabled(False)     # 目前只有单一平台，先只读
+				widget.setToolTip(entry["help"] or "")
+				self.widgets.append(("choice", entry["name"], widget))
+				row = QtWidgets.QWidget()
+				line = QtWidgets.QHBoxLayout(row)
+				line.setContentsMargins(4, 2, 4, 2)
+				label = QtWidgets.QLabel(entry["prompt"])
+				line.addWidget(label, 1)
+				line.addWidget(widget)
+				return row
+
+			widget = QtWidgets.QCheckBox(entry["prompt"])
+			widget.setChecked(entry["value"] == "y")
+			widget.setToolTip(entry["help"] or "")
+			widget.setEnabled(entry["enabled"])
+			if not entry["enabled"]:
+				widget.setText(entry["prompt"] + "（依赖未满足）")
+			widget.stateChanged.connect(self._sync_badge)
+			self.widgets.append(("bool", entry["name"], widget))
+			return widget
+
+		# ── 状态与动作 ──
+		def dirty(self):
+			if not self.session:
+				return False
+			for kind, name, widget in self.widgets:
+				if kind != "bool":
+					continue          # 选择项当前是只读的，不参与“未应用”判定
+				expected = "y" if widget.isChecked() else "n"
+				if self.session.kconf.syms[name].str_value != expected:
+					return True
+			return False
+
+		def _sync_badge(self, *args):
+			dirty = self.dirty()
+			self.badge.setText("未应用" if dirty else "已同步")
+			self.badge.setObjectName("badge-dirty" if dirty else "badge-ok")
+			self.badge.style().unpolish(self.badge)
+			self.badge.style().polish(self.badge)
+
+		def apply(self):
+			changed = []
+			for kind, name, widget in self.widgets:
+				if kind != "bool":
+					continue
+				want = "y" if widget.isChecked() else "n"
+				have = self.session.kconf.syms[name].str_value
+				if want != have:
+					self.session.set(name, widget.isChecked())
+					changed.append(name)
+			if not changed:
+				self.log("没有改动需要写入")
+				self._sync_badge()
+				return
+			self.session.save()
+			self.log("已写入 %s：%s" % (
+				self.conf_path().replace(ROOT, "."), "、".join(changed)))
+			self.generate()
 
 		def refresh(self):
-			rc, out = run([PYTHON, KCONFIG_PY, "list"])
-			self.text.setPlainText(out if out else "（读不到当前配置：rc=%d）" % rc)
+			"""外部（刷新状态时）重新读取当前 .conf。"""
+			self.reload()
 
-		def open_menuconfig(self):
-			subprocess.Popen([PYTHON, KCONFIG_PY, "menuconfig"], cwd=ROOT,
-			                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
-			self.log("已在新终端打开 menuconfig；退出后点“刷新”重新读取。")
+		def generate(self):
+			out_dir = os.path.join(ROOT, "build", "kconfig_preview")
+			rc, out = run([PYTHON, KCONFIG_PY, "generate",
+			               "--config", self.conf_path(), "--output-dir", out_dir])
+			self.log("== 生成头文件 ==\n" + (out or "rc=%d" % rc))
+			if rc == 0:
+				self.log("提示：构建时 CMake 会按各镜像重新求值，这里只做即时预览。")
+			self._sync_badge()
 
 	# ── 主窗口 ─────────────────────────────────────────────────────
 	class MainWindow(QtWidgets.QMainWindow):
@@ -603,7 +745,7 @@ def build_gui():
 				self.nav.addItem(title)
 				self.stack.addWidget(page)
 
-			self.features = FeaturesPage(self.log)
+			self.features = KconfigPage(self.log)
 			self.nav.addItem("功能开关")
 			self.stack.addWidget(self.features)
 			self.nav.setCurrentRow(0)

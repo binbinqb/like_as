@@ -55,8 +55,15 @@ _RESERVED_PREFIXES = ("PLATFORM_", "FEATURE_", "MODULE_")
 
 
 def _rel(path):
-    """仓库内相对路径，统一用正斜杠，便于在日志里核对。"""
-    return os.path.relpath(path, ROOT).replace("\\", "/")
+    """仓库内相对路径，统一用正斜杠，便于在日志里核对。
+
+    允许指向仓库外的临时配置（自检、GUI 预览）：跨盘符时 relpath 会抛
+    ValueError，此时原样返回绝对路径，不让日志格式化打断生成。
+    """
+    try:
+        return os.path.relpath(path, ROOT).replace("\\", "/")
+    except ValueError:
+        return os.path.abspath(path).replace("\\", "/")
 
 
 def _load_kconfig(config_file=None):

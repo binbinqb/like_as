@@ -56,9 +56,12 @@ python tools/config/tool.py --screenshot build/tool.png   # 离屏截图，验�
 改，保存时序列化同一个对象——不认识的字段从来没被过滤，**丢字段在构造上不可能发生**。
 保存前仍会提示"这次删掉了哪些字段路径"，那是给你确认删除动作，不是补救。
 
-**功能开关为什么只读**：选模块与特性属于 Kconfig 平面（`autoconf.h`、`modules.env`），
-与板级/通信 JSON 是两回事。工具展示当前选择，并给一个按钮打开 `menuconfig`；不在表格里
-假装能改，否则会造出第二个真源。
+**功能开关是 Kconfig 平面**：`tool.py` 的"功能开关"页把 Kconfig 树渲染成表单
+（bool 勾选框、choice 下拉），保存时**只改 `.conf` 里对应的那一行**，注释与顺序原样保留
+（见 `kconfig_model.py`），随后生成 `autoconf.h` / `modules.env` 做即时预览。构建时
+CMake 会按各镜像重新求值，页面上改了开关仍需要重新构建才进固件。
+
+不做的是"在 JSON 里再存一份开关"——那会造出第二个真源。
 
 ## 可视化（只读）
 
