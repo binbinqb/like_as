@@ -1,0 +1,52 @@
+# 新配置工具（从零重写）
+
+## 为什么另起一套
+
+旧链路是"JSON 真源 + 注入式生成 + 多脚本拼接"，能跑，但读起来要先弄清
+`sync_*`、`generator/`、`tools/config` 三者的分工。这套工具换一个前提：
+
+> **一层配置 = 一份 YAML 真源 = 一个渲染器 = 一份 C 文件。**
+
+数据与约束在 `model.py`，代码形态在 `render_*.py`，入口只有 `tool.py`。
+不引用旧工具的任何代码，迁移靠"逐字段比对 + 台架复验"而不是靠兼容层。
+
+## 第一纵切：CAN 层
+
+| 项 | 内容 |
+|---|---|
+| 真源 | `project/cvm0146_evb/config/can.yaml` |
+| 生成物 | `project/cvm0146_evb/config/Can_Cfg.c` |
+| 数据 | 通道（索引）、邮箱（mb/name/id/ext/dir/mask/hth/len/dlc/int/pf/note） |
+| 派生 | HTH 表由 TX 邮箱的 `hth` 展开；标准帧掩码按 `(mask & 0x7FF) << 18` 转硬件布局 |
+
+波特率**不在**这份 YAML 里：唯一来源是 `board.yaml`，生成时引用
+`BOARD_CANx_BITRATE`，避免第二真源。
+
+## 用法
+
+```powershell
+# 校验 YAML（字段范围、mb 唯一、TX/RX 规则、HTH 连续且数量匹配 CAN_HW_HOH_NUM）
+python tools/new_config_tool/tool.py check
+
+# 迁移期：从旧 Can.json 生成 can.yaml
+python tools/new_config_tool/tool.py migrate
+
+# 迁移期：逐字段确认 yaml 与旧 JSON 一致
+python tools/new_config_tool/tool.py compare
+
+# 渲染（默认打印；--write 才落盘）
+python tools/new_config_tool/tool.py generate --write
+```
+
+## 迁移状态（2026-12-09）
+
+- [x] 工具骨架、数据模型、校验、渲染器
+- [x] `can.yaml` 生成，与旧 `Can.json` 逐字段一致
+- [x] `Can_Cfg.c` 改由本工具渲染，构建 + 台架通过
+- [x] 旧 `tools/config/sync_can.py` 改为薄桥（校验 + 转调本工具），`config.py sync` 不再走旧注入路径
+- [ ] `canif` 层（第二纵切）
+
+## 约束
+
+- 生成物头部写明"不要手改"；CI 会在后续步骤加"生成物与真源一致"的断言。
+- 新增字段先在 `model.py` 定义并校验，再改 `render_can.py`；不允许渲染器兜底猜测。

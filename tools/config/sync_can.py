@@ -1,95 +1,48 @@
-#!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""
-@file    sync_can.py
-@brief   把 `Can/Can.json` 的邮箱表 / HTH 表注入 `Can_Cfg.c` 的 `@generated` 区块
+"""CAN 层配置同步：过渡期桥，实际生成已交给 tools/new_config_tool。
 
-@details 与 `sync_canif.py` / `sync_pdur.py` 同一套做法：**只改标记之间的内容**，
-          其余一字不动。理由见那两个脚本的文件头——整文件生成会把人工写的
-          设计说明（M14 的掩码教训、邮箱分组原理）冲掉。
+## 为什么变成薄桥
 
-@note    没有 `@generated` 标记时**直接报错**，不尝试"智能插入"。
-          自动插入要猜位置，猜错一次就是半张表被覆盖。
+CAN 层配置（通道 / 邮箱 / HTH）的真源已迁到 `config/can.yaml`，由
+`tools/new_config_tool/tool.py generate` 渲染 `Can_Cfg.c`。旧的
+"从 Can.json 注入 @generated 区块" 路径不再使用：
+`Can_Cfg.c` 现在是整文件生成物，不再是"手写文件里挖几个区块"。
 
-@author  binbina
-@version V1.0.0
+本脚本保留原命令行入口（`config.py sync` 的第 2 步会调它），只负责转调，
+避免两套渲染器同时存在。旧实现见 git 历史（提交 `e76bd3c` 之前）。
 
-@par 修改记录
-| 版本   | 日期       | 作者    | 变更说明 |
-|--------|------------|---------|----------|
-| V1.0.0 | 2026-11-17 | binbina | 首版：CAN0/CAN1 邮箱表 + HTH 表 |
+@note 切回旧路径不要改本文件；把 can.yaml 删除并 checkout 上一版 sync_can.py 即可。
 """
 
-import os as _os, sys as _sys
+import os as _os
+import sys as _sys
+
 _ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 if _ROOT not in _sys.path:
-    _sys.path.insert(0, _ROOT)
+	_sys.path.insert(0, _ROOT)
 
-from tools.common.project import PROJECT_REL
-import io
-import json
-import os
-import sys
+import subprocess  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = _ROOT
-sys.path.insert(0, HERE)
+from tools.common.project import project_dir  # noqa: E402
 
-from tools.generator.Can import gen_all  # noqa: E402
-
-CFG_DIR = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
-CAN_JSON = os.path.join(CFG_DIR, "Can", "Can.json")
-CAN_C = os.path.join(CFG_DIR, "Can_Cfg.c")
-CANIF_C = os.path.join(CFG_DIR, "CanIf_Cfg.c")
-
-
-def inject(text, name, body):
-	"""替换 `/* @generated BEGIN: <name> */` 与 `END` 之间的内容。"""
-	begin = "/* @generated BEGIN: %s */" % name
-	end = "/* @generated END: %s */" % name
-	i = text.find(begin)
-	j = text.find(end)
-	if (i < 0) or (j < 0) or (j < i):
-		raise SystemExit("Can_Cfg.c 找不到标记对：%s" % name)
-	return text[:i + len(begin)] + "\n" + body + "\n" + text[j:]
+TOOL = _os.path.join(_ROOT, "tools", "new_config_tool", "tool.py")
+TARGET = _os.path.join(project_dir(), "config", "Can_Cfg.c")
 
 
 def main():
-	dry = "--dry-run" in sys.argv
-	with io.open(CAN_JSON, encoding="utf-8") as f:
-		cfg = json.load(f)
+	result = subprocess.run(
+		[_sys.executable, TOOL, "check"],
+		cwd=_ROOT, capture_output=True, text=True, errors="replace")
+	if result.returncode != 0:
+		_sys.stderr.write(result.stdout + result.stderr)
+		return result.returncode
 
-	blocks, stats = gen_all(cfg)
-
-	# 两个落地文件，职责不同：
-	#   Can_Cfg.c   ← 邮箱表 + HTH 表（硬件资源）
-	#   CanIf_Cfg.c ← TX PDU 表（上层视图：txPduId / txConfirm / ControllerId）
-	# TX 表放在 CanIf 里而不是 Can 里，是因为它的字段（回调、PDU 号）属于 CanIf 语义。
-	targets = [
-		(CAN_C, ("CAN0 mailboxes", "CAN1 mailboxes", "HTH table")),
-		(CANIF_C, ("CanIf TX PDUs",)),
-	]
-
-	for path, names in targets:
-		with io.open(path, encoding="utf-8") as f:
-			text = f.read()
-		for name in names:
-			text = inject(text, name, blocks[name])
-		if dry:
-			print("\n/* ===== %s ===== */" % os.path.basename(path))
-			print("\n\n".join(blocks[k] for k in names))
-		else:
-			with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-				f.write(text)
-			print("%s 已更新" % os.path.basename(path))
-
-	if dry:
-		print("\n[dry-run] 不写文件")
-		return 0
-
-	print("共 %s" % ", ".join("%s %d 条" % (k, v) for k, v in stats.items()))
-	return 0
+	result = subprocess.run(
+		[_sys.executable, TOOL, "generate", "--out", TARGET],
+		cwd=_ROOT, capture_output=True, text=True, errors="replace")
+	_sys.stdout.write(result.stdout + result.stderr)
+	return result.returncode
 
 
 if __name__ == "__main__":
-	sys.exit(main())
+	_sys.exit(main())
