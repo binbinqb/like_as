@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""通信栈回归基线：一条命令跑完静态检查 + 上板用例，出统一结论。
+"""通信栈静态回归基线：一条命令跑完静态检查，出统一结论。
 
 ## 为什么需要它
 
@@ -11,17 +11,17 @@
 2. 用"退出码 + 输出里的失败计数"双重判定（**不信任退出码**）；
 3. 落盘每例完整日志，打印一张汇总表。
 
-## 两段基线
+## 覆盖范围
 
-| 段 | 用例 | 需要硬件 |
-|---|---|---|
-| 静态 | 邮箱表对账、TX 中断语义、PduR 路由、硬编码守卫、生成门禁、生成物幂等 | 否 |
-| 上板 | 全 TX 邮箱覆盖、M3 诊断、M10 Com、M19 CAN1 接收、Com 重试 | 是（Kvaser ch0+ch1、COM2） |
+全部是静态用例，不需要硬件：邮箱表对账、TX 中断语义、PduR 路由、硬编码守卫、
+生成门禁、生成物幂等、MUX / RTE 规则、配置编辑器 schema 覆盖率。
+
+上板用例（TX 邮箱覆盖、诊断链路、Com 信号层、CAN1 接收、Com 重试、LED 闭环）
+已随临时验收脚本清理移除。要恢复台架基线，需先补回对应脚本与 Kvaser 接线。
 
 用法：
-	python tools/regress_comm.py                # 全跑
-	python tools/regress_comm.py --static-only  # 只跑静态段（CI 可用）
-	python tools/regress_comm.py --only m3,m10 # 指定用例
+	python tools/regress_comm.py                 # 全跑
+	python tools/regress_comm.py --only can_table,hardcode
 
 @author binbina
 """
@@ -38,25 +38,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
 LOG_DIR = os.path.join(ROOT, "build", "regress")
 
-# (键, 说明, 命令, 段, 超时秒)
+# (键, 说明, 命令, 超时秒)
 CASES = [
-	("can_table",   "邮箱表/HTH 对账 + TX 中断语义", [PY, "tools/can_table_check.py"], "static", 120),
-	("pdu_route",   "PduR 50 条路由静态核对",       [PY, "tools/pdu_route_check.py"], "static", 120),
-	("check_pdu",   "PDU 注册一致性",               [PY, "tools/config.py", "check-pdu"], "static", 120),
-	("hardcode",    "硬编码守卫（12 项）",          [PY, "tools/hardcode_check.py"], "static", 120),
-	("gen_gate",    "生成门禁自测（15 场景）",      [PY, "tools/gen_gate_check.py"], "static", 300),
-	("a4_gen",      "生成物幂等（7 项）",           [PY, "tools/a4_gen_check.py"], "static", 300),
-	("mux_cfg",     "MUX/ADC 配置规则（26 项）",        [PY, "tools/mux_cfg_check.py"], "static", 120),
-	("rte_cfg",     "RTE 端口规则（14 项）",            [PY, "tools/rte_cfg_check.py"], "static", 120),
-	("rte_portmap", "换项目：业务不含下层符号 + 变体可编译", [PY, "tools/rte_portmap_check.py"], "static", 180),
-	("rte_sched",   "调度表规则 S1~S4 + 变体运行（16 项）",  [PY, "tools/rte_sched_check.py"], "static", 180),
-	("config_editor", "配置编辑器 schema 字段覆盖率",        [PY, "tools/config_editor.py", "--check"], "static", 60),
-	("can_tx_all",  "全 TX 邮箱覆盖（12 个）",      [PY, "tools/can_tx_all_check.py"], "hw", 120),
-	("m3",          "诊断链路（18 项）",            [PY, "tools/m3_check.py"], "hw", 180),
-	("m10",         "Com 信号层（22 项）",          [PY, "tools/m10_check.py"], "hw", 180),
-	("m19",         "CAN1 接收（34 条）",           [PY, "tools/m19_check.py"], "hw", 240),
-	("com_retry",   "Com 发送重试（5 项）",         [PY, "tools/com_retry_check.py"], "hw", 120),
-	("led_loop",    "LED 闭环：启动/停止/超时/无效/恢复", [PY, "tools/led_loop_check.py"], "hw", 120),
+	("can_table",     "邮箱表/HTH 对账 + TX 中断语义", [PY, "tools/can_table_check.py"], 120),
+	("pdu_route",     "PduR 50 条路由静态核对",       [PY, "tools/pdu_route_check.py"], 120),
+	("check_pdu",     "PDU 注册一致性",               [PY, "tools/config.py", "check-pdu"], 120),
+	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/hardcode_check.py"], 120),
+	("gen_gate",      "生成门禁自测（15 场景）",      [PY, "tools/gen_gate_check.py"], 300),
+	("a4_gen",        "生成物幂等（7 项）",           [PY, "tools/a4_gen_check.py"], 300),
+	("mux_cfg",       "MUX/ADC 配置规则（26 项）",    [PY, "tools/mux_cfg_check.py"], 120),
+	("rte_cfg",       "RTE 端口规则（14 项）",        [PY, "tools/rte_cfg_check.py"], 120),
+	("rte_portmap",   "换项目：业务不含下层符号 + 变体可编译", [PY, "tools/rte_portmap_check.py"], 180),
+	("rte_sched",     "调度表规则 S1~S4 + 变体运行（16 项）",  [PY, "tools/rte_sched_check.py"], 180),
+	("config_editor", "配置编辑器 schema 字段覆盖率", [PY, "tools/config_editor.py", "--check"], 60),
 ]
 
 RE_FAIL_CN = re.compile(r"(\d+)\s*项失败")
@@ -82,68 +76,27 @@ def verdict(rc, out):
 	return True, "ok"
 
 
-def jlink_reset():
-	"""硬件段开始前复位一次。
-
-	@note 静态段不打开 Kvaser，板子的 Com 仍按 100 ms 发 —— 没有节点 ACK，
-	      7 秒足够把 CAN0/CAN1 打进 bus-off，CanSM 会把 PDU 模式置成
-	      `TX_OFFLINE`，后续所有上板用例都会"发不出去"。
-	      2026-11-18 首版套件就因此让 com_retry 误报 4 项 FAIL。
-	"""
-	jlink = r"C:\Program Files\SEGGER\JLink\JLink.exe"
-	cmd = os.path.join(LOG_DIR, "_reset.cmd")
-	with io.open(cmd, "w", encoding="ascii") as f:
-		f.write("r\ng\nqc\n")
-	try:
-		subprocess.run([jlink, "-NoGui", "1", "-device", "CVM0146",
-		                "-if", "SWD", "-speed", "4000", "-CommandFile", cmd],
-		               capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
-		return True
-	except Exception:
-		return False
-
-
 def main():
 	ap = argparse.ArgumentParser()
-	ap.add_argument("--static-only", action="store_true")
-	ap.add_argument("--hw-only", action="store_true")
-	ap.add_argument("--no-reset", action="store_true",
-	                help="硬件段前不复位（默认会复位，见 jlink_reset 的说明）")
+	ap.add_argument("--static-only", action="store_true",
+	                help="保留兼容：现在全部用例都是静态段，该开关无额外效果")
 	ap.add_argument("--only", default="", help="逗号分隔的用例键")
 	args = ap.parse_args()
 
 	only = [x.strip() for x in args.only.split(",") if x.strip()]
-	cases = []
-	for c in CASES:
-		key, desc, cmd, seg, tmo = c
-		if args.static_only and seg != "static":
-			continue
-		if args.hw_only and seg != "hw":
-			continue
-		if only and key not in only:
-			continue
-		cases.append(c)
+	cases = [c for c in CASES if not only or c[0] in only]
 
 	stamp = time.strftime("%H%M%S")
 	os.makedirs(LOG_DIR, exist_ok=True)
 	logdir = os.path.join(LOG_DIR, "run_%s" % stamp)
 	os.makedirs(logdir, exist_ok=True)
 
-	print("== 通信栈回归基线（%d 例）==" % len(cases))
+	print("== 通信栈静态回归基线（%d 例）==" % len(cases))
 	print("   日志目录：%s" % logdir)
 	print()
 
 	rows = []
-	for key, desc, cmd, seg, tmo in cases:
-		if seg == "hw" and not args.no_reset:
-			# 每个上板用例前都复位：用例之间的空隙里 Com 仍在发，
-			# 没有 ACK 就会把对端打进 bus-off，且 CanSM 可能把 PDU 模式
-			# 留在 TX_OFFLINE。一次复位比在用例里做状态修复更确定
-			# （实测：只在硬件段前复位一次，com_retry 仍会撞上残留状态）。
-			if not jlink_reset():
-				print("  [WARN] J-Link 复位失败：%s 可能受残留状态影响" % key)
-			else:
-				time.sleep(3.0)
+	for key, desc, cmd, tmo in cases:
 		t0 = time.time()
 		try:
 			p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
@@ -158,16 +111,16 @@ def main():
 		path = os.path.join(logdir, "%s.log" % key)
 		with io.open(path, "w", encoding="utf-8") as f:
 			f.write(out)
-		rows.append((key, desc, seg, ok, why, dt, path))
-		print("  [%s] %-11s %-28s %5.1fs  %s"
+		rows.append((key, desc, ok, why, dt, path))
+		print("  [%s] %-13s %-28s %5.1fs  %s"
 		      % ("PASS" if ok else "FAIL", key, desc, dt,
 		         "" if ok else why))
 
-	bad = [r for r in rows if not r[3]]
+	bad = [r for r in rows if not r[2]]
 	print()
 	print("== 汇总：%d 例，通过 %d，失败 %d ==" % (len(rows), len(rows) - len(bad), len(bad)))
 	if bad:
-		for key, desc, seg, ok, why, dt, path in bad:
+		for key, desc, ok, why, dt, path in bad:
 			print("  FAIL %s（%s）→ %s" % (key, why, path))
 	return 1 if bad else 0
 
