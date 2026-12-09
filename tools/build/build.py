@@ -10,17 +10,25 @@ import os
 import subprocess
 import sys
 
-from tools.common.project import build_dir, fragment, image_project, load  # noqa: E402
+from tools.common.project import build_dir, image_project, load  # noqa: E402
 
 ROOT = _ROOT
 
 
-def run(command):
+def run(command, cwd=ROOT):
     try:
-        return subprocess.run(command, cwd=ROOT, check=False).returncode
+        return subprocess.run(command, cwd=cwd, check=False).returncode
     except FileNotFoundError:
         print(f"[ERROR] Command not found: {command[0]}", file=sys.stderr)
         return 2
+
+
+def preset_name(contract, image, profile):
+    """镜像 + profile → configure preset 名（与各工程 CMakePresets.json 同名）。"""
+    base = {"App": "app_a", "AppB": "app_b"}.get(image, "boot")
+    if not profile:
+        return base
+    return base + contract["profiles"][profile]["buildDirSuffix"]
 
 
 def main():
@@ -31,7 +39,7 @@ def main():
     parser.add_argument("--lib")
     parser.add_argument("--os")
     selection, _ = parser.parse_known_args(args)
-    # 镜像与构建目录只有一个来源：project/<name>/project.json
+    # 镜像、构建目录、profile 只有一个来源：project/<name>/project.json
     contract = load(selection.project)
     images = contract["images"]
     profiles = sorted(contract.get("profiles") or {})
@@ -61,19 +69,21 @@ def main():
         parser.error("%s 不适用于镜像 %s；该 profile 支持：%s" % (
             profile, image, ", ".join(contract["profiles"][profile]["images"])))
 
+    source = image_project(image, selection.project)
     directory = build_dir(image, profile, selection.project)
+
+    # 配置一律走 preset：工具链、构建目录、Kconfig 输入都由它带出，
+    # 命令行只补与本次调用相关的开关。
     configure = [
-        "cmake", "-S", image_project(image, selection.project), "-B", directory, "-G", "Ninja",
-        f"-DLIKEAS_IMAGE={image}",
-        f"-DLIKEAS_APP_CONFIG_FRAGMENT={fragment(profile, selection.project)}",
-        f"-DLIKEAS_BOOT_FORCE_UDS={'ON' if image == 'Boot' and os.environ.get('BOOT_FORCE_UDS') == '1' else 'OFF'}",
+        "cmake", "--preset", preset_name(contract, image, profile),
         f"-DPython3_EXECUTABLE={sys.executable}",
-        f"-DTOOLCHAIN_DIR={os.environ.get('ARMGCC') or 'C:/app/GCC/10.3.1'}",
         f"-DLIKEAS_APP_PRODUCTION={'ON' if app.prod else 'OFF'}",
+        f"-DLIKEAS_BOOT_FORCE_UDS={'ON' if image == 'Boot' and os.environ.get('BOOT_FORCE_UDS') == '1' else 'OFF'}",
     ]
-    rc = run(configure)
+    rc = run(configure, cwd=source)
     if rc:
         return rc
+
     if app.gen and not (app.clean or app.dry_run):
         rc = run([sys.executable, "-B",
                   os.path.join(ROOT, "tools", "config", "config.py"), "sync", "--force"])

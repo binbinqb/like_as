@@ -201,6 +201,8 @@ def invalidate_slot_meta(slot, tmpdir, quiet=True):
 def main():
 	ap = argparse.ArgumentParser()
 	ap.add_argument("--elf", default=firmware_artifact("App", "App.exe"))
+	ap.add_argument("--image", choices=("App", "AppB", "Boot"),
+					help="按镜像名定位产物（默认 App）；给出时覆盖 --elf")
 	ap.add_argument("--boot", action="store_true",
 					help="先烧 Boot（0x0）再烧 App（A/B 分区首次部署用）")
 	ap.add_argument("--run", action="store_true", help="烧完复位运行")
@@ -210,6 +212,9 @@ def main():
 						 "计数更大的旧槽，表现为\"烧写成功但串口还是老版本\"")
 	ap.add_argument("--verbose", action="store_true")
 	a = ap.parse_args()
+
+	if a.image:
+		a.elf = firmware_artifact(a.image, a.image + ".exe")
 
 	if not os.path.isfile(a.elf):
 		raise SystemExit("找不到 ELF：%s（先跑 build.bat）" % a.elf)

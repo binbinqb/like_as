@@ -11,7 +11,13 @@
 | 交叉编译 | [Arm GNU Embedded Toolchain 10.3-2021.10](https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-win32.zip)，GCC 版本 **10.3.1** | `C:\app\GCC\10.3.1\bin\arm-none-eabi-gcc.exe` |
 | 编辑和代码跳转 | [VS Code Windows x64](https://code.visualstudio.com/Download) 和 [clangd 21.1.8](https://github.com/clangd/clangd/releases/tag/21.1.8) | `C:\app\clangd\clangd_21.1.8\bin\clangd.exe` |
 
-GCC 压缩包解压后，把含 `bin`、`arm-none-eabi` 和 `lib` 的整层目录放到 `C:\app\GCC\10.3.1`。安装在其他位置时，先在构建终端设置 `PYTHON`、`ARMGCC` 和 `ARMGCC_VERSION`，再核对第 3 节的 VS Code 路径。仓库内已有构建所用的 CVM0146 SDK 源码。
+GCC 压缩包解压后，把含 `bin`、`arm-none-eabi` 和 `lib` 的整层目录放到 `C:\app\GCC\10.3.1`。工具链位置**只**由环境变量 `ARMGCC` 决定，构建脚本不内置默认值：
+
+```powershell
+setx ARMGCC C:\app\GCC\10.3.1      # 装到别处就改这里，之后重开终端
+```
+
+`PYTHON` 可选，不设时默认用 `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`。若要用 clangd 跳转，再把 `%ARMGCC%\bin` 加入 `PATH`（构建本身不需要，clangd 需要它来查系统头）。仓库内已有构建所用的 CVM0146 SDK 源码。
 
 ## 2. 克隆并构建
 

@@ -6,7 +6,7 @@
 
 ## 构建
 
-App、AppB 和 Boot 使用 Kconfig、CMake（3.20 或更新）、Ninja 和 Arm GNU GCC **10.3.1**。将 CMake 和 Ninja 加入 `PATH`，在 Python 3.12 中安装下方依赖。构建脚本默认从 `C:/app/GCC/10.3.1` 查找工具链，可通过 `PYTHON` 和 `ARMGCC` 指定本机安装位置。
+App、AppB 和 Boot 使用 Kconfig、CMake（3.20 或更新）、Ninja 和 Arm GNU GCC **10.3.1**。将 CMake 和 Ninja 加入 `PATH`，在 Python 3.12 中安装下方依赖。工具链位置**只**从环境变量 `ARMGCC` 读取（例如 `setx ARMGCC C:\app\GCC\10.3.1` 后重开终端），仓库与脚本不内置机器路径；`PYTHON` 可指定解释器。
 
 新电脑从 [Windows 换机搭建手册](doc/Windows换机搭建手册.md) 开始。
 
@@ -18,6 +18,14 @@ python -m pip install kconfiglib jinja2 ply cantools
 ```
 
 `cvm0146_evb` 是默认项目，可显式传入 `--project=cvm0146_evb`。三个固件目标统一由 CMake/Ninja 构建，SCons 已移除。
+
+每个固件工程自带 `CMakePresets.json`，构建入口除了 `build.bat` 还有 preset（工具链、构建目录、Kconfig 输入都由它带出）：
+
+```powershell
+cd project/cvm0146_evb/app
+cmake --preset app_a          # app_b / app_a-no-shell / app_b-no-shell
+cmake --build build/app_a
+```
 
 | 目标 | 向量表地址 | 构建目录 |
 | --- | --- | --- |

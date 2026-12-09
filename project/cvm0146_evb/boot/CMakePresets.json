@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "boot",
+      "displayName": "Boot (0x00000000)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../../../cmake/toolchain/arm-none-eabi.cmake",
+        "LIKEAS_IMAGE": "Boot",
+        "LIKEAS_BOOT_CONFIG": "${sourceDir}/boot.conf",
+        "LIKEAS_APP_PRODUCTION": "OFF",
+        "LIKEAS_BOOT_FORCE_UDS": "OFF"
+      }
+    }
+  ]
+}

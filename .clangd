@@ -1,14 +1,15 @@
-# clangd 配置（可选；已经装了 cpptools 的话不用这个）
+# clangd 配置（可选；已装 cpptools 的话可以不用）。
 #
 # 为什么需要 Compiler：
 #   clangd 用自己的 clang 前端，默认不知道 arm-none-eabi-gcc 的系统头在哪，
-#   会满屏报 "stdint.h file not found"。写上 Compiler 后 clangd 会以
-#   --query-driver 的方式向这个 gcc 查询系统 include 路径，问题消失。
+#   会满屏报 "stdint.h file not found"。指定 Compiler 后，clangd 以
+#   --query-driver 的方式向这个 gcc 查询系统 include 路径。
 #
-# 前提：已装 clangd（VSCode 的 clangd 扩展首次使用会提示安装）。
+# 这里只写命令名，不写绝对路径：请把 %ARMGCC%\bin 加入 PATH。
+# 构建本身不依赖 PATH —— CMake 从 ARMGCC 环境变量取绝对路径。
 CompileFlags:
   CompilationDatabase: project/cvm0146_evb/app/build/app_a
-  Compiler: C:/app/GCC/10.3.1/bin/arm-none-eabi-gcc.exe
+  Compiler: arm-none-eabi-gcc
 
 Diagnostics:
   UnusedIncludes: None

@@ -1,19 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 
-# ============================ [ 工具链：必须在 project() 之前 ] ============================
-# 与 ../boot/CMakeLists.txt 的同名段落保持一致；工具链根目录统一由 -DTOOLCHAIN_DIR 传入。
-set(CMAKE_SYSTEM_NAME Generic)
-set(CMAKE_SYSTEM_PROCESSOR cortex-m4)
-set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-set(TOOLCHAIN_DIR "C:/app/GCC/10.3.1" CACHE PATH "Arm GNU Toolchain root")
-list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES TOOLCHAIN_DIR)
-if(CMAKE_HOST_WIN32)
-    set(tool_suffix ".exe")
+# 工具链由 cmake/toolchain/arm-none-eabi.cmake 提供，经 CMakePresets（本目录
+# CMakePresets.json）或 -DCMAKE_TOOLCHAIN_FILE=… 传入。CMake 要求它在 project()
+# 之前生效，所以这里只做检查，不提供默认值。
+if(NOT CMAKE_TOOLCHAIN_FILE)
+    message(FATAL_ERROR
+        "未指定工具链文件：请用 `cmake --preset app_a`（见本目录 CMakePresets.json），"
+        "或传 -DCMAKE_TOOLCHAIN_FILE=<仓库根>/cmake/toolchain/arm-none-eabi.cmake")
 endif()
-set(CMAKE_C_COMPILER "${TOOLCHAIN_DIR}/bin/arm-none-eabi-gcc${tool_suffix}")
-set(CMAKE_ASM_COMPILER "${CMAKE_C_COMPILER}")
-set(CMAKE_OBJCOPY "${TOOLCHAIN_DIR}/bin/arm-none-eabi-objcopy${tool_suffix}"
-    CACHE FILEPATH "Arm GNU objcopy")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 project(cvm0146_evb_app LANGUAGES C ASM)

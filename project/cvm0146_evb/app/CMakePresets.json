@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "app_a",
+      "displayName": "App (A 槽)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/app_a",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../../../cmake/toolchain/arm-none-eabi.cmake",
+        "LIKEAS_IMAGE": "App",
+        "LIKEAS_APP_CONFIG": "${sourceDir}/app.conf",
+        "LIKEAS_APP_CONFIG_FRAGMENT": "",
+        "LIKEAS_APP_PRODUCTION": "OFF"
+      }
+    },
+    {
+      "name": "app_b",
+      "inherits": "app_a",
+      "displayName": "AppB (B 槽)",
+      "binaryDir": "${sourceDir}/build/app_b",
+      "cacheVariables": {
+        "LIKEAS_IMAGE": "AppB"
+      }
+    },
+    {
+      "name": "app_a-no-shell",
+      "inherits": "app_a",
+      "displayName": "App (A 槽, 裁剪 Shell)",
+      "binaryDir": "${sourceDir}/build/app_a-no-shell",
+      "cacheVariables": {
+        "LIKEAS_APP_CONFIG_FRAGMENT": "${sourceDir}/profiles/no-shell.conf"
+      }
+    },
+    {
+      "name": "app_b-no-shell",
+      "inherits": "app_b",
+      "displayName": "AppB (B 槽, 裁剪 Shell)",
+      "binaryDir": "${sourceDir}/build/app_b-no-shell",
+      "cacheVariables": {
+        "LIKEAS_APP_CONFIG_FRAGMENT": "${sourceDir}/profiles/no-shell.conf"
+      }
+    }
+  ]
+}
