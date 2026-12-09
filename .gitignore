@@ -115,3 +115,8 @@ Desktop.ini
 
 # 通用方法论技能副本，不属于本工程约定
 /.agents/skills/mao-dialectics/
+/.agents/skills/gcc/
+/.agents/skills/skill-creator/
+
+# embeddedskills 系列 skill 的本地配置与构建状态
+/.embeddedskills/
