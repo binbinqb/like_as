@@ -1,6 +1,6 @@
 # 工具索引
 
-`tools/` 按职责分五层，每层一个目录、一条边界、一份 README。不设平铺杂货铺。
+`tools/` 按职责分六层，每层一个目录、一条边界、一份 README。不设平铺杂货铺。
 
 ## 五条工具边界
 
@@ -30,14 +30,15 @@
 | 更新通信配置（入库） | `config/` | `python tools/config/config.py sync` |
 | 校验配置一致性 | `config/` | `python tools/config/config.py check-pdu` |
 | 跑静态回归 | `checks/` | `python tools/checks/regress_comm.py` |
-| 烧录 / 上板验收 | `flash/` | `python tools/flash/flash.py --run` |
+| 烧录固件 | `flash/` | `python tools/flash/flash.py --image App --run` |
+| 上板验收 | `bench/` | `python tools/bench/led_loop_check.py` |
 | 跑宿主业务用例 | `host/` | `python tools/host/host_build.py` |
 
 ## 依赖方向
 
-只允许：`build → config`、`checks → config`、`flash → config`、`host → config`。
-**禁止反向依赖**（`config` 不得 import `build` / `checks`）。跨层一律写全路径
-（`from tools.config import paths`），依赖关系一眼可见。
+只允许：`build → config`、`checks → config`、`flash → config`、`bench → config`、
+`host → config`。**禁止反向依赖**（`config` 不得 import `build` / `checks`）。
+跨层一律写全路径（`from tools.common.project import ...`），依赖关系一眼可见。
 
 ## 关于 `generator/`
 
