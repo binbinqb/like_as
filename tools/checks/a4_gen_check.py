@@ -26,13 +26,13 @@
    `GEN/` 长出差异 —— C4 就是盯它。
 3. **注入区块**：`CanIf` / `PduR`。整文件手写（带大量注释、M1~M14 的
    23 条 CAN0 配置），只有 `@generated BEGIN: …` 到 `END` 之间由
-   `tools/sync_canif.py` / `sync_pdur.py` 改写。
+   `tools/config/sync_canif.py` / `sync_pdur.py` 改写。
 
 ## 用法
 
-    python tools/a4_gen_check.py             # 跑生成器两遍 + 注入脚本 + 全部断言
-    python tools/a4_gen_check.py --static    # 不跑生成器，只做 C2~C6 静态断言
-    python tools/a4_gen_check.py -v          # 打印每个被比较的文件
+    python tools/checks/a4_gen_check.py             # 跑生成器两遍 + 注入脚本 + 全部断言
+    python tools/checks/a4_gen_check.py --static    # 不跑生成器，只做 C2~C6 静态断言
+    python tools/checks/a4_gen_check.py -v          # 打印每个被比较的文件
 
 @author binbina
 """
@@ -64,7 +64,7 @@ INJECT_FILES = [
 	os.path.join(CFG, "PduR_Cfg.c"),
 	os.path.join(CFG, "PduR_Cfg.h"),
 ]
-INJECT_SCRIPTS = ["tools/sync_canif.py", "tools/sync_pdur.py"]
+INJECT_SCRIPTS = ["tools/config/sync_canif.py", "tools/config/sync_pdur.py"]
 
 # 通信矩阵生成输入。Board 和 Shell 由各固件目标生成到自己的 build。
 GEN_JSON = [
@@ -232,18 +232,30 @@ def check_c2_c3(files):
 		results.append(("C3", True, "无 wall-clock 时间戳"))
 
 
-def check_c4():
+def check_c4(can_generate=True):
+	"""C4：`GEN/` 与拷入 `config/` 的那份逐字节一致。
+
+	`GEN/` 是生成器的中间目录，只有真正跑过生成才存在。缺 DBC（客户资料
+	不入库）或 `--static` 时不生成，这里应判**跳过**而不是失败——否则公开
+	仓库的每次回归都会挂一条永远修不好的红。
+	"""
 	bad = []
+	skipped = []
+	compared = 0
 	for m in GEN_COPY:
 		d = os.path.join(CFG, m, "GEN")
 		if not os.path.isdir(d):
-			bad.append("%s/GEN 不存在" % m)
+			if can_generate:
+				bad.append("%s/GEN 不存在" % m)
+			else:
+				skipped.append(m)
 			continue
 		for name in sorted(os.listdir(d)):
 			if not name.endswith((".c", ".h")):
 				continue
 			src = os.path.join(d, name)
 			dst = os.path.join(CFG, name)
+			compared += 1
 			if not os.path.isfile(dst):
 				bad.append("%s 未拷入 config/" % name)
 			elif sha(src) != sha(dst):
@@ -251,8 +263,11 @@ def check_c4():
 	if bad:
 		results.append(("C4", False, "；".join(bad) +
 						" → 重新生成后请把 GEN/ 的产物拷到 config/（或加 --sync）"))
+	elif compared == 0:
+		results.append(("C4", True, "跳过（%s 未生成，本次未运行生成器）"
+						% "、".join(m + "/GEN" for m in skipped)))
 	else:
-		results.append(("C4", True, "config/ 副本与 GEN/ 产物逐字节一致"))
+		results.append(("C4", True, "config/ 副本与 GEN/ 产物逐字节一致（%d 个文件）" % compared))
 
 
 def sync_copy():
@@ -325,6 +340,7 @@ def main():
 
 	if static:
 		results.append(("C1", True, "跳过（--static）"))
+		lack = missing_inputs()
 	else:
 		lack = missing_inputs()
 		if lack:
@@ -346,7 +362,7 @@ def main():
 		sync_copy()
 
 	check_c2_c3(files)
-	check_c4()
+	check_c4(not static and not lack)
 	check_c5()
 	check_c6()
 

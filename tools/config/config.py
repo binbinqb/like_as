@@ -190,7 +190,7 @@ def cmd_generate(args):
 			print("  - %s → %s" % (rel(src), rel(dst)))
 
 	print("\n[4/5] 静态复核（幂等标记 / 无时间戳 / 副本一致）")
-	chk = os.path.join(HERE, "a4_gen_check.py")
+	chk = os.path.join(ROOT, "tools", "checks", "a4_gen_check.py")
 	rc = subprocess.run([PYTHON, chk, "--static"], cwd=ROOT).returncode
 	if rc != 0:
 		print("[FAIL] a4 静态断言未通过，产物不可信")
