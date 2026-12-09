@@ -126,9 +126,11 @@ INCLUDES = [
 CFLAGS_COMMON = ["-std=c99", "-Wall", "-Wextra"]
 
 # 宿主编译器候选路径：先 PATH，再本机约定目录。
-# 宿主 mingw 与 ARM gcc 放在同一父目录下，属于"工具链统一放
-# C:/soft"的项目约定；不写进系统 PATH 也能用，避免影响其它工程的 gcc 选择。
+# 宿主 mingw 与 ARM gcc 放在同一父目录下（如 C:/app），属于"工具链统一放"
+# 的项目约定；不写进系统 PATH 也能用，避免影响其它工程的 gcc 选择。
+# 注意：候选目录里的 bin 同时带 cmake/ninja，所以只取 gcc 路径，不改 PATH。
 GCC_CANDIDATES = [
+	r"C:/app/mingw/bin/gcc.exe",
 	r"C:/soft/mingw64/bin/gcc.exe",
 ]
 

@@ -89,7 +89,7 @@ $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
 
 | 任务 | 额外准备 |
 | --- | --- |
-| 主机单元测试 | Windows x64 宿主 C 编译器。当前两项 RTE 回归脚本固定从 `C:\soft\mingw64\bin\` 取 `gcc.exe`，端口绑定检查还需要 `nm.exe`。Arm GNU GCC 用于固件交叉编译 |
+| 主机单元测试 | Windows x64 宿主 C 编译器。`rte_portmap` / `rte_sched` 两项回归需要 `gcc.exe`，端口绑定检查还要同目录的 `nm.exe`。推荐 [WinLibs](https://winlibs.com/) 的独立构建解压到 `C:\app\mingw`（`tools/host/host_build.py` 会先找 PATH，再到该目录）；Arm GNU GCC 只用于固件交叉编译 |
 | 配置编辑器 | `& $python -m pip install PyQt5` |
 | Excel 通信矩阵转换 | `& $python -m pip install openpyxl` |
 | 重生成客户通信配置 | 从授权渠道恢复 `project/cvm0146_evb/config/dbc/can0.dbc` 和 `can1.dbc`，核对矩阵版本后执行 `& $python tools/config.py generate`。详细流程见[配置层约定](配置层约定.md) |
@@ -103,6 +103,6 @@ $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
 - 三个构建目标成功，向量表地址与第 2 节一致。
 - VS Code 能通过快捷键编译，clangd 能从应用入口跳到项目头文件。
 - 有台架时，分别确认 J-Link 能连接、UART2 有启动输出、Kvaser 枚举出两个通道，再跑 LED 闭环。
-- 全量静态回归可用 `& $python tools/regress_comm.py --static-only` 检查。没有 OEM DBC 生成产物或宿主 MinGW 的电脑，相关用例可能因输入或工具缺失而失败。回归日志在 `build/regress/`。
+- 全量静态回归可用 `& $python tools/checks/regress_comm.py --static-only` 检查。没有 OEM DBC 生成产物或宿主 MinGW 的电脑，相关用例可能因输入或工具缺失而失败。回归日志在 `build/regress/`。
 
 2026-12-07 用 `ce61980` 的干净检出和新建的 Python 3.12 虚拟环境验证了 Boot、App、AppB 的构建和向量表地址。该次验证使用已入库的通信配置，重新生成了 160 条编译数据库记录，clangd 检查 `led_biz.c` 通过。台架验收在新机接好设备后单独执行。
