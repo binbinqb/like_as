@@ -8,12 +8,12 @@
 |---|---|---|
 | VSCode | 1.149.0 | — |
 | 工具链 | `C:\app\GCC\10.3.1`（arm-none-eabi 10.3.1） | gdb 也在其 `bin\` 下 |
-| 构建入口 | `build.bat`（唯一入口，勿另造） | App、AppB 和 Boot 使用 Kconfig + CMake + Ninja + GCC |
-| 构建产物 | App 为 `build/cmake_app/`，AppB 为 `build/cmake_app_b/`，Boot 为 `build/cmake_boot/` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
+| 构建入口 | `build.bat`（或工程内 `cmake --preset`） | App、AppB 和 Boot 使用 Kconfig + CMake + Ninja + GCC |
+| 构建产物 | App `project/cvm0146_evb/app/build/app_a/firmware/`，AppB `…/app_b/firmware/`，Boot `project/cvm0146_evb/boot/build/firmware/` | **`.exe` 实为 ELF**（魔数 `7F 45 4C 46`），GDB 直接加载，无需改名 |
 | J-Link | V9（S/N 602717758），驱动 7.56 | 授权含 FlashDL / GDB |
 | 器件包 | `C:\Program Files\SEGGER\JLink\Devices\CVA_BLUE_WHALE\CVM01xx\` | `CVM0146_PFLASH.FLM` / `DFLASH.FLM` / `JLinkScript` |
 | SVD | `%LOCALAPPDATA%\CVA\CVM014x.svd` | 已写进 launch.json，调试时可看外设寄存器 |
-| 索引引擎 | **clangd（独占）** | cpptools 已卸载；靠`build/cmake_app/compile_commands.json` + `.clangd`（query-driver） |
+| 索引引擎 | **clangd（独占）** | cpptools 已卸载；靠 `project/cvm0146_evb/app/build/app_a/compile_commands.json` + `.clangd`（Compiler） |
 
 VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-viewer / memory-view / rtos-views / debug-tracker）、`clangd`、`hexeditor`、`gnu-mapfiles`、`python`。串口日志另装 `ms-vscode.vscode-serial-monitor`（可选）。
 
@@ -23,8 +23,8 @@ VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-v
 |---|---|
 | `.vscode/tasks.json` | `build App`（默认 Ctrl+Shift+B）/ `build Boot` / `build AppB` / `gen compdb` / `flash App (CSpyBat)` / `flash Boot (CSpyBat)` |
 | `.vscode/launch.json` | `J-Link: Debug App`（编译+下载+停 main）/ `J-Link: Debug Boot` / `J-Link: Attach (no download)` |
-| `.clangd` | query-driver 指向 10.3.1 gcc，解决 `stdint.h not found` |
-| `compile_commands.json` | CMake 输出到 `build/cmake_app/`，供 clangd 索引默认 App |
+| `.clangd` | `Compiler: arm-none-eabi-gcc`（需 `%ARMGCC%\bin` 在 PATH），解决 `stdint.h not found` |
+| `compile_commands.json` | CMake 输出到 `project/cvm0146_evb/app/build/app_a/`，供 clangd 索引默认 App |
 
 > ⚠ `tasks.json` 的 `$gcc` problem matcher 是 VSCode 内置的，不依赖 cpptools，卸载后红线报错不受影响。
 

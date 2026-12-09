@@ -15,6 +15,7 @@
 | B3 | 构建期不得写仓库（CMake 调 `config.py sync`） | 错误 | 构建不再是纯函数 |
 | B4 | 项目名字面量只允许在 `tools/common/project.py` | 错误 | 换项目要逐个脚本改 |
 | B5 | `SKILL.md` 里引用的源码路径必须存在 | 错误 | 文档指路指向已删除的文件 |
+| B6 | 活文档（根/工具/项目 README、`doc/README`）的本地链接必须可解析 | 错误 | 重构后文档互相指空 |
 
 ## B3 的历史
 
@@ -38,8 +39,11 @@ import argparse
 import os
 import re
 import sys
+import urllib.parse
 
 ROOT = _ROOT
+
+MD_LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
 
 SKIP_DIRS = {".git", "build", ".cache", ".workbuddy", "__pycache__", "node_modules"}
 CODE_SUFFIX = (".py", ".cmake", ".bat", ".json", ".txt")
@@ -195,6 +199,47 @@ def check_b5(root):
                     else "指向不存在的路径：%s" % "；".join(missing[:6])))
 
 
+# ── B6：活文档的本地链接 ────────────────────────────────────────────────
+# 只查随代码走的文档；历史快照（设计评审、历史验收记录等）允许指向当时的文件。
+LIVING_DOCS = (
+    "README.md",
+    "doc/README.md",
+    "project/cvm0146_evb/README.md",
+)
+
+
+def living_docs(root):
+    """返回需要跟随进度的 markdown：根 README、doc/README、各层与项目 README。"""
+    found = []
+    for name in LIVING_DOCS:
+        path = os.path.join(root, *name.split("/"))
+        if os.path.isfile(path):
+            found.append(path)
+    for base in ("tools", "project"):
+        for current, dirs, files in os.walk(os.path.join(root, base)):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+            if "README.md" in files:
+                found.append(os.path.join(current, "README.md"))
+    return sorted(set(found))
+
+
+def check_b6(root):
+    """活文档里的本地相对链接必须真实存在。"""
+    missing = []
+    for path in living_docs(root):
+        for target in MD_LINK_RE.findall(read(path)):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            clean = urllib.parse.unquote(target.strip("<>").split("#")[0])
+            if not clean or "/build/" in clean:
+                continue
+            if not os.path.exists(os.path.normpath(os.path.join(os.path.dirname(path), clean))):
+                missing.append("%s → %s" % (rel(root, path), target))
+    results.append(("B6", "ERROR", not missing,
+                    "活文档本地链接均可解析" if not missing
+                    else "断链：%s" % "；".join(missing[:6])))
+
+
 def main():
     parser = argparse.ArgumentParser(description="工具边界检查")
     parser.add_argument("--root", default=ROOT, help="仓库根（默认本脚本所在仓库）")
@@ -206,6 +251,7 @@ def main():
     check_b3(root)
     check_b4(root)
     check_b5(root)
+    check_b6(root)
 
     failed = 0
     warned = 0

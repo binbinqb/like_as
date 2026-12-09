@@ -39,7 +39,7 @@ ninja --version
 .\build.bat --app=AppB -j8
 ```
 
-构建完成后，App 和 AppB 的产物在 `project/cvm0146_evb/app/build/nt/CM4GCC/<目标>/`，Boot 的产物在 `project/cvm0146_evb/boot/build/nt/CM4GCC/Boot/`。同名 `.exe` 是 ARM ELF，目录内也有 `.s19` 和 `.map`。用 Map 或 `arm-none-eabi-readelf -S` 核对 `.interrupts` 地址。
+构建完成后，App 的产物在 `project/cvm0146_evb/app/build/app_a/firmware/`，AppB 在 `project/cvm0146_evb/app/build/app_b/firmware/`，Boot 在 `project/cvm0146_evb/boot/build/firmware/`。同名 `.exe` 是 ARM ELF，目录内也有 `.s19` 和 `.map`。用 Map 或 `arm-none-eabi-readelf -S` 核对 `.interrupts` 地址。
 
 | 目标 | 向量表地址 |
 | --- | --- |
@@ -63,7 +63,7 @@ $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
 & $code .
 ```
 
-按 **Ctrl+Shift+B** 构建 `App`。通过 **运行任务** 可选 `build Boot`、`build AppB` 和 `gen compdb`。后者在本机生成 `compile_commands.json`，换机后重新生成一份。工具安装路径和示例不同时，核对 [settings.json](../.vscode/settings.json) 的 clangd 和 `--query-driver`、[.clangd](../.clangd) 的编译器路径，以及 [launch.json](../.vscode/launch.json) 的 GDB 和 J-Link 路径。
+按 **Ctrl+Shift+B** 构建 `App`。通过 **运行任务** 可选 `build Boot`、`build AppB` 和 `gen compdb`。后者在本机生成 `compile_commands.json`，换机后重新生成一份。工具安装路径和示例不同时，核对 [.clangd](../.clangd) 的 `Compiler`（需要 `%ARMGCC%\bin` 在 PATH，clangd 靠它查系统头），以及 [launch.json](../.vscode/launch.json) 里由 `${env:ARMGCC}` 展开的 GDB 与 J-Link 路径。
 
 ## 4. 台架、调试和烧录
 
@@ -92,7 +92,7 @@ $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
 | 主机单元测试 | Windows x64 宿主 C 编译器。`rte_portmap` / `rte_sched` 两项回归需要 `gcc.exe`，端口绑定检查还要同目录的 `nm.exe`。推荐 [WinLibs](https://winlibs.com/) 的独立构建解压到 `C:\app\mingw`（`tools/host/host_build.py` 会先找 PATH，再到该目录）；Arm GNU GCC 只用于固件交叉编译 |
 | 配置编辑器 | `& $python -m pip install PyQt5` |
 | Excel 通信矩阵转换 | `& $python -m pip install openpyxl` |
-| 重生成客户通信配置 | 从授权渠道恢复 `project/cvm0146_evb/config/dbc/can0.dbc` 和 `can1.dbc`，核对矩阵版本后执行 `& $python tools/config.py generate`。详细流程见[配置层约定](配置层约定.md) |
+| 重生成客户通信配置 | 从授权渠道恢复 `project/cvm0146_evb/config/dbc/can0.dbc` 和 `can1.dbc`，核对矩阵版本后执行 `& $python tools/config/config.py generate`。详细流程见[配置层约定](配置层约定.md) |
 
 换机前记录当前固件对应的 Git 提交、客户矩阵版本、J-Link 接口和 Kvaser 通道映射。客户 DBC、诊断资料和厂商器件包通过授权渠道单独迁移。目标固件、生成的板级配置、编译数据库和索引缓存由新电脑按步骤重建。
 

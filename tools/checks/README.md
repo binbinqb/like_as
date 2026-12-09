@@ -33,7 +33,7 @@ python tools/checks/tool_boundary_check.py                # 工具边界 B1~B5�
 | `can_table_check`（在 `config/`） | 邮箱表 / HTH 表与 `Can.json` 是否逐字段等价 |
 | `pdu_route_check.py` | PduR 50 条路由的模块 / 句柄 / API / 索引是否正确 |
 | `hardcode_check.py` | 项目参数有没有被写回通用脚本 |
-| `tool_boundary_check.py` | 工具链路径、依赖方向、构建写仓库、项目名、skill 路径五条边界是否守住 |
+| `tool_boundary_check.py` | 五条工具边界 + 活文档本地链接（B1~B6）是否守住 |
 | `config.py sync --check`（在 `config/`） | 配置源改动后有没有忘跑 `sync`（只读，DRIFT 非零退出） |
 | `gen_gate_check.py` | 门禁在 15 个场景下是否逐条证伪 |
 | `a4_gen_check.py` | 重新生成是否逐字节不变 |
