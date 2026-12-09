@@ -12,15 +12,14 @@
 |------|------|------|----------|
 | B1 | 工具链绝对路径只允许出现在 `cmake/toolchain/` | 错误 | 换机器要改多处，漏改即漂移 |
 | B2 | `tools/config/` 不得 import `tools/checks/` | 错误 | 依赖成环，checks 不再能独立跑 |
-| B3 | 构建期不得写仓库（CMake 调 `config.py sync`） | 告警 | 构建不再是纯函数 |
+| B3 | 构建期不得写仓库（CMake 调 `config.py sync`） | 错误 | 构建不再是纯函数 |
 | B4 | 项目名字面量只允许在 `tools/common/project.py` | 错误 | 换项目要逐个脚本改 |
 | B5 | `SKILL.md` 里引用的源码路径必须存在 | 错误 | 文档指路指向已删除的文件 |
 
-## 为什么 B3 只是告警
+## B3 的历史
 
-通信同步目前仍挂在构建图里（见方案 §4.7 的 P5：移出构建图需要 `sync --check`
-兜底，而仓库还没有 CI）。这条现在必须**看得见但不算失败**——把它做成常红，
-回归就会失去信号。P5 完成后再切成错误。
+P4 时 B3 是告警：通信同步还挂在构建图里，移出需要 `sync --check` 兜底。
+P5 把同步移出、补上只读守门后，B3 切成错误——构建期写仓库重新成为硬违规。
 
 ## 用法
 
@@ -124,18 +123,27 @@ def check_b2(root):
                     else "反向依赖：%s" % ", ".join(offenders)))
 
 
+def cmake_code(path):
+    """去掉 CMake 注释后的代码文本。
+
+    @note 规则约束的是"构建期是否真的调用了配置同步"，不是注释里能不能提它。
+          按行截掉 # 之后的内容，避免说明文字把断言误判成违规。
+    """
+    return "\n".join(line.split("#", 1)[0] for line in read(path).splitlines())
+
+
 def check_b3(root):
     """构建期不得写仓库：CMake 里不应同时出现 config.py 与 sync。"""
     offenders = []
     for path in walk(root):
         if not (path.endswith(".cmake") or os.path.basename(path) == CMAKELISTS):
             continue
-        text = read(path)
-        if "config.py" in text and "sync" in text:
+        code = cmake_code(path)
+        if "config.py" in code and "sync" in code:
             offenders.append(rel(root, path))
-    results.append(("B3", "WARN", not offenders,
+    results.append(("B3", "ERROR", not offenders,
                     "构建图未调用配置同步" if not offenders
-                    else "构建期仍调用 sync（P5 待移出）：%s" % ", ".join(offenders)))
+                    else "构建期调用 sync（应改为链外）：%s" % ", ".join(offenders)))
 
 
 def check_b4(root):

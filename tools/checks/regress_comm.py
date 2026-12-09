@@ -48,6 +48,7 @@ CASES = [
 	("can_table",     "邮箱表/HTH 对账 + TX 中断语义", [PY, "tools/config/can_table_check.py"], 120),
 	("pdu_route",     "PduR 50 条路由静态核对",       [PY, "tools/checks/pdu_route_check.py"], 120),
 	("check_pdu",     "PDU 注册一致性",               [PY, "tools/config/config.py", "check-pdu"], 120),
+	("config_drift",  "配置漂移（sync --check）",     [PY, "tools/config/config.py", "sync", "--check"], 120),
 	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/checks/hardcode_check.py"], 120),
 	("tool_boundary", "工具边界 B1~B5",               [PY, "tools/checks/tool_boundary_check.py"], 120),
 	("gen_gate",      "生成门禁自测（15 场景）",      [PY, "tools/checks/gen_gate_check.py"], 300),

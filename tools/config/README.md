@@ -19,6 +19,7 @@
 
 ```powershell
 python tools/config/config.py sync        # 生成 + 注入 + 拷入 + 静态复核，产物入库
+python tools/config/config.py sync --check  # 只读漂移判定：OK / UNKNOWN / DRIFT，DRIFT 退出 2
 python tools/config/config.py validate    # 矩阵 / 邮箱 / CanIf / Hoh 对账
 python tools/config/config.py check-pdu   # PDU 注册一致性（只读）
 python tools/config/config.py import-dbc  # 解析 DBC 并核对 JSON 引用（只读）

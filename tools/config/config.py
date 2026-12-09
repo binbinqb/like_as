@@ -226,8 +226,19 @@ def cmd_sync(args):
 
 	action, reason, detail = gen_gate.check(ROOT, force=args.force)
 	if args.check:
-		print("[%s] %s" % (action.upper(), reason))
-		return 0
+		# 只读漂移判定：不生成、不加锁、不写文件。
+		status, drift_reason, drift_detail = gen_gate.drift(ROOT)
+		if status == "ok":
+			print("[OK] %s" % drift_reason)
+			return 0
+		if status == "unknown":
+			print("[UNKNOWN] %s" % drift_reason)
+			return 0
+		print("[DRIFT] %s" % drift_reason)
+		for item in drift_detail[:6]:
+			print("  - %s" % item)
+		print("修法：python -X utf8 tools/config/config.py sync，然后把产物一起提交。")
+		return 2
 
 	if action == "skip":
 		print("[SKIP] %s" % reason)

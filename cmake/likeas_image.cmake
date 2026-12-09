@@ -150,35 +150,9 @@ function(likeas_configuration project_dir)
 			VERBATIM)
 	endif()
 
-	# 通信参数同步仍由 tools/config/config.py 持有锁与入库产物，Ninja 只认这个 stamp。
-	set(communication_dir "${project_dir}/config")
-	file(GLOB communication_dbcs CONFIGURE_DEPENDS "${communication_dir}/dbc/*.dbc")
-	set(communication_inputs
-		${communication_dbcs}
-		"${communication_dir}/Can/Can.json" "${communication_dir}/CanIf/CanIf.json"
-		"${communication_dir}/PduR/PduR.json" "${communication_dir}/Com/Com.json")
-	foreach(file IN ITEMS Can_Cfg.c CanIf_Cfg.c CanIf_Cfg.h PduR_Cfg.c PduR_Cfg.h Com_Cfg.c Com_Cfg.h)
-		list(APPEND communication_inputs "${communication_dir}/${file}")
-	endforeach()
-	set(communication_stamp "${CMAKE_CURRENT_BINARY_DIR}/generated/communication.stamp")
-	add_custom_command(OUTPUT "${communication_stamp}"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
-		COMMAND "${CMAKE_COMMAND}" -E env
-			--unset=LIKEAS_CFG_DIR "LIKEAS_PROJECT=cvm0146_evb"
-			"LIKEAS_GEN_DB=${CMAKE_CURRENT_BINARY_DIR}/generated/communication.gendb"
-			"${Python3_EXECUTABLE}" -B "${REPO_ROOT}/tools/config/config.py" sync
-		COMMAND "${CMAKE_COMMAND}" -E touch "${communication_stamp}"
-		DEPENDS ${communication_inputs} ${generator_inputs}
-			"${REPO_ROOT}/tools/config/config.py" "${REPO_ROOT}/tools/config/gen_gate.py"
-			"${REPO_ROOT}/tools/config/sync_can.py" "${REPO_ROOT}/tools/config/sync_canif.py"
-			"${REPO_ROOT}/tools/config/sync_pdur.py" "${REPO_ROOT}/tools/config/can_table_check.py"
-			"${REPO_ROOT}/tools/checks/a4_gen_check.py"
-		WORKING_DIRECTORY "${REPO_ROOT}"
-		VERBATIM)
-	add_custom_target(firmware_configuration DEPENDS
-		${board_outputs} ${shell_sources} "${communication_stamp}")
-
-	set(LIKEAS_IMAGE_CONFIG_DEPENDS "${communication_stamp}" PARENT_SCOPE)
+	# 通信产物（*_Cfg.c/h）是入库源码：构建期只读，不在这里生成或同步。
+	# 漂移由 tools/config/config.py sync --check 守门（见方案 §4.7 的 P5）。
+	add_custom_target(firmware_configuration DEPENDS ${board_outputs} ${shell_sources})
 	set(BOARD_GEN "${board_gen}" PARENT_SCOPE)
 	set(BOARD_C_SOURCES "${board_sources}" PARENT_SCOPE)
 	set(SHELL_GEN "${shell_gen}" PARENT_SCOPE)

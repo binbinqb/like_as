@@ -6,8 +6,12 @@ function(likeas_image_sources)
         list(APPEND sources "${path}")
     endforeach()
     target_sources(${LIKEAS_IMAGE_TARGET} PRIVATE ${sources})
-    set_property(SOURCE ${sources} TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY
-        OBJECT_DEPENDS "${LIKEAS_IMAGE_CONFIG_DEPENDS}")
+    # 生成物的重新编译由文件时间戳负责；只有显式给了配置依赖（如生成目标）才挂
+    # OBJECT_DEPENDS，否则空值会让整批源文件依赖一个不存在的目标。
+    if(LIKEAS_IMAGE_CONFIG_DEPENDS)
+        set_property(SOURCE ${sources} TARGET_DIRECTORY ${LIKEAS_IMAGE_TARGET} APPEND PROPERTY
+            OBJECT_DEPENDS "${LIKEAS_IMAGE_CONFIG_DEPENDS}")
+    endif()
 endfunction()
 
 function(likeas_image_module directory)

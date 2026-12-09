@@ -314,6 +314,42 @@ def check(root=None, force=False):
 	return "run", "产物被改动或丢失：%s" % "、".join(drift[:3]), drift
 
 
+def drift(root=None):
+	"""只读判定：入库产物是否与配置源、与上次同步记录一致。
+
+	@details 这是 `sync` 移出构建图之后唯一的漂移守门。它**不生成、不写文件**，
+	           所以可以放进 checks / pre-commit，也可以被任何人在任何时候跑。
+
+	           三种结论：
+	           - `ok`      输入指纹与产物哈希都与上次同步记录相同
+	           - `unknown` 没有同步记录（新克隆），无法判定 —— 不假绿，也不拦人
+	           - `drift`   配置源变了（忘跑 sync），或入库产物被手改/未重新生成
+
+	@return (status, reason, detail)
+	"""
+	root = root or ROOT
+	now = compute(root)
+	prev = load_state(root)
+	if prev is None:
+		return "unknown", "无同步记录（新克隆或从未运行过 sync），无法判定", []
+
+	missing_dbc = [m for m in now["missing"] if m in INPUT_DBC]
+	changed = _changed_inputs(now, prev)
+	if prev.get("fingerprint") != now["fingerprint"]:
+		detail = changed or ["（输入集变化）"]
+		reason = "配置源自上次同步后已变化：%s" % "、".join(detail[:4])
+		if missing_dbc:
+			reason += "；且缺客户 DBC，无法重新生成"
+		return "drift", reason, detail
+
+	artifacts = [n for n in ARTIFACTS
+	             if prev.get("artifacts", {}).get(n) != now["artifacts"].get(n)]
+	if artifacts:
+		return "drift", "入库产物被改动或与生成结果不符：%s" % "、".join(artifacts[:4]), artifacts
+
+	return "ok", "配置源与入库产物均与上次同步一致", []
+
+
 def acquire_lock(root=None, timeout=LOCK_STALE_SEC):
 	"""拿生成锁：App / AppB 两个构建并发时只允许一个进程真正生成。
 
