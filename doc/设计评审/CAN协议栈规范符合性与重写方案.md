@@ -37,6 +37,14 @@
 | `Can_MainFunction_{Write,Read,BusOff,Mode,Wakeup}` | 8.5.1 | 无（全中断驱动） | — | **不实现**，登记为设计选择 |
 | PN / 时间戳系列（`SetCanPnFrameDataMask`、`GetIngress/EgressTimeStamp` 等 5 个） | 8.3.x | 缺 | — | 登记"不支持 PN/TS" |
 
+**服务号与开关（复审后对齐 R25-11）**：DET 服务号按各 API 定义段取值
+（`Can_Disable/EnableControllerInterrupts` 0x04/0x05、`Can_CheckWakeup` 0x0B、
+`Can_SetBaudrate` 0x0F、`Can_GetController{Rx,Tx}ErrorCounter` 0x30/0x31、
+`Can_GetVersionInfo` 0x07）；两个可选 API 由 Kconfig 开关控制，映射 SWS 配置参数：
+`CAN_SET_BAUDRATE_API` ← ECUC_Can_00095 `CanSetBaudrateApi`、
+`CAN_VERSION_INFO_API` ← ECUC_Can_00106 `CanVersionInfoApi`（均 default y，并显式写入
+`app.conf`/`boot.conf`，保证 GUI 空转写回逐字节一致）。
+
 ## 3 回调矩阵（Can → CanIf）
 
 `CanIf_Can.h` 声明 8 个回调，**实现 3 个**：
@@ -116,7 +124,9 @@
 | 2026-12-09 | §8 步骤 1–3：自研 `Can.c` 落地（状态机 + 11 个 API + HTH 校验 + `CAND_CHECK` 校验宏）；`Can_Write` 从 `CanAc.c` 迁回驱动，平台只留 `CanAc_Transmit` / 错误计数 / 中断掩码 / 波特率桩；`Can.h`、`Can_Priv.h` 按自研契约重写；`Can_Cfg.c` 改指定初始化 | 完成 |
 | 2026-12-09 | 上板回归：`m2` 39/39、`m12` 15/15、`m19` 34/34 通过 | 完成 |
 | 2026-12-09 | **既有 bug 修复**：`tools/generator/Can.py` 生成标准帧邮箱时掩码未左移 18 位，`0x7F8` 落在 ID 域外，邮箱 7 变成全收、截走 0x100/0x110 段（`m14` 轮 1 失败）。重写前固件同样复现，与本次重写无关。修法：`mask_of()` 对标准帧掩码 `(mask & 0x7FF) << 18`；`can_table_check` 复用同一规则。`m14` 修复后通过（0% 丢帧） | 完成 |
+| 2026-12-09 | 复审修正：DET 服务号按 R25-11 对齐（原来 5 个 API 取值错误）；补 Kconfig 开关 `CAN_SET_BAUDRATE_API` / `CAN_VERSION_INFO_API` 并按 ECUC 参数映射；`app.conf`/`boot.conf` 显式写入；修 `CanAc.c` 过期注释（CanSM 实际已启用） | 完成，上板 m2/m14 复验通过 |
 | 待办 | §8 步骤 4（CanTrcv 补齐 + `CanIf_SetTrcvMode` 迁移）、步骤 5（CanIf 5 个回调 + `TriggerTransmit`） | 未开始 |
+| 待办 | 强制回调 `CanIf_ControllerModeIndication` 暂未调用：CanIf 侧只有声明没有实现，调用会链接失败；属步驟 5 范围 | 未开始 |
 
 ## 9 验收矩阵
 

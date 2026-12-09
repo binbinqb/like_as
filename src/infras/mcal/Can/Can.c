@@ -43,18 +43,18 @@
 #define CAND_SW_MINOR       (0u)
 #define CAND_SW_PATCH       (0u)
 
-/* DET 服务号（SWS_CANTable）：写成名字，避免调用点上出现裸十六进制 */
-#define CAND_API_SET_MODE   (0x03u)
-#define CAND_API_WRITE      (0x06u)
-#define CAND_API_SET_BAUD   (0x0Eu)
-#define CAND_API_ERROR_STATE (0x11u)
-#define CAND_API_GET_MODE   (0x12u)
-#define CAND_API_RX_ERRCNT  (0x19u)
-#define CAND_API_TX_ERRCNT  (0x1Au)
-#define CAND_API_VERSION    (0x1Du)
-#define CAND_API_DIS_INT    (0x1Eu)
-#define CAND_API_ENA_INT    (0x1Fu)
-#define CAND_API_WAKEUP     (0x20u)
+/* DET 服务号：取值见 SWS_CAN R25-11 各 API 定义段，写成名字避免裸十六进制 */
+#define CAND_API_SET_MODE       (0x03u)  /* Can_SetControllerMode */
+#define CAND_API_DIS_INT        (0x04u)  /* Can_DisableControllerInterrupts */
+#define CAND_API_ENA_INT        (0x05u)  /* Can_EnableControllerInterrupts */
+#define CAND_API_WRITE          (0x06u)  /* Can_Write */
+#define CAND_API_VERSION        (0x07u)  /* Can_GetVersionInfo */
+#define CAND_API_WAKEUP         (0x0Bu)  /* Can_CheckWakeup */
+#define CAND_API_SET_BAUD       (0x0Fu)  /* Can_SetBaudrate */
+#define CAND_API_ERROR_STATE    (0x11u)  /* Can_GetControllerErrorState */
+#define CAND_API_GET_MODE       (0x12u)  /* Can_GetControllerMode */
+#define CAND_API_RX_ERRCNT      (0x30u)  /* Can_GetControllerRxErrorCounter */
+#define CAND_API_TX_ERRCNT      (0x31u)  /* Can_GetControllerTxErrorCounter */
 
 /* ============================ [ 小工具 ] ============================ */
 
@@ -224,6 +224,7 @@ Std_ReturnType Can_Write(Can_HwHandleType hth, const Can_PduType *pdu)
 
 /* ============================ [ 错误状态与计数 ] ============================ */
 
+#ifdef CAN_SET_BAUDRATE_API
 Std_ReturnType Can_SetBaudrate(uint8_t controller, uint16_t baudrateConfigId)
 {
 	CAND_CHECK(CanDrv_IsChannel(controller), CAND_API_SET_BAUD,
@@ -241,6 +242,7 @@ Std_ReturnType Can_SetBaudrate(uint8_t controller, uint16_t baudrateConfigId)
 	                         CanDrv_Channel(controller)->baudrate,
 	                         CanDrv_Channel(controller)->samplePoint);
 }
+#endif /* CAN_SET_BAUDRATE_API */
 
 Std_ReturnType Can_GetControllerErrorState(uint8_t controller,
                                            Can_ErrorStateType *errorStatePtr)
@@ -342,6 +344,7 @@ Std_ReturnType Can_CheckWakeup(uint8_t controller)
 
 /* ============================ [ 版本 ] ============================ */
 
+#ifdef CAN_VERSION_INFO_API
 void Can_GetVersionInfo(Std_VersionInfoType *versionInfo)
 {
 	DET_VALIDATE(NULL != versionInfo, CAND_API_VERSION,
@@ -353,6 +356,7 @@ void Can_GetVersionInfo(Std_VersionInfoType *versionInfo)
 	versionInfo->sw_minor_version = (uint8_t)CAND_SW_MINOR;
 	versionInfo->sw_patch_version = (uint8_t)CAND_SW_PATCH;
 }
+#endif /* CAN_VERSION_INFO_API */
 
 /* ============================ [ 周期函数：空实现 ] ============================ */
 /*

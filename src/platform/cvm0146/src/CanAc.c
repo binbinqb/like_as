@@ -3,11 +3,10 @@
  * @brief   Can 驱动的平台访问层（AUTOSAR CanAc → 厂商 FlexCanDrv）
  *
  * @details @section CANAC_SCOPE 这一层为什么比 Port/Dio 重得多
- *          AS 的 `infras/mcal/Can/Can.c` 只有 198 行，只做状态机与 DET 校验，
- *          **连 `Can_Write` 都没有实现** —— 整个"发一帧、收一帧"都留给平台。
- *          所以本文件必须自己补上 AUTOSAR 的 `Can_Write()`，并接中断把收到的帧
- *          交出去。这是读 AS 源码时最容易误判的一点：
- *          搜遍 `infras` 只有 `Can_Write` 的声明和调用者，没有定义。
+ *          驱动（`infras/mcal/Can/Can.c`）只管状态机、HTH 校验与 `CAN_BUSY` 语义；
+ *          **收发与寄存器访问全在本文件**：`CanAc_Transmit()` 负责占邮箱、登记确认
+ *          句柄并触发发送，中断里把收到的帧交给 CanIf。这是 CAN 层读代码时最容易
+ *          找错文件的一点：`Can_Write()` 在驱动，真正的硬件动作在 AC。
  *
  *          本文件提供：
  *          | 接口 | 归属 | 说明 |
@@ -57,7 +56,7 @@
  *          所以这里开 `BOFFMSK`，在 `CANx_ORed_Handler` 里第一次发生时就抓现场
  *          （FLTCONF + ACK/位/CRC 错误标志）并计数，再把 `CanIf_ControllerBusOff()`
  *          报上去。**恢复动作不放中断里** —— 中断只记录，恢复由上层按 AUTOSAR
- *          的 CanSM 时序做（本项目暂无 CanSM，恢复策略见 `main.c` 的 `Fault_PollBusOff`）。
+ *          的 CanSM 时序做（本项目 CanSM 已启用；`main.c` 的 `Fault_PollBusOff` 只做监控与 Dem 上报）。
  *
  *          @warning **OR'ed 中断必须三个源都清**。`CANx_ORed` 是
  *          `BusOff OR TxWarning OR RxWarning` 的或，只要有一个标志挂着就一直重进中断。
@@ -65,7 +64,7 @@
  *          否则将来谁把告警打开，现象会是" interrupts 打满 CPU、主循环完全不跑"。
  *
  * @author  binbina
- * @version V1.3.0
+ * @version V2.0.0
  *
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
@@ -74,6 +73,7 @@
  * | V1.1.0 | 2026-11-10 | binbina | 邮箱表迁到 `Can_Cfg.c`；收帧改走 `CanIf_RxIndication`；增加扩展帧 |
  * | V1.2.0 | 2026-11-10 | binbina | 邮箱中断同时处理 TX 完成 → `CanIf_TxConfirmation` |
  * | V1.3.0 | 2026-11-11 | binbina | 开 bus-off 中断：抓现场 + 计数 + 上报；补 `warningIntEnable` 未初始化 |
+ * | V2.0.0 | 2026-12-09 | binbina | 驱动重写配套：`Can_Write` 迁回 Can.c，本文件改为 `CanAc_Transmit` + 错误计数/中断掩码查询 |
  */
 
 #include "Can.h"
@@ -636,8 +636,8 @@ static void CanAc_OredIsr(uint8_t controller, FlexCanDrvType *obj)
 	}
 
 	/* AUTOSAR 正规路径：Can 驱动在中断里上报 CanIf。
-	 * 本项目没有 CanSM，所以 CanIf 内部这一路当前是空动作（`#ifdef USE_CANSM`），
-	 * 但接口必须调 —— 将来接 CanSM 时不用回来改驱动。 */
+	 * CanSM 已启用（Kconfig `MODULE_CANSM`），CanIf 在 `USE_CANSM` 下会转调
+	 * `CanSM_ControllerBusOff()`；驱动侧只把事件报出去，恢复时序归 CanSM。 */
 	CanIf_ControllerBusOff(controller);
 }
 

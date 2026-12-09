@@ -114,13 +114,16 @@ Std_ReturnType Can_Write(Can_HwHandleType Hth, const Can_PduType *PduInfo);
 
 /* ============================ [ 错误状态与计数 ] ============================ */
 
+#ifdef CAN_SET_BAUDRATE_API
 /**
- * @brief 重配置波特率
+ * @brief 重配置波特率（ECUC_Can_00095 CanSetBaudrateApi）
  * @param[in] Controller       通道号
  * @param[in] BaudRateConfigID 波特率配置号；本工程单配置，只接受 0
  * @return `E_OK` 已应用；`E_NOT_OK` 非 STOPPED 或本平台不支持运行期重配
+ * @note  SWS_Can_91022；由 `CONFIG_CAN_SET_BAUDRATE_API` 决定是否存在
  */
 Std_ReturnType Can_SetBaudrate(uint8_t Controller, uint16_t BaudRateConfigID);
+#endif
 
 /**
  * @brief 读控制器错误状态（error active / passive / bus-off）
@@ -155,8 +158,14 @@ Std_ReturnType Can_CheckWakeup(uint8_t Controller);
 
 /* ============================ [ 版本 ] ============================ */
 
-/** @brief 读驱动版本信息 */
+#ifdef CAN_VERSION_INFO_API
+/**
+ * @brief 读驱动版本信息（ECUC_Can_00106 CanVersionInfoApi，SWS_Can_00221）
+ * @param[out] versionInfo 版本信息
+ * @note 由 `CONFIG_CAN_VERSION_INFO_API` 决定是否存在
+ */
 void Can_GetVersionInfo(Std_VersionInfoType *versionInfo);
+#endif
 
 /* ============================ [ 周期函数 ] ============================ */
 /*

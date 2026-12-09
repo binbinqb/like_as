@@ -28,6 +28,23 @@ if MODULE_CAN
 
 menu "CAN driver options"
 
+config CAN_SET_BAUDRATE_API
+	bool "Can_SetBaudrate() API"
+	default y
+	help
+	  ECUC_Can_00095 CanSetBaudrateApi. When disabled the API is not
+	  declared or compiled, matching the SWS contract that an unsupported
+	  API must not be visible to callers. The CVM0146 port cannot change
+	  baudrate at runtime, so the implementation returns E_NOT_OK.
+
+config CAN_VERSION_INFO_API
+	bool "Can_GetVersionInfo() API"
+	default y
+	help
+	  ECUC_Can_00106 CanVersionInfoApi. AUTOSAR default is false; this
+	  project keeps it on because the bring-up banner reports driver
+	  version. Turning it off compiles the API out entirely.
+
 config CAN_VERSION_422
 	bool "AUTOSAR CAN 4.2.2 controller states"
 	default n
