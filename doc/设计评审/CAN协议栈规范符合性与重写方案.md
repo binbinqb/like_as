@@ -109,6 +109,14 @@
 | 5 | CanIf 补 5 个回调 + `TriggerTransmit` | `CanIf.c` | 回调覆盖率 + 台架 |
 | 6 | 配置生成接管：`can.yaml` → `Can_Cfg.c/h` | `sync_can` 扩展 | 生成物与手写版逐字段等价 |
 
+## 8.1 实施记录
+
+| 日期 | 内容 | 状态 |
+|---|---|---|
+| 2026-12-09 | §8 步骤 1–3：自研 `Can.c` 落地（状态机 + 11 个 API + HTH 校验 + `CAND_CHECK` 校验宏）；`Can_Write` 从 `CanAc.c` 迁回驱动，平台只留 `CanAc_Transmit` / 错误计数 / 中断掩码 / 波特率桩；`Can.h`、`Can_Priv.h` 按自研契约重写；`Can_Cfg.c` 改指定初始化 | 完成，未上板 |
+| 待办 | §8 步骤 4（CanTrcv 补齐 + `CanIf_SetTrcvMode` 迁移）、步骤 5（CanIf 5 个回调 + `TriggerTransmit`） | 未开始 |
+| 待办 | 上板回归：`m2` / `m12` / `m14` / `m19` / `can_tx_all`（重写后尚未跑） | 未开始 |
+
 ## 9 验收矩阵
 
 | 层 | 台架 | 静态/host |

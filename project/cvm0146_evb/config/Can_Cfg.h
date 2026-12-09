@@ -28,6 +28,9 @@
 /** @brief 启用的控制器数量（M2：CAN0 + CAN1 双通道） */
 #define CAN_CFG_NUM_CHANNELS    (2u)
 
+/** @brief 驱动厂商标识（自研，取 0；`Can_GetVersionInfo` 用） */
+#define CAN_VENDOR_ID           (0u)
+
 /* 波特率不在这里定义：唯一来源是 config/Board/Board.json 的 can[].bitrate，
  * 由 Board.py 生成 BOARD_CAN0_BITRATE / BOARD_CAN1_BITRATE。
  * 以前这里另写一份 500000，Board.json 改了对不上也没人发现（02.1）。 */

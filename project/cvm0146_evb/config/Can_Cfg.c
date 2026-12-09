@@ -2,9 +2,8 @@
  * @file    Can_Cfg.c
  * @brief   CAN 通道配置表（波特率 / STB 引脚 / 硬件实例映射）
  *
- * @details 字段顺序按 `Can_Priv.h` 的 `Can_ChannelConfigType` 在
- *          **定义了 `USE_PORT`** 时的布局：
- *          `{ context, baudrate, TrcvPinSTB, samplePoint, hwInstanceId, NormalValueOfTrcvPinSTB }`
+ * @details 用**指定初始化**（designated initializer）书写：字段与名字绑定，
+ *          增删配置字段不会因顺序变化而静默错位。
  *
  *          @section CANCFG_USE_PORT 为什么走 USE_PORT 分支
  *          定义了 `USE_PORT` 后，AS 的 Can 驱动用 `Dio_WriteChannel()` 控制收发器 STB，
@@ -45,20 +44,20 @@ static Can_ChannelContextType Can_ChannelContexts[CAN_CFG_NUM_CHANNELS];
  */
 static const Can_ChannelConfigType Can_ChannelConfigs[CAN_CFG_NUM_CHANNELS] = {
 	{
-		&Can_ChannelContexts[0],              /* context */
-		BOARD_CAN0_BITRATE,                   /* baudrate（来自 Board.json） */
-		DIO_CHANNEL_CAN0_STB,                 /* TrcvPinSTB（USE_PORT 分支） */
-		(uint8_t)CAN_CFG_SAMPLE_POINT,        /* samplePoint，单位 1% */
-		0u,                                   /* hwInstanceId = CAN0 */
-		STD_LOW,                              /* NormalValueOfTrcvPinSTB：低=正常 */
+		.context              = &Can_ChannelContexts[0],
+		.baudrate             = BOARD_CAN0_BITRATE,      /* 唯一来源：Board.json */
+		.TrcvPinSTB           = DIO_CHANNEL_CAN0_STB,    /* STB 引脚由 Dio 管理 */
+		.samplePoint          = (uint8_t)CAN_CFG_SAMPLE_POINT,
+		.hwInstanceId         = 0u,                      /* 硬件实例 CAN0 */
+		.NormalValueOfTrcvPinSTB = STD_LOW,              /* TJA1044：低=Normal */
 	},
 	{
-		&Can_ChannelContexts[1],              /* context */
-		BOARD_CAN1_BITRATE,                   /* baudrate（来自 Board.json） */
-		DIO_CHANNEL_CAN1_STB,                 /* TrcvPinSTB：PTE13 */
-		(uint8_t)CAN_CFG_SAMPLE_POINT,        /* samplePoint */
-		1u,                                   /* hwInstanceId = CAN1 */
-		STD_LOW,                              /* 低=正常 */
+		.context              = &Can_ChannelContexts[1],
+		.baudrate             = BOARD_CAN1_BITRATE,
+		.TrcvPinSTB           = DIO_CHANNEL_CAN1_STB,    /* PTE13 */
+		.samplePoint          = (uint8_t)CAN_CFG_SAMPLE_POINT,
+		.hwInstanceId         = 1u,                      /* 硬件实例 CAN1 */
+		.NormalValueOfTrcvPinSTB = STD_LOW,
 	},
 };
 
@@ -71,10 +70,10 @@ static const Can_ChannelConfigType Can_ChannelConfigs[CAN_CFG_NUM_CHANNELS] = {
 static const uint8_t Can_HwIns2ChlMap[2] = { 0u, 1u };
 
 const Can_ConfigType Can_Config = {
-	Can_ChannelConfigs,
-	Can_HwIns2ChlMap,
-	(uint8_t)CAN_CFG_NUM_CHANNELS,
-	(uint8_t)ARRAY_SIZE(Can_HwIns2ChlMap),
+	.channelConfigs    = Can_ChannelConfigs,
+	.hwIns2ChlMap      = Can_HwIns2ChlMap,
+	.numOfChannels     = (uint8_t)CAN_CFG_NUM_CHANNELS,
+	.sizeOfhwIns2ChlMap = (uint8_t)ARRAY_SIZE(Can_HwIns2ChlMap),
 };
 
 /* ============================ [ 邮箱表 ] ============================ */

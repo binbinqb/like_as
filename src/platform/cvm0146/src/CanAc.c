@@ -84,10 +84,14 @@
 #include "CanIf.h"
 #include "CanIf_Can.h"   /* Can → CanIf 的上行接口（CanIf_RxIndication 在这里，不在 CanIf.h） */
 
+#include "Det.h"
 #include "platform_priv.h"
 #include "platform_cvm0146.h"   /* Platform_Printf：仅 CanAc_DbgDump 用 */
 
 #include <string.h>
+
+/** @brief 工程配置表（定义在 Can_Cfg.c） */
+#define CAN_CONFIG (&Can_Config)
 
 /* ============================ [ 常量 ] ============================ */
 
@@ -967,77 +971,247 @@ Std_ReturnType CanAc_WritePin(const Can_CtrlPinType *pin, uint8_t value)
 	return E_OK;
 }
 
-/* ============================ [ AUTOSAR 发送接口（AS 未实现） ] ============================ */
+/* ============================ [ 驱动回调：收发与查询（供 Can.c 调用） ] ============================ */
 
-Std_ReturnType Can_Write(Can_HwHandleType Hth, const Can_PduType *PduInfo)
+/**
+ * @brief 邮箱号 → 配置表下标
+ * @return 下标；表里没有该邮箱返回 -1（属配置错误：HTH 表与邮箱表不一致）
+ * @note  发送完成中断按同一张表反查句柄，所以这里必须与 ISR 用同一份 s_flexCfgs[]。
+ */
+static int32_t CanAc_FindMailbox(uint8_t controller, uint16_t msgBufId)
 {
-	const CanHw_HohType *hoh;
-	FlexCanDrvType *obj;
-	FlexCanDrv_MsgObjType msg;
-	uint32_t id;
 	uint32_t i;
 
-	if (PduInfo == NULL) {
-		return E_NOT_OK;
-	}
-	if (PduInfo->sdu == NULL) {
-		return E_NOT_OK;
-	}
-	if ((uint32_t)Hth >= (uint32_t)CAN_HW_HOH_NUM) {
-		return E_NOT_OK;
-	}
-
-	hoh = &CanHw_Hohs[Hth];
-	obj = CanAc_GetObj(hoh->controller);
-	if (obj == NULL) {
-		return E_NOT_OK;
-	}
-
-	id = PduInfo->id & CAN_CANID_MASK;
-	if (id != hoh->canId) {
-		/* 邮箱的 ID 在配置时就定了（SetTxMsg 不写 ID），这里发别的 ID
-		 * 只会发出去一帧"ID 不对"的报文，静默失败比返回错误更难查 */
-		return E_NOT_OK;
-	}
-	if ((uint32_t)PduInfo->length > (uint32_t)hoh->dlc) {
-		/* DLC 同样在配置时定死，超长会写坏数据区 */
-		return E_NOT_OK;
-	}
-
-	/* 登记发送句柄：中断里要靠它把"邮箱发完了"翻译成 TxPduId。
-	 * 用 msgBufId 反查配置表下标，找不到就说明 HTH 表与邮箱表不一致（配置错误）
-	 * —— 登记不上却照发，确认会报成别的 PDU 的句柄，静默错位比报错更难查 */
-	for (i = 0u; i < (uint32_t)s_flexCfgNum[hoh->controller]; i++) {
-		if (s_flexCfgs[hoh->controller][i].msgBufId == hoh->msgBufId) {
-			break;
+	for (i = 0u; i < (uint32_t)s_flexCfgNum[controller]; i++)
+	{
+		if (s_flexCfgs[controller][i].msgBufId == msgBufId)
+		{
+			return (int32_t)i;
 		}
 	}
-	if (i == (uint32_t)s_flexCfgNum[hoh->controller]) {
+
+	return -1;
+}
+
+/**
+ * @brief 邮箱号 → 中断掩码寄存器下标与位
+ * @param[in]  msgBufId 邮箱号
+ * @param[out] regId    中断掩码寄存器下标（0..3）
+ * @param[out] bit      该邮箱对应的掩码位
+ */
+static void CanAc_MailboxBit(uint16_t msgBufId, uint32_t *regId, uint32_t *bit)
+{
+	*regId = (uint32_t)msgBufId / 32u;
+	*bit = (uint32_t)1u << ((uint32_t)msgBufId % 32u);
+}
+
+/**
+ * @brief 硬件发送：占用邮箱、登记确认句柄、写数据并触发
+ * @param[in] controller 通道号
+ * @param[in] msgBufId   邮箱号（由驱动从 HTH 表查得）
+ * @param[in] sdu        数据区
+ * @param[in] length     数据长度（≤ 邮箱固定 DLC）
+ * @param[in] swPduHandle 发送句柄（中断里报 `CanIf_TxConfirmation` 用）
+ * @retval E_OK      已受理
+ * @retval CAN_BUSY  该邮箱上一帧还没发完
+ * @retval E_NOT_OK  参数或配置表不一致
+ *
+ * @note 邮箱 ID/DLC 在配置期写死，这里不再校验（驱动已按 HTH 校验过）。
+ * @note 忙标志与句柄表都留在这里：发送完成中断在本文件，跨文件共享比搬进驱动更少耦合。
+ */
+Std_ReturnType CanAc_Transmit(uint8_t controller, uint16_t msgBufId,
+                              const uint8_t *sdu, uint8_t length,
+                              PduIdType swPduHandle)
+{
+	FlexCanDrvType *obj = CanAc_GetObj(controller);
+	FlexCanDrv_MsgObjType msg;
+	int32_t mbIndex;
+
+	if ((sdu == NULL) || (obj == NULL))
+	{
 		return E_NOT_OK;
 	}
 
-	/* CAN-02：上一帧还没发完就拒绝 —— 忙时覆盖会让已受理的数据、
-	 * 登记的句柄被新请求替换，两边的确认全都对不上号。
-	 * 返回 CAN_BUSY 后由 CanIf 排队（packet pool）或让上层重试。 */
-	if (s_txPending[hoh->controller][i]) {
-		return CAN_BUSY;
+	mbIndex = CanAc_FindMailbox(controller, msgBufId);
+	if (mbIndex < 0)
+	{
+		return E_NOT_OK;
+	}
+	if (s_txPending[controller][mbIndex])
+	{
+		return CAN_BUSY;   /* CAN-02：上一帧未发完，覆盖会丢数据与句柄 */
 	}
 
-	s_txHandle[hoh->controller][i] = PduInfo->swPduHandle;
-	s_txPending[hoh->controller][i] = true;
+	s_txHandle[controller][mbIndex] = swPduHandle;
+	s_txPending[controller][mbIndex] = true;
 
 	memset(&msg, 0, sizeof(msg));
-	msg.msgBufId = (uint8_t)hoh->msgBufId;
-	msg.dlc      = hoh->dlc;
-	/* 短帧补零：硬件 DLC 固定，所以长度不够的部分必须是确定的 0，
-	 * 而不是上一帧的残留数据 */
-	if (PduInfo->length > 0u) {
-		(void)memcpy(&msg.data[0], PduInfo->sdu, (size_t)PduInfo->length);
+	msg.msgBufId = (uint8_t)msgBufId;
+	msg.dlc = s_flexCfgs[controller][mbIndex].dlc;
+	if (length > 0u)
+	{
+		(void)memcpy(&msg.data[0], sdu, (size_t)length);
 	}
 
-	/* 先写数据再触发发送：反过来会发出一帧"上一次的数据" */
+	/* 先写数据再触发：反过来会发出一帧上一次的数据 */
 	FlexCanDrv_SetTxMsg(obj, &msg);
 	FlexCanDrv_TransmitMsg(obj, &msg);
+
+	return E_OK;
+}
+
+bool CanAc_IsConfigured(uint8_t controller)
+{
+	return (controller < CAN_CFG_NUM_CHANNELS) ? s_configured[controller] : false;
+}
+
+bool CanAc_GetFaultConf(uint8_t controller, uint8_t *fltConf)
+{
+	FlexCanDrvType *obj = CanAc_GetObj(controller);
+	FlexCanDrv_ErrStatusType st;
+
+	if ((obj == NULL) || (fltConf == NULL))
+	{
+		return false;
+	}
+
+	memset(&st, 0, sizeof(st));
+	FlexCanDrv_GetErrorStatusFlag(obj, &st);
+	*fltConf = (uint8_t)st.fltConfSts;
+
+	return true;
+}
+
+bool CanAc_GetErrorCounters(uint8_t controller, uint16_t *rx, uint16_t *tx)
+{
+	FlexCanDrvType *obj = CanAc_GetObj(controller);
+
+	if ((obj == NULL) || (rx == NULL) || (tx == NULL) || (obj->flexCanReg == NULL))
+	{
+		return false;
+	}
+
+	*rx = (uint16_t)FlexCanReg_GetEcrRxerrcnt(obj->flexCanReg);
+	*tx = (uint16_t)FlexCanReg_GetEcrTxerrcnt(obj->flexCanReg);
+
+	return true;
+}
+
+bool CanAc_SetInterrupts(uint8_t controller, bool enable)
+{
+	FlexCanDrvType *obj = CanAc_GetObj(controller);
+	uint32_t i;
+
+	if (obj == NULL)
+	{
+		return false;
+	}
+
+	/* 只翻转配置上开了中断的邮箱，未用邮箱的掩码位保持关闭 */
+	for (i = 0u; i < (uint32_t)s_flexCfgNum[controller]; i++)
+	{
+		uint32_t regId;
+		uint32_t bit;
+
+		if (!s_flexCfgs[controller][i].intEnable)
+		{
+			continue;
+		}
+		CanAc_MailboxBit(s_flexCfgs[controller][i].msgBufId, &regId, &bit);
+
+		if (enable)
+		{
+			FlexCanReg_SetMsgBufInterruptEnable(obj->flexCanReg, regId, bit);
+		}
+		else
+		{
+			FlexCanReg_SetMsgBufInterruptDisable(obj->flexCanReg, regId, ~bit);
+		}
+	}
+
+	return true;
+}
+
+Std_ReturnType CanAc_SetBaudrate(uint8_t controller, uint32_t baudrate,
+                                 uint8_t samplePoint)
+{
+	/* 本平台 CAN 模块一旦 Configure 过就无法重做时钟/软复位（见 CANAC_INIT_ONCE），
+	 * 运行期改波特率需要完整的控制器重启路径，当前未实现 —— 返回 E_NOT_OK，
+	 * 由上层报 DET，而不是假装成功后继续用旧波特率。 */
+	(void)controller;
+	(void)baudrate;
+	(void)samplePoint;
+
+	return E_NOT_OK;
+}
+
+/* ============================ [ 收发器模式：过渡实现 ] ============================ */
+/*
+ * `CanIf_SetTrcvMode/GetTrcvMode` 按 AUTOSAR 应转调 CanTrcv 驱动；本工程暂无
+ * CanTrcv 模块（SWS_CANTRCV 登记为不支持），由平台直接控制 STB 引脚。
+ * 待 CanTrcv 补齐后，这两个函数整体迁出（见符合性文档 §6）。
+ */
+
+Std_ReturnType CanIf_SetTrcvMode(uint8_t TransceiverId,
+                                 CanTrcv_TrcvModeType TransceiverMode)
+{
+	Std_ReturnType ret = E_OK;
+	const Can_ChannelConfigType *config;
+
+	DET_VALIDATE(TransceiverId < CAN_CONFIG->numOfChannels, 0xF1,
+	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	DET_VALIDATE(TransceiverMode <= CANTRCV_TRCVMODE_NORMAL, 0xF1,
+	             CAN_E_TRANSITION, return E_NOT_OK);
+
+	config = &CAN_CONFIG->channelConfigs[TransceiverId];
+
+#ifdef USE_PORT
+	if (DIO_INVALID_CHANNEL != config->TrcvPinSTB)
+	{
+		if (CANTRCV_TRCVMODE_NORMAL == TransceiverMode)
+		{
+			Dio_WriteChannel(config->TrcvPinSTB,
+			                 config->NormalValueOfTrcvPinSTB);
+		}
+		else
+		{
+			Dio_WriteChannel(config->TrcvPinSTB,
+			                 (~config->NormalValueOfTrcvPinSTB) & STD_HIGH);
+		}
+	}
+#else
+	if (config->TrcvPinSTB < config->numOfCtrlPins)
+	{
+		if (CANTRCV_TRCVMODE_NORMAL == TransceiverMode)
+		{
+			ret = CanAc_WritePin(&config->CtrlPins[config->TrcvPinSTB],
+			                     config->NormalValueOfTrcvPinSTB);
+		}
+		else
+		{
+			ret = CanAc_WritePin(&config->CtrlPins[config->TrcvPinSTB],
+			                     (~config->NormalValueOfTrcvPinSTB) & STD_HIGH);
+		}
+	}
+#endif
+
+	if (E_OK == ret)
+	{
+		config->context->trcvMode = TransceiverMode;
+	}
+
+	return ret;
+}
+
+Std_ReturnType CanIf_GetTrcvMode(uint8_t TransceiverId,
+                                 CanTrcv_TrcvModeType *TransceiverModePtr)
+{
+	DET_VALIDATE(TransceiverId < CAN_CONFIG->numOfChannels, 0xF2,
+	             CAN_E_PARAM_CONTROLLER, return E_NOT_OK);
+	DET_VALIDATE(NULL != TransceiverModePtr, 0xF2, CAN_E_PARAM_POINTER,
+	             return E_NOT_OK);
+
+	*TransceiverModePtr = CAN_CONFIG->channelConfigs[TransceiverId].context->trcvMode;
 
 	return E_OK;
 }
