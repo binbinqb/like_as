@@ -23,11 +23,19 @@
 ## 入口命令
 
 ```powershell
-python tools/flash/flash.py --elf <路径> --run     # CSpyBat 烧写 + 复位运行
+python tools/flash/jlink_flash.py --image App --run        # J-Link SWD 烧写（无需 IAR）
+python tools/flash/jlink_flash.py --image App --boot --run # 首次部署：Boot + App
+python tools/flash/jlink_flash.py --image App --dry-run    # 只打印命令脚本
+python tools/flash/flash.py --elf <路径> --run     # CSpyBat 烧写 + 复位运行（需 IAR）
 python tools/flash/flash.py --boot --run           # 首次部署：Boot + App 一起烧
 python tools/flash/uds_flash.py --elf <路径> --verify   # UDS 刷写
 python tools/flash/boot_accept.py                  # 上板验收（独占串口与 J-Link）
 ```
+
+两条烧写路径的差别只在"谁驱动 Flash 算法"：`flash.py` 用 IAR 的器件描述，
+`jlink_flash.py` 用 J-Link 自带的器件库（`-device CVM0146`，SWD 4 MHz）。
+**镜像必须是 `.s19`**——J-Link Commander 认不出本工程的 `.exe`（实为 ELF），
+会报 `File is of unknown / unsupported format`。
 
 ## 互斥提醒
 

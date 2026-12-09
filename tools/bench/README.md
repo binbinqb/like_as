@@ -63,9 +63,15 @@ python tools/bench/m0_check.py --port COM5      # 启动横幅 + printf + 心跳
 
 ## 前提
 
-固件得先烧进板子：`python tools/flash/flash.py --image App --run`（走 IAR CSpyBat，
-需要本机装 IAR 与器件包，见 `doc/Windows换机搭建手册.md`）。本层不负责烧写，
-只负责验收——烧写与验收分开，失败时才能判断是"没烧对"还是"行为不对"。
+固件得先烧进板子：
+
+```powershell
+python tools/flash/jlink_flash.py --image App --boot --run   # 有 J-Link 即可，不需要 IAR
+python tools/flash/flash.py --image App --boot --run         # 有 IAR 时走 CSpyBat
+```
+
+本层不负责烧写，只负责验收——烧写与验收分开，失败时才能判断是"没烧对"还是
+"行为不对"。
 
 ## 不要做什么
 

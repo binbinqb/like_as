@@ -67,7 +67,7 @@ import serial
 
 from tools.bench._can_keeper import Keeper
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HDR = os.path.join(ROOT, *PROJECT_REL.split("/"), "config", "CanIf_Cfg.h")
 
 # PF → 硬件邮箱号（与 Can_Cfg.c 的 CanHw_MsgCfgs1[] 一致）

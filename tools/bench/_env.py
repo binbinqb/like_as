@@ -4,40 +4,29 @@
 台架脚本都在 `tools/bench/` 下，需要的位置只有三类，集中在这里，避免每个脚本
 各写一份机器路径：
 
-- **J-Link**：优先取环境变量 `JLINK_EXE`，其次 SEGGER 的默认安装位置，最后在
-  `C:\\app\\Jlink` 下按版本号倒序找；
-- **烧写入口**：固定为 `tools/flash/flash.py`；
+- **J-Link**：交给 `tools.common.jlink.find()`（环境变量 → SEGGER 默认位置 →
+  `C:\\app\\Jlink\\<版本>`），台架与烧写共用同一套解析；
+- **烧写入口**：`tools/flash/jlink_flash.py`（J-Link，无需 IAR）；
 - **固件产物**：交给 `tools.common.project.firmware()`，不在台架脚本里拼路径。
 
 @author binbina
 """
 
-import glob
 import os
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tools.common.jlink import find as _find_jlink
 
-_JLINK_CANDIDATES = (
-	r"C:\Program Files\SEGGER\JLink\JLink.exe",
-	r"C:\Program Files (x86)\SEGGER\JLink\JLink.exe",
-)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def jlink():
 	"""返回可用的 JLink.exe；找不到返回 None（调用方负责给出可读错误）。"""
-	env = os.environ.get("JLINK_EXE")
-	if env and os.path.isfile(env):
-		return env
-	for path in _JLINK_CANDIDATES:
-		if os.path.isfile(path):
-			return path
-	hits = sorted(glob.glob(os.path.join(r"C:\app\Jlink", "*", "JLink.exe")), reverse=True)
-	return hits[0] if hits else None
+	return _find_jlink()
 
 
 def flash_script():
 	"""烧写入口的绝对路径。"""
-	return os.path.join(ROOT, "tools", "flash", "flash.py")
+	return os.path.join(ROOT, "tools", "flash", "jlink_flash.py")
 
 
 def firmware(image, filename):
