@@ -9,8 +9,8 @@
  *          `doc/设计评审/CAN协议栈规范符合性与重写方案.md` §2。
  *
  * @note    `Can_Write` 不检查控制器状态：SWS_CAN 明确由 CanIf/CanSM 保证。
- * @note    CanIf 的 `ControllerModeIndication` 回调尚未实现，暂不调用，
- *          待 CanIf 补齐后在本文件接上（见符合性文档 §3）。
+ * @note    模式迁移成功后调用 `CanIf_ControllerModeIndication`（SWS_CANIF_00699），
+ *          由 CanIf 决定转发给 CanSM。
  *
  * @author  binbina
  * @version V2.0.0
@@ -21,6 +21,7 @@
 #include "Can_Priv.h"
 #include "Can_HwCfg.h"
 #include "Det.h"
+#include "CanIf_Can.h"   /* CanIf_ControllerModeIndication：模式变化上报 */
 
 /* ============================ [ 宏 ] ============================ */
 
@@ -145,6 +146,7 @@ Std_ReturnType Can_SetControllerMode(uint8_t controller, Can_ControllerStateType
 			if (E_OK == ret)
 			{
 				CanDrv_SetState(controller, CAN_CS_STARTED);
+				CanIf_ControllerModeIndication(controller, CAN_CS_STARTED);
 			}
 		}
 		break;
@@ -156,6 +158,7 @@ Std_ReturnType Can_SetControllerMode(uint8_t controller, Can_ControllerStateType
 			if (E_OK == ret)
 			{
 				CanDrv_SetState(controller, CAN_CS_STOPPED);
+				CanIf_ControllerModeIndication(controller, CAN_CS_STOPPED);
 			}
 		}
 		break;
@@ -167,6 +170,7 @@ Std_ReturnType Can_SetControllerMode(uint8_t controller, Can_ControllerStateType
 			if (E_OK == ret)
 			{
 				CanDrv_SetState(controller, CAN_CS_SLEEP);
+				CanIf_ControllerModeIndication(controller, CAN_CS_SLEEP);
 			}
 		}
 		break;

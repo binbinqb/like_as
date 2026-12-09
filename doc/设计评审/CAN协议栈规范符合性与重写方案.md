@@ -47,18 +47,17 @@
 
 ## 3 回调矩阵（Can → CanIf）
 
-`CanIf_Can.h` 声明 8 个回调，**实现 3 个**：
+`CanIf_Can.h` 声明 7 个回调，**7 个均已实现**；其中 4 个的上层消费者仍缺失：
 
-| 回调 | 声明 | 实现 | 谁该调 | 判定 |
-|---|---|---|---|---|
-| `CanIf_RxIndication` | ✅ | ✅ | 邮箱 ISR | 保留 |
-| `CanIf_TxConfirmation` | ✅ | ✅ | 邮箱 ISR | 保留 |
-| `CanIf_ControllerBusOff` | ✅ | ✅ | 错误 ISR | 保留 |
-| `CanIf_ControllerModeIndication` | ✅ | ❌ 仅声明 | 状态机迁移完成时 | 重写驱动时接上 |
-| `CanIf_TrcvModeIndication` | ✅ | ❌ 仅声明 | CanTrcv 模式变化 | 补 CanTrcv 时接上 |
-| `CanIf_ControllerErrorStatePassive` | ✅ | ❌ 仅声明 | 错误计数越限 | 补齐（可选） |
-| `CanIf_ErrorNotification` | ✅ | ❌ 仅声明 | 错误中断 | 补齐（可选） |
-| `CanIf_TriggerTransmit` | ✅ | ❌ 仅声明 | PduR 触发发送 | 补齐（按配置类） |
+| 回调 | 实现 | 转发 | 说明 |
+|---|---|---|---|
+| `CanIf_RxIndication` | ✅ | → RX 表回调 | 邮箱 ISR |
+| `CanIf_TxConfirmation` | ✅ | → TX PDU `txConfirm` | 邮箱 ISR |
+| `CanIf_ControllerBusOff` | ✅ | → CanSM | 已接通 |
+| `CanIf_ControllerModeIndication` | ✅ | 待 CanSM 补齐 | 驱动侧已调用（SWS_CANIF_00699） |
+| `CanIf_TrcvModeIndication` | ✅ | 无消费者 | 参数校验后不转发 |
+| `CanIf_ControllerErrorStatePassive` | ✅ | 无 Dem | 参数校验后不转发 |
+| `CanIf_ErrorNotification` | ✅ | 无 Dem | 参数校验后不转发 |
 
 ## 4 CanIf 矩阵（SWS_CANIF，44 个 API）—— 按类归并
 
@@ -67,7 +66,7 @@
 | 核心收发 | `Init`/`Transmit`/`RxIndication`/`TxConfirmation`/`ControllerBusOff`/`Set·GetControllerMode`/`Set·GetPduMode` | 有 | 保留 |
 | 回调 | 见 §3 | 3/8 | 定向补 5 个 |
 | 可选-基础 | `GetVersionInfo`/`EnableBusMirroring`/`SetDynamicTxId`/`MainFunction(_Fast)` | 有 | 保留 |
-| 可选-错误 | `GetControllerErrorState`/`GetController{Rx,Tx}ErrorCounter`/`GetTxConfirmationState`/`DeInit` | 缺 | 按需补 |
+| 可选-错误 | `GetControllerErrorState`/`GetControllerTxErrorCounter`/`GetTxConfirmationState`/`DeInit` | 前两个已实现（转调 Can），其余按需 | 按需补 |
 | 可选-PN/唤醒/时间戳 | `SetTrcvWakeupMode`/`CheckWakeup`/`EnableEgressTimeStamp` 等 30+ | 缺 | 登记不支持 |
 
 ## 5 CanTp 矩阵（SWS_CANTp，11 个 API）
@@ -130,7 +129,8 @@
 | 2026-12-09 | CanAc 重写（单文件）：`CanAc.c` 1549→785 行，按"对象/时钟 → 配置翻译 → 生命周期 → 发送 → 中断 → 查询 → 计数 → 收发器"重排，长函数拆成小 helper（ConfigureFirst/Restart/EnableMailboxIrqs/EnableNvic/StopController），历史证据压缩为文件头四条硬约束；调试仍单独 `CanAcDbg.c`（219 行，Kconfig 可选）；头文件 `CanAc.h`（功能）/`CanAc_Dbg.h`（调试）/`CanAc_Local.h`（内部访问器） | 完成，上板 m2/m14/m19 复验通过 |
 | 2026-12-09 | CanAc 拆分：`CanAc.c`（1549→1186 行）只留配置翻译/启动/发送/ISR/bus-off 查询；调试（快照/探针/状态，219 行）移到 `CanAcDbg.c`，由 Kconfig `CANAC_DEBUG_SUPPORT` 控制编译（默认 y，关闭后文件为空、调用点同宏保护）；平台扩展头按职责拆为 `CanAc.h`（功能：bus-off 统计/实时状态/清零）与 `CanAc_Dbg.h`（调试）；内部访问器收在 `CanAc_Local.h` | 完成，上板 m2/m14 复验通过 |
 | 2026-12-09 | §8 步骤 4：CanTrcv 模块落地（`MODULE_CANTRCV` + `CanTrcv.c` + `config/CanTrcv_Cfg.c/h`），`CanIf_Trcv.c` 按 SWS_CANIF_00358 转调；`CanAc.c` 移除收发器实现与 STB 字段（952→约 880 行），Can 通道配置不再含引脚 | 完成，上板 m2（trcv sleep）/m14/m19 复验通过 |
-| 待办 | §8 步骤 5（CanIf 5 个回调 + `TriggerTransmit`） | 未开始 |
+| 2026-12-09 | §8 步骤 5：CanIf 重写（AS 559 行 → 自研实现）：RX 二分查找 + 主机兜底、TX 池、TX 超时、PDU/控制器模式、镜像、版本；修复 TX 池条件编译写错成 RX 池的既有 bug；补齐 4 个回调与 2 个查询 API（转调 Can）；Can 驱动在模式迁移成功后调用 `CanIf_ControllerModeIndication` | 完成，上板 m2/m10/m12/m14/m19 通过 |
+| 待办 | CanSM 补齐 `CanSM_ControllerModeIndication`（回调转发的最后一个缺口）；Dem 接线（错误事件） | 未开始 |
 | 待办 | 强制回调 `CanIf_ControllerModeIndication` 暂未调用：CanIf 侧只有声明没有实现，调用会链接失败；属步驟 5 范围 | 未开始 |
 
 ## 9 验收矩阵
