@@ -38,13 +38,32 @@ python tools/new_config_tool/tool.py compare
 python tools/new_config_tool/tool.py generate --write
 ```
 
-## 迁移状态（2026-12-09）
+## 第二纵切：CanIf 层
+
+| 项 | 内容 |
+|---|---|
+| 真源 | `project/cvm0146_evb/config/canif.yaml` |
+| 生成物 | `CanIf_Cfg.c/h` 的两个 `@generated` 区块（CAN1 RX 34 条 + TX 13 条） |
+| 特殊点 | CAN1 的 RX 原本由 `can1.dbc` 生成，DBC 不在库；`canif-migrate` 从**入库配置反向提取**成 yaml |
+| 跨层断言 | `canif-check` 校验 TX 的 `hoh/canid/controller` 必须与 `can.yaml` 的 HTH 表一致 |
+| 切换 | `tools/config/sync_canif.py` 改为薄桥（校验 + 转调），不再依赖 GEN/ 与 DBC |
+
+```powershell
+python tools/new_config_tool/tool.py canif-migrate   # 入库配置 -> canif.yaml
+python tools/new_config_tool/tool.py canif-check     # 含跨层 HTH 断言
+python tools/new_config_tool/tool.py canif-compare   # 渲染回读与模型比对
+python tools/new_config_tool/tool.py canif-generate --write
+```
+
+## 迁移状态（2026-12-10）
 
 - [x] 工具骨架、数据模型、校验、渲染器
 - [x] `can.yaml` 生成，与旧 `Can.json` 逐字段一致
 - [x] `Can_Cfg.c` 改由本工具渲染，构建 + 台架通过
 - [x] 旧 `tools/config/sync_can.py` 改为薄桥（校验 + 转调本工具），`config.py sync` 不再走旧注入路径
-- [ ] `canif` 层（第二纵切）
+- [x] `canif` 层（第二纵切）：canif.yaml + 渲染/注入 + 薄桥；生成幂等
+- [ ] CAN0 的 RX 表与手写 shim 收进 canif.yaml（当前仍手写）
+- [ ] 生成物漂移断言（生成物 == 重渲染结果）接进回归
 
 ## 约束
 

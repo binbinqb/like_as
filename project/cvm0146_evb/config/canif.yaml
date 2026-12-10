@@ -1,0 +1,387 @@
+# CanIf 层配置（真源）。
+#
+# 由 tools/new_config_tool 生成 CanIf_Cfg.c/h 的 @generated 区块。
+# 注意：CAN1 的 RX 表原本由 can1.dbc 生成，DBC 不在库；这里是从入库配置反向
+#       提取后的等价数据。后续接矩阵更新时，改这里即可。
+#
+# 字段：
+#   macro        CanIf RX PDU 宏名 / TX PDU 宏名
+#   pduId        编号（RX 从 rxPduIdBase 起；TX 必须 0..N-1 连续）
+#   canid/mask   RX 软件过滤；mask 是 29 位或 11 位原值（不是硬件移位值）
+#   hoh          RX：来源邮箱号（Mirror/诊断用）；TX：HTH 编号（与 Can 层同号）
+#   rxInd/txConfirm  上层回调函数名
+#   pdurMacro    该条走 PduR 时的路由宏（同时决定是否生成 shim）
+#   dbc/short    仅 TX：注释里的 DBC 名与 shim 后缀
+rxPduNum: 58
+
+rxCan1:
+  - macro: CANIF_RX_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1
+    name: EEC1_ELECTRONIC_ENGINE_CONTROLLER_1
+    pduId: 23
+    canid: 0x0CF00400
+    mask: 0x1FFFFFFF
+    hoh: 11
+    rxInd: CanIfCfg_RxPduR_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1
+    pdurMacro: PDUR_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1_RX
+  - macro: CANIF_RX_CAN1_EOI
+    name: EOI
+    pduId: 24
+    canid: 0x0CFD9200
+    mask: 0x1FFFFFFF
+    hoh: 12
+    rxInd: CanIfCfg_RxPduR_CAN1_EOI
+    pdurMacro: PDUR_CAN1_EOI_RX
+  - macro: CANIF_RX_CAN1_TCO1
+    name: TCO1
+    pduId: 25
+    canid: 0x0CFE6CEE
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_TCO1
+    pdurMacro: PDUR_CAN1_TCO1_RX
+  - macro: CANIF_RX_CAN1_ESCL1
+    name: ESCL1
+    pduId: 26
+    canid: 0x10FFB04D
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ESCL1
+    pdurMacro: PDUR_CAN1_ESCL1_RX
+  - macro: CANIF_RX_CAN1_ESCLM_PEPS
+    name: ESCLM_PEPS
+    pduId: 27
+    canid: 0x10FFB24D
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ESCLM_PEPS
+    pdurMacro: PDUR_CAN1_ESCLM_PEPS_RX
+  - macro: CANIF_RX_CAN1_PEPS_ESCLM
+    name: PEPS_ESCLM
+    pduId: 28
+    canid: 0x10FFB634
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_PEPS_ESCLM
+    pdurMacro: PDUR_CAN1_PEPS_ESCLM_RX
+  - macro: CANIF_RX_CAN1_CRASH_NOTIFICATION
+    name: CRASH_NOTIFICATION
+    pduId: 29
+    canid: 0x14F02B54
+    mask: 0x1FFFFFFF
+    hoh: 11
+    rxInd: CanIfCfg_RxPduR_CAN1_CRASH_NOTIFICATION
+    pdurMacro: PDUR_CAN1_CRASH_NOTIFICATION_RX
+  - macro: CANIF_RX_CAN1_ACL
+    name: ACL
+    pduId: 30
+    canid: 0x18EEFF00
+    mask: 0x1FFFFFFF
+    hoh: 10
+    rxInd: CanIfCfg_RxPduR_CAN1_ACL
+    pdurMacro: PDUR_CAN1_ACL_RX
+  - macro: CANIF_RX_CAN1_ERC3
+    name: ERC3
+    pduId: 31
+    canid: 0x18F00000
+    mask: 0x1FFFFFFF
+    hoh: 11
+    rxInd: CanIfCfg_RxPduR_CAN1_ERC3
+    pdurMacro: PDUR_CAN1_ERC3_RX
+  - macro: CANIF_RX_CAN1_ERC1
+    name: ERC1
+    pduId: 32
+    canid: 0x18F0000F
+    mask: 0x1FFFFFFF
+    hoh: 11
+    rxInd: CanIfCfg_RxPduR_CAN1_ERC1
+    pdurMacro: PDUR_CAN1_ERC1_RX
+  - macro: CANIF_RX_CAN1_EBC1_ELECTRONIC_BRAKE_CONTROLLER_1
+    name: EBC1_ELECTRONIC_BRAKE_CONTROLLER_1
+    pduId: 33
+    canid: 0x18F0010B
+    mask: 0x1FFFFFFF
+    hoh: 11
+    rxInd: CanIfCfg_RxPduR_CAN1_EBC1_ELECTRONIC_BRAKE_CONTROLLER_1
+    pdurMacro: PDUR_CAN1_EBC1_ELECTRONIC_BRAKE_CONTROLLER_1_RX
+  - macro: CANIF_RX_CAN1_ETC2
+    name: ETC2
+    pduId: 34
+    canid: 0x18F00503
+    mask: 0x1FFFFFFF
+    hoh: 11
+    rxInd: CanIfCfg_RxPduR_CAN1_ETC2
+    pdurMacro: PDUR_CAN1_ETC2_RX
+  - macro: CANIF_RX_CAN1_DLCC1_DIRECT_LAMP_CONTROL_COMMAND_1
+    name: DLCC1_DIRECT_LAMP_CONTROL_COMMAND_1
+    pduId: 35
+    canid: 0x18FD0700
+    mask: 0x1FFFFFFF
+    hoh: 12
+    rxInd: CanIfCfg_RxPduR_CAN1_DLCC1_DIRECT_LAMP_CONTROL_COMMAND_1
+    pdurMacro: PDUR_CAN1_DLCC1_DIRECT_LAMP_CONTROL_COMMAND_1_RX
+  - macro: CANIF_RX_CAN1_EBC5_ELECTRONIC_BRAKE_CONTROLLER_5
+    name: EBC5_ELECTRONIC_BRAKE_CONTROLLER_5
+    pduId: 36
+    canid: 0x18FDC40B
+    mask: 0x1FFFFFFF
+    hoh: 12
+    rxInd: CanIfCfg_RxPduR_CAN1_EBC5_ELECTRONIC_BRAKE_CONTROLLER_5
+    pdurMacro: PDUR_CAN1_EBC5_ELECTRONIC_BRAKE_CONTROLLER_5_RX
+  - macro: CANIF_RX_CAN1_VDC1_VEHICLE_DYNAMIC_STABILITY_CONTROL_1
+    name: VDC1_VEHICLE_DYNAMIC_STABILITY_CONTROL_1
+    pduId: 37
+    canid: 0x18FE4F0B
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_VDC1_VEHICLE_DYNAMIC_STABILITY_CONTROL_1
+    pdurMacro: PDUR_CAN1_VDC1_VEHICLE_DYNAMIC_STABILITY_CONTROL_1_RX
+  - macro: CANIF_RX_CAN1_DM1_TPMS
+    name: DM1_TPMS
+    pduId: 38
+    canid: 0x18FECA33
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_DM1_TPMS
+    pdurMacro: PDUR_CAN1_DM1_TPMS_RX
+  - macro: CANIF_RX_CAN1_CCVS1_CRUISE_CONTROL_VEHICLE_SPEED_1
+    name: CCVS1_CRUISE_CONTROL_VEHICLE_SPEED_1
+    pduId: 39
+    canid: 0x18FEF100
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_CCVS1_CRUISE_CONTROL_VEHICLE_SPEED_1
+    pdurMacro: PDUR_CAN1_CCVS1_CRUISE_CONTROL_VEHICLE_SPEED_1_RX
+  - macro: CANIF_RX_CAN1_CCVS
+    name: CCVS
+    pduId: 40
+    canid: 0x18FEF121
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_CCVS
+    pdurMacro: PDUR_CAN1_CCVS_RX
+  - macro: CANIF_RX_CAN1_TIRE_CONDITION
+    name: TIRE_CONDITION
+    pduId: 41
+    canid: 0x18FEF433
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_TIRE_CONDITION
+    pdurMacro: PDUR_CAN1_TIRE_CONDITION_RX
+  - macro: CANIF_RX_CAN1_AMB_AMBIENT_CONDITIONS
+    name: AMB_AMBIENT_CONDITIONS
+    pduId: 42
+    canid: 0x18FEF500
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_AMB_AMBIENT_CONDITIONS
+    pdurMacro: PDUR_CAN1_AMB_AMBIENT_CONDITIONS_RX
+  - macro: CANIF_RX_CAN1_PEPS1
+    name: PEPS1
+    pduId: 43
+    canid: 0x18FF0534
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_PEPS1
+    pdurMacro: PDUR_CAN1_PEPS1_RX
+  - macro: CANIF_RX_CAN1_IC_MSG
+    name: IC_MSG
+    pduId: 44
+    canid: 0x18FF0917
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_IC_MSG
+    pdurMacro: PDUR_CAN1_IC_MSG_RX
+  - macro: CANIF_RX_CAN1_DW_STATE
+    name: DW_STATE
+    pduId: 45
+    canid: 0x18FF0CEC
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_DW_STATE
+    pdurMacro: PDUR_CAN1_DW_STATE_RX
+  - macro: CANIF_RX_CAN1_VCU_4
+    name: VCU_4
+    pduId: 46
+    canid: 0x18FF12EF
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_VCU_4
+    pdurMacro: PDUR_CAN1_VCU_4_RX
+  - macro: CANIF_RX_CAN1_ID1
+    name: ID1
+    pduId: 47
+    canid: 0x18FF4C56
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ID1
+    pdurMacro: PDUR_CAN1_ID1_RX
+  - macro: CANIF_RX_CAN1_ID2
+    name: ID2
+    pduId: 48
+    canid: 0x18FF4D56
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ID2
+    pdurMacro: PDUR_CAN1_ID2_RX
+  - macro: CANIF_RX_CAN1_ID3
+    name: ID3
+    pduId: 49
+    canid: 0x18FF4E56
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ID3
+    pdurMacro: PDUR_CAN1_ID3_RX
+  - macro: CANIF_RX_CAN1_PEPS2
+    name: PEPS2
+    pduId: 50
+    canid: 0x18FF7534
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_PEPS2
+    pdurMacro: PDUR_CAN1_PEPS2_RX
+  - macro: CANIF_RX_CAN1_ESCL_NM
+    name: ESCL_NM
+    pduId: 51
+    canid: 0x18FF904D
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ESCL_NM
+    pdurMacro: PDUR_CAN1_ESCL_NM_RX
+  - macro: CANIF_RX_CAN1_EEC3
+    name: EEC3
+    pduId: 52
+    canid: 0x18FFBA19
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_EEC3
+    pdurMacro: PDUR_CAN1_EEC3_RX
+  - macro: CANIF_RX_CAN1_ECC2
+    name: ECC2
+    pduId: 53
+    canid: 0x18FFBC19
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_RxPduR_CAN1_ECC2
+    pdurMacro: PDUR_CAN1_ECC2_RX
+  - macro: CANIF_RX_CAN1_TP_DT
+    name: TP_DT
+    pduId: 54
+    canid: 0x1CEBFF21
+    mask: 0x1FFFFFFF
+    hoh: 8
+    rxInd: CanIfCfg_RxPduR_CAN1_TP_DT
+    pdurMacro: PDUR_CAN1_TP_DT_RX
+  - macro: CANIF_RX_CAN1_TP_CM
+    name: TP_CM
+    pduId: 55
+    canid: 0x1CECFF21
+    mask: 0x1FFFFFFF
+    hoh: 9
+    rxInd: CanIfCfg_RxPduR_CAN1_TP_CM
+    pdurMacro: PDUR_CAN1_TP_CM_RX
+  - macro: CANIF_RX_CAN1_ETC5
+    name: ETC5
+    pduId: 56
+    canid: 0x1CFEC321
+    mask: 0x1FFFFFFF
+    hoh: 13
+    rxInd: CanIfCfg_RxPduR_CAN1_ETC5
+    pdurMacro: PDUR_CAN1_ETC5_RX
+
+tx:
+  - macro: CANIF_TX_HEARTBEAT
+    pduId: 0
+    canid: 0x123
+    hoh: 0
+    controller: 0
+    txConfirm: App_CanIfTxConfirmation
+  - macro: CANIF_TX_EXT_TEST
+    pduId: 1
+    canid: 0x18FF0002
+    hoh: 1
+    controller: 0
+    txConfirm: App_CanIfTxConfirmation
+  - macro: CANIF_TX_CAN1_TEST
+    pduId: 2
+    canid: 0x124
+    hoh: 2
+    controller: 1
+    txConfirm: App_CanIfTxConfirmation
+  - macro: CANIF_TX_DIAG_RESP
+    pduId: 3
+    canid: 0x7E8
+    hoh: 3
+    controller: 0
+    txConfirm: CanIfCfg_DiagTxConfirmation
+  - macro: CANIF_TX_NM
+    pduId: 4
+    canid: 0x500
+    hoh: 4
+    controller: 0
+    txConfirm: CanIfCfg_NmTxConfirmation
+  - macro: CANIF_TX_COM_TEST
+    pduId: 5
+    canid: 0x200
+    hoh: 5
+    controller: 0
+    txConfirm: CanIfCfg_ComTxConfirmation
+  - macro: CANIF_TX_CAN1_LCSF
+    pduId: 6
+    canid: 0x18FE4021
+    hoh: 6
+    controller: 1
+    txConfirm: CanIfCfg_TxPduR_CAN1_LCSF
+    pdurMacro: PDUR_CAN1_BCM_LCSF_TX
+    dbc: BCM_LCSF
+    short: LCSF
+  - macro: CANIF_TX_CAN1_CTRL
+    pduId: 7
+    canid: 0x18FF0C21
+    hoh: 7
+    controller: 1
+    txConfirm: CanIfCfg_TxPduR_CAN1_CTRL
+    pdurMacro: PDUR_CAN1_BCM_CTRL_TX
+    dbc: BCM_Ctrl
+    short: CTRL
+  - macro: CANIF_TX_CAN1_OEL
+    pduId: 8
+    canid: 0xCFDCC21
+    hoh: 8
+    controller: 1
+    txConfirm: CanIfCfg_TxPduR_CAN1_OEL
+    pdurMacro: PDUR_CAN1_BCM_OEL_TX
+    dbc: BCM_OEL
+    short: OEL
+  - macro: CANIF_TX_CAN1_OWW
+    pduId: 9
+    canid: 0x18FDCD21
+    hoh: 9
+    controller: 1
+    txConfirm: CanIfCfg_TxPduR_CAN1_OWW
+    pdurMacro: PDUR_CAN1_BCM_OWW_TX
+    dbc: BCM_OWW
+    short: OWW
+  - macro: CANIF_TX_CAN1_DOOR
+    pduId: 10
+    canid: 0x18FE4E21
+    hoh: 10
+    controller: 1
+    txConfirm: CanIfCfg_TxPduR_CAN1_DOOR
+    pdurMacro: PDUR_CAN1_BCM_DOOR_CTRL_TX
+    dbc: BCM_DoorCtrl
+    short: DOOR
+  - macro: CANIF_TX_CAN1_DM1
+    pduId: 11
+    canid: 0x18FECA21
+    hoh: 11
+    controller: 1
+    txConfirm: CanIfCfg_TxPduR_CAN1_DM1
+    pdurMacro: PDUR_CAN1_BCM_DM1_TX
+    dbc: BCM_DM1
+    short: DM1
+  - macro: CANIF_TX_LED_STATUS
+    pduId: 12
+    canid: 0x772
+    hoh: 12
+    controller: 1
+    txConfirm: App_CanIfTxConfirmation

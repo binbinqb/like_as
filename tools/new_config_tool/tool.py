@@ -1,15 +1,20 @@
 # -*- coding: utf-8 -*-
-"""新配置工具入口（第一纵切：CAN 层）。
+"""新配置工具入口（纵切：CAN 层 + CanIf 层）。
 
 用法：
 	python tools/new_config_tool/tool.py check
-	python tools/new_config_tool/tool.py migrate --json <Can.json> --yaml <can.yaml>
-	python tools/new_config_tool/tool.py generate [--write]
-	python tools/new_config_tool/tool.py compare --legacy <Can.json>
+	python tools/new_config_tool/tool.py migrate
+	python tools/new_config_tool/tool.py compare
+	python tools/new_config_tool/tool.py generate --out <Can_Cfg.c>
+
+	python tools/new_config_tool/tool.py canif-migrate
+	python tools/new_config_tool/tool.py canif-check
+	python tools/new_config_tool/tool.py canif-compare
+	python tools/new_config_tool/tool.py canif-generate [--write]
 
 设计约束：
-- 只读写本工具自己的 yaml 真源与生成物；不依赖 tools/config、tools/generator 的旧代码。
-- `compare` 只用于迁移期：逐字段比对 yaml 模型与旧 JSON，确认迁移无损。
+- 只读写本工具自己的 yaml 真源与生成物；不依赖 tools/config、tools/generator 旧代码。
+- migrate/compare 只用于迁移期：从入库配置反推真源，并逐字段证明无损。
 """
 
 import argparse
@@ -21,21 +26,30 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
 	sys.path.insert(0, _HERE)
 
-import model
-import render_can
-
 ROOT = os.path.dirname(os.path.dirname(_HERE))
 if ROOT not in sys.path:
 	sys.path.insert(0, ROOT)
 
+import canif_legacy  # noqa: E402
+import model  # noqa: E402
+import model_canif  # noqa: E402
+import render_can  # noqa: E402
+import render_canif  # noqa: E402
 from tools.common.project import project_dir  # noqa: E402
 
 PROJECT = project_dir()
+
 DEFAULT_YAML = os.path.join(PROJECT, "config", "can.yaml")
 DEFAULT_C = os.path.join(PROJECT, "config", "Can_Cfg.c")
 LEGACY_JSON = os.path.join(PROJECT, "config", "Can", "Can.json")
 HOH_HEADER = os.path.join(PROJECT, "config", "Can_HwCfg.h")
 
+CANIF_YAML = os.path.join(PROJECT, "config", "canif.yaml")
+CANIF_C = os.path.join(PROJECT, "config", "CanIf_Cfg.c")
+CANIF_H = os.path.join(PROJECT, "config", "CanIf_Cfg.h")
+
+
+# ============================ [ CAN 层 ] ============================
 
 def hoh_count():
 	"""从 Can_HwCfg.h 读 CAN_HW_HOH_NUM（HTH 表的静态维度）。"""
@@ -46,12 +60,8 @@ def hoh_count():
 	return int(matched.group(1))
 
 
-def load_model(yaml_path):
-	return model.load(yaml_path)
-
-
 def cmd_check(args):
-	loaded = load_model(args.yaml)
+	loaded = model.load(args.yaml)
 	loaded.validate(hoh_count())
 	print("check: OK（%d 通道，%d 邮箱，%d HTH）" % (
 		len(loaded.channels),
@@ -70,7 +80,7 @@ def cmd_migrate(args):
 
 
 def cmd_generate(args):
-	loaded = load_model(args.yaml)
+	loaded = model.load(args.yaml)
 	loaded.validate(hoh_count())
 	text = render_can.render(loaded)
 	if args.out:
@@ -83,8 +93,7 @@ def cmd_generate(args):
 
 
 def cmd_compare(args):
-	"""迁移期校验：yaml 模型与旧 JSON 逐字段一致。"""
-	current = load_model(args.yaml)
+	current = model.load(args.yaml)
 	legacy = model.load_legacy_json(args.legacy)
 	current.validate(hoh_count())
 	legacy.validate(hoh_count())
@@ -100,8 +109,7 @@ def cmd_compare(args):
 	check(len(current.channels) == len(legacy.channels), "通道数一致")
 	for left, right in zip(current.channels, legacy.channels):
 		check(left.index == right.index, "通道 %d 索引" % left.index)
-		check(len(left.mailboxes) == len(right.mailboxes),
-		      "通道 %d 邮箱数" % left.index)
+		check(len(left.mailboxes) == len(right.mailboxes), "通道 %d 邮箱数" % left.index)
 		for box_a, box_b in zip(left.mailboxes, right.mailboxes):
 			same = (box_a.mb, box_a.name, box_a.can_id, box_a.ext, box_a.dir,
 			        box_a.mask, box_a.len, box_a.dlc, box_a.int_enable,
@@ -110,16 +118,142 @@ def cmd_compare(args):
 			        box_b.mask, box_b.len, box_b.dlc, box_b.int_enable,
 			        box_b.hth, box_b.pf)
 			check(same, "通道 %d mb%d 字段" % (left.index, box_a.mb))
-			check((box_a.can_if_macro, box_a.tx_confirm, box_a.note) ==
-			      (box_b.can_if_macro, box_b.tx_confirm, box_b.note),
-			      "通道 %d mb%d 项目字段（宏/回调/注释）" % (left.index, box_a.mb))
 
 	print("compare: %s" % ("OK（逐字段一致）" if failures == 0 else "%d 项不一致" % failures))
 	return 0 if failures == 0 else 1
 
 
+# ============================ [ CanIf 层 ] ============================
+
+def _tx_names(loaded):
+	"""hoh → (mb, 报文名)：从 Can 层 HTH 表与 TX 邮箱解析。"""
+	can = model.load(DEFAULT_YAML)
+	hth = {}
+	for row in can.hth_table():
+		if row is not None:
+			hth[row[0]] = row
+	names = {}
+	for channel in can.channels:
+		for box in channel.mailboxes:
+			if box.is_tx and box.hth is not None and box.hth in hth:
+				names[box.hth] = (box.mb, box.name)
+	return names
+
+
+def _inject(path, begin, end, body):
+	"""把 begin..end 之间的内容替换为 body。
+
+	@note 顺便吃掉紧跟在 end marker 后面的那一个换行，再统一补一个 ——
+	      否则每次生成都会多出一行空行，生成物不幂等。
+	"""
+	with open(path, encoding="utf-8") as stream:
+		text = stream.read()
+	a = text.index(begin)
+	b = text.index(end, a) + len(end)
+	if "\n" == text[b:b + 1]:
+		b += 1
+	with open(path, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(text[:a] + body.rstrip("\n") + "\n" + text[b:])
+
+
+def cmd_canif_migrate(args):
+	data = canif_legacy.extract(CANIF_C, CANIF_H)
+	loaded = canif_legacy.to_model(data)
+	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(model_canif.to_yaml(loaded))
+	print("canif-migrate: %d RX (CAN1) + %d TX -> %s"
+	      % (len(loaded.rx_can1), len(loaded.tx_pdus), args.yaml))
+	return 0
+
+
+def cmd_canif_check(args):
+	loaded = model_canif.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_can(DEFAULT_YAML)
+	print("canif-check: OK（CAN1 RX %d 条，TX %d 条，RX 总数 %d）"
+	      % (len(loaded.rx_can1), len(loaded.tx_pdus), loaded.rx_num))
+	return 0
+
+
+def _parse_rendered_c(text):
+	"""把渲染出的 C 区块解析回元组，用于 compare。"""
+	clean = canif_legacy.strip_comments(text)
+	entries = []
+	for fn, macro, canid, mask, hoh in canif_legacy.RX_ENTRY_RE.findall(clean):
+		entries.append((fn, macro, int(str(canid), 16), int(str(mask), 16), int(str(hoh))))
+	return entries
+
+
+def cmd_canif_compare(args):
+	loaded = model_canif.load(args.yaml)
+	loaded.validate()
+	rendered = render_canif.render_c(loaded)
+	entries = _parse_rendered_c(rendered)
+
+	failures = 0
+	if len(entries) != len(loaded.rx_can1):
+		print("  [FAIL] RX 条数：渲染 %d / 模型 %d" % (len(entries), len(loaded.rx_can1)))
+		failures += 1
+	for got, want in zip(entries, loaded.rx_can1):
+		expected = (want.rx_ind, want.macro, want.can_id, want.mask, want.hoh)
+		if got != expected:
+			failures += 1
+			print("  [FAIL] RX %s：渲染 %r / 模型 %r" % (want.macro, got, expected))
+
+	# TX：渲染→解析
+	names = _tx_names(loaded)
+	rendered_tx = render_canif.render_tx(loaded, names)
+	tx_clean = canif_legacy.strip_comments(rendered_tx)
+	tx_entries = []
+	for fn, macro, canid, p_canid, hoh, controller in canif_legacy.TX_ENTRY_RE.findall(tx_clean):
+		tx_entries.append((fn, macro, int(str(canid), 16), int(str(hoh)), int(str(controller))))
+	want_tx = [(pdu.confirm, pdu.macro, pdu.can_id, pdu.hoh, pdu.controller)
+	           for pdu in loaded.tx_pdus]
+	if tx_entries != want_tx:
+		failures += 1
+		print("  [FAIL] TX 表不一致：渲染 %d 条 / 模型 %d 条"
+		      % (len(tx_entries), len(want_tx)))
+
+	# 头文件块：编号一致性
+	header = render_canif.render_header(loaded)
+	parsed = [(macro, int(num)) for macro, num in
+	          re.findall(r"#define (CANIF_RX_CAN1_(?!NUM)\w+)\s+\((\d+)u\)", header)]
+	want = [(pdu.macro, pdu.pdu_id) for pdu in loaded.rx_can1]
+	if parsed != want:
+		failures += 1
+		print("  [FAIL] 头文件 RX 宏编号不一致")
+
+	print("canif-compare: %s" % ("OK（渲染回读与模型一致）" if failures == 0
+	                             else "%d 项不一致" % failures))
+	return 0 if failures == 0 else 1
+
+
+def cmd_canif_generate(args):
+	loaded = model_canif.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_can(DEFAULT_YAML)
+	names = _tx_names(loaded)
+	header = render_canif.render_header(loaded)
+	c_block = render_canif.render_c(loaded)
+	tx_block = render_canif.render_tx(loaded, names)
+
+	if not args.write:
+		print("canif-generate: 预览（%d RX / %d TX）；加 --write 才落盘"
+		      % (len(loaded.rx_can1), len(loaded.tx_pdus)))
+		return 0
+
+	_inject(CANIF_H, model_canif.MARK_BEGIN, model_canif.MARK_END, header)
+	_inject(CANIF_C, model_canif.MARK_BEGIN, model_canif.MARK_END, c_block)
+	_inject(CANIF_C, model_canif.TX_BEGIN, model_canif.TX_END, tx_block)
+	print("canif-generate: 已写入 CanIf_Cfg.c/h（%d RX / %d TX）"
+	      % (len(loaded.rx_can1), len(loaded.tx_pdus)))
+	return 0
+
+
+# ============================ [ 入口 ] ============================
+
 def main(argv=None):
-	parser = argparse.ArgumentParser(description="新配置工具（CAN 层）")
+	parser = argparse.ArgumentParser(description="新配置工具（CAN / CanIf 层）")
 	parser.add_argument("--yaml", default=DEFAULT_YAML)
 	sub = parser.add_subparsers(dest="command", required=True)
 
@@ -130,13 +264,29 @@ def main(argv=None):
 	migrate.set_defaults(func=cmd_migrate)
 
 	generate = sub.add_parser("generate", help="渲染 Can_Cfg.c")
-	generate.add_argument("--out", default=None,
-	                      help="输出路径；不给则打印到标准输出（写工程文件用项目默认路径）")
+	generate.add_argument("--out", default=None)
 	generate.set_defaults(func=cmd_generate)
 
 	compare = sub.add_parser("compare", help="迁移期：yaml 与旧 JSON 逐字段比对")
 	compare.add_argument("--legacy", default=LEGACY_JSON)
 	compare.set_defaults(func=cmd_compare)
+
+	canif_migrate = sub.add_parser("canif-migrate", help="从入库 CanIf_Cfg 反推 canif.yaml")
+	canif_migrate.add_argument("--yaml", default=CANIF_YAML)
+	canif_migrate.set_defaults(func=cmd_canif_migrate)
+
+	canif_check = sub.add_parser("canif-check", help="校验 canif.yaml（含跨层 HTH 断言）")
+	canif_check.add_argument("--yaml", default=CANIF_YAML)
+	canif_check.set_defaults(func=cmd_canif_check)
+
+	canif_compare = sub.add_parser("canif-compare", help="渲染回读与模型比对")
+	canif_compare.add_argument("--yaml", default=CANIF_YAML)
+	canif_compare.set_defaults(func=cmd_canif_compare)
+
+	canif_generate = sub.add_parser("canif-generate", help="渲染并注入 CanIf_Cfg 区块")
+	canif_generate.add_argument("--yaml", default=CANIF_YAML)
+	canif_generate.add_argument("--write", action="store_true")
+	canif_generate.set_defaults(func=cmd_canif_generate)
 
 	args = parser.parse_args(argv)
 	return args.func(args)

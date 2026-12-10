@@ -341,11 +341,10 @@ static const CanIf_RxPduType CanIf_RxPdus_CAN0[] = {
  *          `CanIf_RxDispatch()` 是按 `ControllerId` 选表后各自二分的。
  */
 /* @generated BEGIN: CAN1 real matrix */
-/* ---- PduR 回调 shim（M22）----
+/* ---- PduR 回调 shim（CAN1）----
  *
- * 每条报文一个：`CanIf_RxPduType` / `CanIf_TxPduType` 只有函数指针、
- * 没有 context 字段，所以 pathId 只能靠「每条一个函数」带进去。
- * 先调 App 的统计回调再进 PduR —— 统计是 `!k` / `!b` 的数据源。
+ * 每条报文一个：`CanIf_TxPduType` 只有函数指针，pathId 只能靠
+ * 「每条一个函数」带进去。先调 App 统计回调，再进 PduR。
  */
 static void CanIfCfg_TxPduR_CAN1_LCSF(PduIdType TxPduId, Std_ReturnType result)
 {
@@ -378,6 +377,9 @@ static void CanIfCfg_TxPduR_CAN1_DM1(PduIdType TxPduId, Std_ReturnType result)
 	PduR_CanIfTxConfirmation((PduIdType)PDUR_CAN1_BCM_DM1_TX, result);
 } /* BCM_DM1 → CANIF_TX_CAN1_DM1 */
 
+/* ---- PduR 接收 shim（CAN1）----
+ * 先喂 `!k` 的 pdu 计数（M19 判据），再交给 PduR。
+ */
 static void CanIfCfg_RxPduR_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1(PduIdType RxPduId, const PduInfoType *PduInfoPtr)
 {
 	App_CanIfRxIndication(RxPduId, PduInfoPtr);   /* `!k` 的 pdu 计数（M19 判据） */
@@ -791,6 +793,10 @@ static const CanIf_RxPduType CanIf_RxPdus_CAN1[] = {
 };
 /* @generated END: CAN1 real matrix */
 
+
+
+
+
 /* ============================ [ TX PDU 表 ] ============================ */
 
 /**
@@ -813,13 +819,13 @@ static const CanIf_TxPduType CanIf_TxPdus[] = {
 	/* HTH1  · CAN0 mb3  · 0x18FF0002 EXT_TX */
 	{
 		App_CanIfTxConfirmation,      /* txConfirm */
-		CANIF_TX_EXT_TEST,    /* txPduId（canIfMacro） */
-		0x18FF0002u, /* canid */
+		CANIF_TX_EXT_TEST,   /* txPduId（canIfMacro） */
+		0x18FF0002u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		1u,         /* hoh：HTH 1 */
 		CANIF_CHL_CAN0,                 /* ControllerId */
 	},
-	/* HTH2  · CAN1 mb0  · 0x124 TEST_TX */
+	/* HTH2  · CAN1 mb0  · 0x124 CANIF_TX_CAN1_TEST */
 	{
 		App_CanIfTxConfirmation,      /* txConfirm */
 		CANIF_TX_CAN1_TEST,   /* txPduId（canIfMacro） */
@@ -828,98 +834,102 @@ static const CanIf_TxPduType CanIf_TxPdus[] = {
 		2u,         /* hoh：HTH 2 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH3  · CAN0 mb4  · 0x7E8 DIAG_RESP */
+	/* HTH3  · CAN0 mb0  · 0x7E8 CANIF_TX_DIAG_RESP */
 	{
-		CanIfCfg_DiagTxConfirmation,  /* txConfirm */
+		CanIfCfg_DiagTxConfirmation,      /* txConfirm */
 		CANIF_TX_DIAG_RESP,   /* txPduId（canIfMacro） */
 		0x7E8u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		3u,         /* hoh：HTH 3 */
 		CANIF_CHL_CAN0,                 /* ControllerId */
 	},
-	/* HTH4  · CAN0 mb11 · 0x500 NM_TX */
+	/* HTH4  · CAN0 mb0  · 0x500 CANIF_TX_NM */
 	{
-		CanIfCfg_NmTxConfirmation,    /* txConfirm */
-		CANIF_TX_NM,          /* txPduId（canIfMacro） */
+		CanIfCfg_NmTxConfirmation,      /* txConfirm */
+		CANIF_TX_NM,   /* txPduId（canIfMacro） */
 		0x500u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		4u,         /* hoh：HTH 4 */
 		CANIF_CHL_CAN0,                 /* ControllerId */
 	},
-	/* HTH5  · CAN0 mb13 · 0x200 COM_TX */
+	/* HTH5  · CAN0 mb0  · 0x200 CANIF_TX_COM_TEST */
 	{
-		CanIfCfg_ComTxConfirmation,   /* txConfirm */
-		CANIF_TX_COM_TEST,    /* txPduId（canIfMacro） */
+		CanIfCfg_ComTxConfirmation,      /* txConfirm */
+		CANIF_TX_COM_TEST,   /* txPduId（canIfMacro） */
 		0x200u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		5u,         /* hoh：HTH 5 */
 		CANIF_CHL_CAN0,                 /* ControllerId */
 	},
-	/* HTH6  · CAN1 mb2  · 0x18FE4021 TX_LCSF */
+	/* HTH6  · CAN1 mb0  · 0x18FE4021 CANIF_TX_CAN1_LCSF */
 	{
-		CanIfCfg_TxPduR_CAN1_LCSF,    /* txConfirm */
+		CanIfCfg_TxPduR_CAN1_LCSF,      /* txConfirm */
 		CANIF_TX_CAN1_LCSF,   /* txPduId（canIfMacro） */
-		0x18FE4021u, /* canid */
+		0x18FE4021u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		6u,         /* hoh：HTH 6 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH7  · CAN1 mb3  · 0x18FF0C21 TX_CTRL */
+	/* HTH7  · CAN1 mb0  · 0x18FF0C21 CANIF_TX_CAN1_CTRL */
 	{
-		CanIfCfg_TxPduR_CAN1_CTRL,    /* txConfirm */
+		CanIfCfg_TxPduR_CAN1_CTRL,      /* txConfirm */
 		CANIF_TX_CAN1_CTRL,   /* txPduId（canIfMacro） */
-		0x18FF0C21u, /* canid */
+		0x18FF0C21u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		7u,         /* hoh：HTH 7 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH8  · CAN1 mb4  · 0xCFDCC21 TX_OEL */
+	/* HTH8  · CAN1 mb0  · 0xCFDCC21 CANIF_TX_CAN1_OEL */
 	{
-		CanIfCfg_TxPduR_CAN1_OEL,     /* txConfirm */
-		CANIF_TX_CAN1_OEL,    /* txPduId（canIfMacro） */
-		0xCFDCC21u,  /* canid */
+		CanIfCfg_TxPduR_CAN1_OEL,      /* txConfirm */
+		CANIF_TX_CAN1_OEL,   /* txPduId（canIfMacro） */
+		0xCFDCC21u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		8u,         /* hoh：HTH 8 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH9  · CAN1 mb5  · 0x18FDCD21 TX_OWW */
+	/* HTH9  · CAN1 mb0  · 0x18FDCD21 CANIF_TX_CAN1_OWW */
 	{
-		CanIfCfg_TxPduR_CAN1_OWW,     /* txConfirm */
-		CANIF_TX_CAN1_OWW,    /* txPduId（canIfMacro） */
-		0x18FDCD21u, /* canid */
+		CanIfCfg_TxPduR_CAN1_OWW,      /* txConfirm */
+		CANIF_TX_CAN1_OWW,   /* txPduId（canIfMacro） */
+		0x18FDCD21u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
 		9u,         /* hoh：HTH 9 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH10 · CAN1 mb6  · 0x18FE4E21 TX_DOOR */
+	/* HTH10 · CAN1 mb0  · 0x18FE4E21 CANIF_TX_CAN1_DOOR */
 	{
-		CanIfCfg_TxPduR_CAN1_DOOR,    /* txConfirm */
+		CanIfCfg_TxPduR_CAN1_DOOR,      /* txConfirm */
 		CANIF_TX_CAN1_DOOR,   /* txPduId（canIfMacro） */
-		0x18FE4E21u, /* canid */
+		0x18FE4E21u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
-		10u,        /* hoh：HTH 10 */
+		10u,         /* hoh：HTH 10 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH11 · CAN1 mb7  · 0x18FECA21 TX_DM1 */
+	/* HTH11 · CAN1 mb0  · 0x18FECA21 CANIF_TX_CAN1_DM1 */
 	{
-		CanIfCfg_TxPduR_CAN1_DM1,     /* txConfirm */
-		CANIF_TX_CAN1_DM1,    /* txPduId（canIfMacro） */
-		0x18FECA21u, /* canid */
+		CanIfCfg_TxPduR_CAN1_DM1,      /* txConfirm */
+		CANIF_TX_CAN1_DM1,   /* txPduId（canIfMacro） */
+		0x18FECA21u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
-		11u,        /* hoh：HTH 11 */
+		11u,         /* hoh：HTH 11 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
-	/* HTH12 · CAN1 mb15 · 0x772 LED_STATUS */
+	/* HTH12 · CAN1 mb0  · 0x772 CANIF_TX_LED_STATUS */
 	{
 		App_CanIfTxConfirmation,      /* txConfirm */
-		CANIF_TX_LED_STATUS,  /* txPduId（canIfMacro） */
+		CANIF_TX_LED_STATUS,   /* txPduId（canIfMacro） */
 		0x772u,      /* canid */
 		NULL,        /* p_canid：固定 ID */
-		12u,        /* hoh：HTH 12 */
+		12u,         /* hoh：HTH 12 */
 		CANIF_CHL_CAN1,                 /* ControllerId */
 	},
 };
 /* @generated END: CanIf TX PDUs */
+
+
+
+
 
 /* ============================ [ 控制器 ] ============================ */
 
