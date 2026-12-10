@@ -11,10 +11,6 @@ src/infras/common/include/Std_Types.h
 src/infras/communication/CanNm/CanNm.c
 src/infras/communication/CanNm/CanNm_Priv.h
 src/infras/communication/CanNm/include/CanNm.h
-src/infras/communication/CanSM/CanSM.c
-src/infras/communication/CanSM/CanSM_Priv.h
-src/infras/communication/CanSM/include/CanSM.h
-src/infras/communication/CanSM/include/CanSM_CanIf.h
 src/infras/communication/Com/Com.c
 src/infras/communication/Com/Com_Priv.h
 src/infras/communication/Com/include/Com.h

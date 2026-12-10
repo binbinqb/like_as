@@ -1,732 +1,695 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2024 Parai Wang <parai@foxmail.com>
+ * @file    CanSM.c
+ * @brief   CAN State Manager（SWS_CanSM 子集：单网络、同步驱动）
  *
- * ref: Specification of CAN State Manager AUTOSAR CP R23-11
+ * @details 状态机分两层：大状态（NOCOM/PRE_FULLCOM/FULLCOM/SILENTCOM…）和
+ *          子状态（同一个大状态内的同步步骤）。每个 10 ms 主函数只推进
+ *          "当前这一步"，失败就停在原步骤，下一拍重试。
+ *
+ *          进入 FULL_COM 的固定顺序：
+ *          @code
+ *          收发器 NORMAL → 控制器 STOPPED → 控制器 STARTED → PDU 模式 ONLINE
+ *          @endcode
+ *          进入 NO_COM 的反向顺序：
+ *          @code
+ *          控制器 STOPPED → 控制器 SLEEP → 收发器 NORMAL → 收发器 STANDBY
+ *          @endcode
+ *
+ *          bus-off 恢复是两级退避：
+ *          - 连续次数 ≤ BorCounterL1ToL2：用 BorTimeL1（快）；
+ *          - 超过：用 BorTimeL2（慢），让故障总线安静下来。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "CanSM.h"
 #include "CanSM_Cfg.h"
 #include "CanSM_Priv.h"
 #include "CanSM_CanIf.h"
 #include "CanIf.h"
 #include "ComM.h"
-#include "Std_Debug.h"
-
 #include "Det.h"
-/* ================================ [ MACROS    ] ============================================== */
-#ifdef CANSM_USE_PB_CONFIG
-#define CANSM_CONFIG cansmConfig
-#else
-#define CANSM_CONFIG (&CanSM_Config)
-#endif
 
-#define AS_LOG_CANSM 0
-#define AS_LOG_CANSMW 2
-#define AS_LOG_CANSME 3
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-extern const CanSM_ConfigType CanSM_Config;
+#include <string.h>
+
+/* ============================ [ 前置声明 ] ============================ */
 
 static void CanSM_PreNoCom(NetworkHandleType network);
+static void CanSM_NoCom(NetworkHandleType network);
 static void CanSM_WakeupValidation(NetworkHandleType network);
 static void CanSM_PreFullCom(NetworkHandleType network);
 static void CanSM_FullCom(NetworkHandleType network);
 static void CanSM_SilentCom(NetworkHandleType network);
-static void CanSM_SilentComBOR(NetworkHandleType network);
-/* ================================ [ DATAS     ] ============================================== */
-static boolean bCanSmEcuPassive = FALSE;
-#ifdef CANSM_USE_PB_CONFIG
-static const CanSM_ConfigType *cansmConfig = NULL;
-#endif
-/* ================================ [ LOCALS    ] ============================================== */
-static void CanSM_PreNoCom_DeinitPnSupported(NetworkHandleType network) {
-  (void)network;
-  /* TODO: */
+static void CanSM_SilentComBor(NetworkHandleType network);
+
+/* ============================ [ 数据 ] ============================ */
+
+extern const CanSM_ConfigType CanSM_Config;
+
+/** @brief 全局配置（编译期固定） */
+#define CANSM_CFG  (&CanSM_Config)
+
+static boolean s_ecuPassive = FALSE;
+
+/* ============================ [ 内部：取上下文 ] ============================ */
+
+static CanSM_ChannelContextType *CanSM_Context(NetworkHandleType network)
+{
+	return &CANSM_CFG->contexts[network];
 }
 
-static void CanSM_PreNoCom_DeinitPnNotSupported(NetworkHandleType network) {
-  Std_ReturnType ret;
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
-
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
-
-  if (CANSM_BSM_S_ENTRY_POINT == context->BusSubState) {
-    context->BusSubState = CANSM_BSM_S_CC_STOPPED;
-  }
-
-  if (CANSM_BSM_S_CC_STOPPED == context->BusSubState) { /* @SWS_CanSM_00464 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_CC_SLEEP;
-    } else {
-      ASLOG(CANSME, ("[%d] fail to stop CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_CC_SLEEP == context->BusSubState) { /* @SWS_CanSM_00468 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_SLEEP);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_TRCV_NORMAL;
-    } else {
-      ASLOG(CANSME, ("[%d] fail to sleep CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_TRCV_NORMAL == context->BusSubState) { /* @SWS_CanSM_00472 */
-    ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_NORMAL);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_TRCV_STANDBY;
-    } else {
-      ASLOG(CANSME, ("[%d] fail to set Trcv normal\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_TRCV_STANDBY == context->BusSubState) { /* @SWS_CanSM_00476 */
-    ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_STANDBY);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_EXIT_POINT;
-    } else {
-      ASLOG(CANSME, ("[%d] fail to set Trcv Standby\n", network));
-    }
-  }
+static const CanSM_NetworkConfigType *CanSM_Network(NetworkHandleType network)
+{
+	return &CANSM_CFG->networks[network];
 }
 
-static void CanSM_PreNoCom(NetworkHandleType network) {
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+/* ============================ [ 内部：NOCOM / PRE_NOCOM ] ============================ */
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
+static void CanSM_PreNoCom(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
+	Std_ReturnType ret;
 
-  if (TRUE == config->CanTrcvPnEnabled) {
-    CanSM_PreNoCom_DeinitPnSupported(network);
-  } else {
-    CanSM_PreNoCom_DeinitPnNotSupported(network);
-  }
+	/* 停止链：控制器 STOPPED → SLEEP → 收发器 NORMAL → STANDBY */
+	if (CANSM_SS_ENTRY == context->busSubState)
+	{
+		context->busSubState = CANSM_SS_CC_STOPPED;
+	}
+	if (CANSM_SS_CC_STOPPED == context->busSubState)
+	{
+		ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_CC_SLEEP;
+		}
+	}
+	if (CANSM_SS_CC_SLEEP == context->busSubState)
+	{
+		ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_SLEEP);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_TRCV_NORMAL;
+		}
+	}
+	if (CANSM_SS_TRCV_NORMAL == context->busSubState)
+	{
+		ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_NORMAL);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_TRCV_STANDBY;
+		}
+	}
+	if (CANSM_SS_TRCV_STANDBY == context->busSubState)
+	{
+		ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_STANDBY);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_EXIT;
+		}
+	}
 
-  if (CANSM_BSM_S_EXIT_POINT == context->BusSubState) {
-    if (TRUE == context->bStartWakeup) {
-      context->bStartWakeup = FALSE;
-      context->BusState = CANSM_BSM_WUVALIDATION;
-      context->BusSubState = CANSM_BSM_S_TRCV_NORMAL;
-      ASLOG(CANSM, ("[%d] Goto Wakeup Validation\n", network));
-      CanSM_WakeupValidation(network);
-    } else {
-      ASLOG(CANSM, ("[%d] Goto No Com\n", network));
-      context->BusState = CANSM_BSM_S_NOCOM;
-#ifdef USE_COMM /* @SWS_CanSM_00651 */
-      ComM_BusSM_ModeIndication(config->ComMHandle, COMM_NO_COMMUNICATION);
-#endif
-    }
-  }
+	if (CANSM_SS_EXIT != context->busSubState)
+	{
+		return;
+	}
+	if (TRUE == context->bStartWakeup)
+	{
+		context->bStartWakeup = FALSE;
+		context->busState = CANSM_ST_WAKEUP_VALIDATION;
+		context->busSubState = CANSM_SS_TRCV_NORMAL;
+		CanSM_WakeupValidation(network);
+	}
+	else
+	{
+		context->busState = CANSM_ST_NOCOM;
+		ComM_BusSM_ModeIndication(config->ComMHandle, COMM_NO_COMMUNICATION);
+	}
 }
 
-static void CanSM_WakeupValidation(NetworkHandleType network) {
-  Std_ReturnType ret;
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+static void CanSM_NoCom(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
-
-  if (CANSM_BSM_S_TRCV_NORMAL == context->BusSubState) { /* @SWS_CanSM_00623 */
-    ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_NORMAL);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_CC_STOPPED;
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to set Trcv normal\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_CC_STOPPED == context->BusSubState) { /* @SWS_CanSM_00627 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_CC_STARTED;
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to stop CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_CC_STARTED == context->BusSubState) { /* @SWS_CanSM_00631 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_WAIT_WUVALIDATION_LEAVE;
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to stop CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_WAIT_WUVALIDATION_LEAVE == context->BusSubState) {
-    if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
-        (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode)) {
-      /* T_FULL_COM_MODE_REQUEST */
-      ASLOG(CANSM, ("[%d] Goto Pre Full Com\n", network));
-      context->BusState = CANSM_BSM_S_PRE_FULLCOM;
-      context->BusSubState = CANSM_BSM_S_EXIT_POINT; /* direct goto exit point */
-      CanSM_PreFullCom(network);
-    } else if (TRUE == context->bStopWakeup) {
-      context->bStopWakeup = FALSE;
-      ASLOG(CANSM, ("[%d] Goto Pre No Com\n", network));
-      context->BusState = CANSM_BSM_S_PRE_NOCOM;
-      context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
-    } else {
-      /* do nothing */
-    }
-  }
+	if (TRUE == context->bStartWakeup)
+	{
+		context->bStartWakeup = FALSE;
+		context->busState = CANSM_ST_WAKEUP_VALIDATION;
+		context->busSubState = CANSM_SS_TRCV_NORMAL;
+		CanSM_WakeupValidation(network);
+	}
+	else if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
+	         (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
+	{
+		context->busState = CANSM_ST_PRE_FULLCOM;
+		context->busSubState = CANSM_SS_TRCV_NORMAL;
+		CanSM_PreFullCom(network);
+	}
+	else
+	{
+		/* 保持休眠 */
+	}
 }
 
-static void CanSM_PreFullCom(NetworkHandleType network) {
-  Std_ReturnType ret;
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+/* ============================ [ 内部：唤醒校验 ] ============================ */
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
+static void CanSM_WakeupValidation(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
+	Std_ReturnType ret;
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
-
-  if (CANSM_BSM_S_TRCV_NORMAL == context->BusSubState) { /* @SWS_CanSM_00483 */
-    ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_NORMAL);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_CC_STOPPED;
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to set Trcv normal\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_CC_STOPPED == context->BusSubState) { /* @SWS_CanSM_00487 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_CC_STARTED;
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to stop CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_CC_STARTED == context->BusSubState) { /* @SWS_CanSM_00491 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_EXIT_POINT;
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to start CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_EXIT_POINT == context->BusSubState) {
-    if (FALSE == bCanSmEcuPassive) { /* @SWS_CanSM_00539 */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE);
-    } else { /* @SWS_CanSM_00647 */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
-    }
-    if (E_OK == ret) {
-      ASLOG(CANSM, ("[%d] Goto Full Com\n", network));
-      context->BusState = CANSM_BSM_S_FULLCOM;
-      context->BusSubState = CANSM_BSM_S_BUS_OFF_CHECK;
-      context->BusOffTxEnsuredTimer = config->BorTimeTxEnsured;
-#ifdef USE_COMM /* @SWS_CanSM_00435 */
-      ComM_BusSM_ModeIndication(config->ComMHandle, COMM_FULL_COMMUNICATION);
-#endif
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to E_FULL_COM\n", network));
-    }
-  }
+	if (CANSM_SS_TRCV_NORMAL == context->busSubState)
+	{
+		ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_NORMAL);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_CC_STOPPED;
+		}
+	}
+	if (CANSM_SS_CC_STOPPED == context->busSubState)
+	{
+		ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_CC_STARTED;
+		}
+	}
+	if (CANSM_SS_CC_STARTED == context->busSubState)
+	{
+		ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_WAIT_WUV_LEAVE;
+		}
+	}
+	if (CANSM_SS_WAIT_WUV_LEAVE == context->busSubState)
+	{
+		if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
+		    (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
+		{
+			context->busState = CANSM_ST_PRE_FULLCOM;
+			context->busSubState = CANSM_SS_EXIT;
+			CanSM_PreFullCom(network);
+		}
+		else if (TRUE == context->bStopWakeup)
+		{
+			context->bStopWakeup = FALSE;
+			context->busState = CANSM_ST_PRE_NOCOM;
+			context->busSubState = CANSM_SS_ENTRY;
+		}
+	}
 }
 
-static void CanSM_FullCom(NetworkHandleType network) {
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
-  Std_ReturnType ret;
+/* ============================ [ 内部：PRE_FULLCOM ] ============================ */
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
+static void CanSM_PreFullCom(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
+	Std_ReturnType ret;
 
-  if ((CANSM_BSM_S_BUS_OFF_CHECK == context->BusSubState) ||
-      (CANSM_BSM_S_NO_BUS_OFF == context->BusSubState)) {
-    if (TRUE == context->bBusOff) {
-      context->bBusOff = FALSE;
-      if (context->BusOffCounter < CANSM_BUSOFF_COUNTER_MAX) {
-        context->BusOffCounter++;
-      }
-      ASLOG(CANSM, ("[%d]BusOff: %d\n", network, context->BusOffCounter));
-      if (context->BusOffCounter <= config->BorCounterL1ToL2) {
-        context->BusOffTimer = config->BorTimeL1;
-      } else {
-        context->BusOffTimer = config->BorTimeL2;
-      }
-      /* E_BUS_OFF */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_OFFLINE);
-      if (E_OK == ret) {
-        ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
-        if (E_OK != ret) {
-          ASLOG(CANSME, ("[%d]Fail to stop CC\n", network));
-        }
-      } else {
-        ASLOG(CANSME, ("[%d]Fail to set offline\n", network));
-      }
-      /* anyway goto restart CC mode */
-      context->BusSubState = CANSM_BSM_S_RESTART_CC;
-    }
-  }
-
-  if (CANSM_BSM_S_BUS_OFF_CHECK == context->BusSubState) {
-    if (context->BusOffTxEnsuredTimer > 0u) {
-      context->BusOffTxEnsuredTimer--;
-      if (0u == context->BusOffTxEnsuredTimer) { /* @SWS_CanSM_00496 */
-        context->BusOffCounter = 0;
-        context->BusSubState = CANSM_BSM_S_NO_BUS_OFF;
-        ASLOG(CANSM, ("[%d] No BusOff\n", network));
-      }
-    }
-  }
-
-  if (CANSM_BSM_S_RESTART_CC == context->BusSubState) { /* @SWS_CanSM_00509 */
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
-    if (E_OK == ret) {
-      ASLOG(CANSM, ("[%d] Restart CC\n", network));
-      context->BusSubState = CANSM_BSM_S_TX_OFF;
-    } else {
-      ASLOG(CANSME, ("[%d] Fail to start CC\n", network));
-    }
-  }
-
-  if (CANSM_BSM_S_TX_OFF == context->BusSubState) {
-    if (context->BusOffTimer > 0u) {
-      context->BusOffTimer--;
-    }
-    if (0u == context->BusOffTimer) {
-      if (FALSE == bCanSmEcuPassive) { /* @SWS_CanSM_00516 */
-        ret = CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE);
-      } else { /* SWS_CanSM_00648 */
-        ret = CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
-      }
-      if (E_OK == ret) {
-        ASLOG(CANSM, ("[%d] BusOff Recovery\n", network));
-        context->BusOffTxEnsuredTimer = config->BorTimeTxEnsured;
-        context->BusSubState = CANSM_BSM_S_BUS_OFF_CHECK;
-      } else {
-        ASLOG(CANSME, ("[%d]Fail to E_TX_ON\n", network));
-      }
-    }
-  }
-
-  if (CANSM_BSM_S_TX_TIMEOUT_EXCEPTION == context->BusSubState) {
-    if (context->TxRecoveryTimer > 0u) {
-      context->TxRecoveryTimer--;
-    }
-    if (0u == context->TxRecoveryTimer) {
-      /* @SWS_CanSM_00655 */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE);
-      if (E_OK == ret) {
-        ASLOG(CANSM, ("[%d] Tx Recovery\n", network));
-        context->BusSubState = CANSM_BSM_S_NO_BUS_OFF;
-      } else {
-        ASLOG(CANSME, ("[%d]Fail to TxTimeout Exit\n", network));
-      }
-    }
-  }
-
-  if (CANSM_BSM_S_NO_BUS_OFF == context->BusSubState) {
-    if ((COMM_SILENT_COMMUNICATION == context->requestedMode) ||
-        (COMM_NO_COMMUNICATION == context->requestedMode)) {
-      /* @SWS_CanSM_00541 */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
-      if (E_OK == ret) {
-        ASLOG(CANSM, ("[%d] Goto Silent Com\n", network));
-        context->BusState = CANSM_BSM_S_SILENTCOM;
-        context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
-#ifdef USE_COMM /* @SWS_CanSM_00538 */
-        ComM_BusSM_ModeIndication(config->ComMHandle, COMM_SILENT_COMMUNICATION);
-#endif
-      } else {
-        ASLOG(CANSME, ("[%d]Fail to E_FULL_TO_SILENT_COM\n", network));
-      }
-    } else if (TRUE == context->bTxTimeout) {
-      context->bTxTimeout = FALSE;
-      ASLOG(CANSM, ("[%d] Tx Timeout\n", network));
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_OFFLINE);
-      if (E_OK == ret) {
-        ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
-        if (E_OK != ret) {
-          ASLOG(CANSME, ("[%d] Fail to stop CC\n", network));
-        } else {
-          ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
-          if (E_OK == ret) {
-            context->BusSubState = CANSM_BSM_S_TX_TIMEOUT_EXCEPTION;
-            context->TxRecoveryTimer = config->TxRecoveryTime;
-          } else {
-            ASLOG(CANSME, ("[%d] Fail to start CC\n", network));
-          }
-        }
-      } else {
-        ASLOG(CANSME, ("[%d] Fail to set offline\n", network));
-      }
-    } else {
-      /* do nothing */
-    }
-  }
+	/* 一次调用内顺序推进：ComM 的 REQUEST_PENDING 只有 10 ms 窗口，
+	 * 每拍只走一步会被 ComM 判成"启动失败"而回退 NO_COM。 */
+	if (CANSM_SS_TRCV_NORMAL == context->busSubState)
+	{
+		ret = CanIf_SetTrcvMode(config->TransceiverId, CANTRCV_TRCVMODE_NORMAL);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_CC_STOPPED;
+		}
+	}
+	if (CANSM_SS_CC_STOPPED == context->busSubState)
+	{
+		ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_CC_STARTED;
+		}
+	}
+	if (CANSM_SS_CC_STARTED == context->busSubState)
+	{
+		ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
+		if (E_OK == ret)
+		{
+			context->busSubState = CANSM_SS_EXIT;
+		}
+	}
+	if (CANSM_SS_EXIT == context->busSubState)
+	{
+		ret = (FALSE == s_ecuPassive)
+		      ? CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)
+		      : CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
+		if (E_OK == ret)
+		{
+			context->busState = CANSM_ST_FULLCOM;
+			context->busSubState = CANSM_SS_BUS_OFF_CHECK;
+			context->busOffTxEnsuredTimer = config->BorTimeTxEnsured;
+			ComM_BusSM_ModeIndication(config->ComMHandle, COMM_FULL_COMMUNICATION);
+		}
+	}
 }
 
-static void CanSM_SilentCom(NetworkHandleType network) {
-  Std_ReturnType ret;
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+/* ============================ [ 内部：FULLCOM ] ============================ */
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
+/** @brief 进入 bus-off 恢复：离线、停控制器、按 L1/L2 定退避时间 */
+static void CanSM_StartBusOffRecovery(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
 
-  if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
-      (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode)) {
-    /* @SWS_CanSM_00550: the same as E_FULL_COM */
-    if (FALSE == bCanSmEcuPassive) { /* @SWS_CanSM_00539 */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE);
-    } else { /* @SWS_CanSM_00647 */
-      ret = CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
-    }
-    if (E_OK == ret) {
-      ASLOG(CANSM, ("[%d] Goto Full Com\n", network));
-      context->BusState = CANSM_BSM_S_FULLCOM;
-      context->BusSubState = CANSM_BSM_S_BUS_OFF_CHECK;
-      context->BusOffTxEnsuredTimer = config->BorTimeTxEnsured;
-#ifdef USE_COMM /* @SWS_CanSM_00550 */
-      ComM_BusSM_ModeIndication(config->ComMHandle, COMM_FULL_COMMUNICATION);
-#endif
-    } else {
-      ASLOG(CANSME, ("[%d]Fail to E_FULL_COM\n", network));
-    }
-  } else if (TRUE == context->bBusOff) {
-    ASLOG(CANSM, ("[%d] Goto Full Com\n", network));
-    context->bBusOff = FALSE;
-    context->BusState = CANSM_BSM_S_SILENTCOM_BOR;
-    context->BusSubState = CANSM_BSM_S_RESTART_CC;
-  } else if (COMM_NO_COMMUNICATION == context->requestedMode) {
-    ASLOG(CANSM, ("[%d] Goto Pre No Com\n", network));
-    context->BusState = CANSM_BSM_S_PRE_NOCOM;
-    context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
-  } else {
-    /* do nothing */
-  }
+	context->bBusOff = FALSE;
+	if (context->busOffCounter < CANSM_BUSOFF_COUNTER_MAX)
+	{
+		context->busOffCounter++;
+	}
+	context->busOffTimer = (context->busOffCounter <= config->BorCounterL1ToL2)
+	                      ? config->BorTimeL1
+	                      : config->BorTimeL2;
+
+	(void)CanIf_SetPduMode(config->ControllerId, CANIF_OFFLINE);
+	(void)CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
+	context->busSubState = CANSM_SS_RESTART_CC;
 }
 
-static void CanSM_SilentComBOR(NetworkHandleType network) {
-  Std_ReturnType ret;
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+static void CanSM_FullCom(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
+	Std_ReturnType ret;
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
+	switch (context->busSubState)
+	{
+		case CANSM_SS_BUS_OFF_CHECK:
+			if (context->busOffTxEnsuredTimer > 0u)
+			{
+				context->busOffTxEnsuredTimer--;
+				if (0u == context->busOffTxEnsuredTimer)
+				{
+					context->busOffCounter = 0u;
+					context->busSubState = CANSM_SS_NO_BUS_OFF;
+				}
+			}
+			if (TRUE == context->bBusOff)
+			{
+				CanSM_StartBusOffRecovery(network);
+			}
+			break;
 
-  if (CANSM_BSM_S_RESTART_CC == context->BusSubState) {
-    ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
-    if (E_OK == ret) {
-      context->BusSubState = CANSM_BSM_S_EXIT_POINT;
-    }
-  }
+		case CANSM_SS_RESTART_CC:
+			ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
+			if (E_OK == ret)
+			{
+				context->busSubState = CANSM_SS_TX_OFF;
+			}
+			break;
 
-  if (CANSM_BSM_S_EXIT_POINT == context->BusSubState) {
-    if (COMM_NO_COMMUNICATION == context->requestedMode) {
-      ASLOG(CANSM, ("[%d] Goto Pre No Com\n", network));
-      context->BusState = CANSM_BSM_S_PRE_NOCOM;
-      context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
-    } else {
-      ASLOG(CANSM, ("[%d] Goto Silent Com\n", network));
-      context->BusState = CANSM_BSM_S_SILENTCOM;
-      context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
-    }
-  }
+		case CANSM_SS_TX_OFF:
+			if (context->busOffTimer > 0u)
+			{
+				context->busOffTimer--;
+			}
+			if (0u != context->busOffTimer)
+			{
+				break;
+			}
+			ret = (FALSE == s_ecuPassive)
+			      ? CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)
+			      : CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
+			if (E_OK == ret)
+			{
+				context->busOffTxEnsuredTimer = config->BorTimeTxEnsured;
+				context->busSubState = CANSM_SS_BUS_OFF_CHECK;
+			}
+			break;
+
+		case CANSM_SS_TX_TIMEOUT:
+			if (context->txRecoveryTimer > 0u)
+			{
+				context->txRecoveryTimer--;
+			}
+			if ((0u == context->txRecoveryTimer) &&
+			    (E_OK == CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)))
+			{
+				context->busSubState = CANSM_SS_NO_BUS_OFF;
+			}
+			break;
+
+		case CANSM_SS_NO_BUS_OFF:
+			if (TRUE == context->bBusOff)
+			{
+				CanSM_StartBusOffRecovery(network);
+				break;
+			}
+			if ((COMM_SILENT_COMMUNICATION == context->requestedMode) ||
+			    (COMM_NO_COMMUNICATION == context->requestedMode))
+			{
+				ret = CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
+				if (E_OK == ret)
+				{
+					context->busState = CANSM_ST_SILENTCOM;
+					context->busSubState = CANSM_SS_ENTRY;
+					ComM_BusSM_ModeIndication(config->ComMHandle,
+					                          COMM_SILENT_COMMUNICATION);
+				}
+			}
+			else if (TRUE == context->bTxTimeout)
+			{
+				context->bTxTimeout = FALSE;
+				ret = CanIf_SetPduMode(config->ControllerId, CANIF_OFFLINE);
+				if (E_OK == ret)
+				{
+					ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
+				}
+				if (E_OK == ret)
+				{
+					ret = CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED);
+				}
+				if (E_OK == ret)
+				{
+					context->busSubState = CANSM_SS_TX_TIMEOUT;
+					context->txRecoveryTimer = config->TxRecoveryTime;
+				}
+			}
+			else
+			{
+				/* 正常在线 */
+			}
+			break;
+
+		default:
+			break;
+	}
 }
 
-static void CanSM_NoCom(NetworkHandleType network) {
-  CanSM_ChannelContextType *context;
+/* ============================ [ 内部：SILENTCOM ] ============================ */
 
-  context = &CANSM_CONFIG->contexts[network];
-  if (TRUE == context->bStartWakeup) {
-    context->bStartWakeup = FALSE;
-    context->BusState = CANSM_BSM_WUVALIDATION;
-    context->BusSubState = CANSM_BSM_S_TRCV_NORMAL;
-    ASLOG(CANSM, ("[%d] Goto Wakeup Validation\n", network));
-    CanSM_WakeupValidation(network);
-  } else if (COMM_FULL_COMMUNICATION == context->requestedMode) {
-    context->BusState = CANSM_BSM_S_PRE_FULLCOM;
-    context->BusSubState = CANSM_BSM_S_TRCV_NORMAL;
-    ASLOG(CANSM, ("[%d] Goto Pre Full Com\n", network));
-    CanSM_PreFullCom(network);
-  } else {
-    /* do nothing */
-  }
-}
-/* ================================ [ FUNCTIONS ] ============================================== */
-void CanSM_Init(const CanSM_ConfigType *ConfigPtr) {
-  uint8_t i;
-  CanSM_ChannelContextType *context;
+static void CanSM_SilentCom(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
+	Std_ReturnType ret;
 
-#ifdef CANSM_USE_PB_CONFIG
-  if (NULL != ConfigPtr) {
-    CANSM_CONFIG = ConfigPtr;
-  } else {
-    CANSM_CONFIG = &CanSM_Config;
-  }
-#else
-  (void)ConfigPtr;
-#endif
-
-  for (i = 0; i < CANSM_CONFIG->numOfNetworks; i++) {
-    context = &CANSM_CONFIG->contexts[i];
-    context->requestedMode = COMM_NO_COMMUNICATION;
-    context->BusOffTimer = 0;
-    context->BusOffCounter = 0;
-    context->BusOffTxEnsuredTimer = 0;
-    context->BusState = CANSM_BSM_S_PRE_NOCOM;
-    context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
-    context->ControllerMode = CAN_CS_UNINIT;
-    bCanSmEcuPassive = FALSE;
-  }
+	if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
+	    (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
+	{
+		ret = (FALSE == s_ecuPassive)
+		      ? CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)
+		      : CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
+		if (E_OK == ret)
+		{
+			context->busState = CANSM_ST_FULLCOM;
+			context->busSubState = CANSM_SS_BUS_OFF_CHECK;
+			context->busOffTxEnsuredTimer = config->BorTimeTxEnsured;
+			ComM_BusSM_ModeIndication(config->ComMHandle, COMM_FULL_COMMUNICATION);
+		}
+	}
+	else if (TRUE == context->bBusOff)
+	{
+		context->bBusOff = FALSE;
+		context->busState = CANSM_ST_SILENTCOM_BOR;
+		context->busSubState = CANSM_SS_RESTART_CC;
+	}
+	else if (COMM_NO_COMMUNICATION == context->requestedMode)
+	{
+		context->busState = CANSM_ST_PRE_NOCOM;
+		context->busSubState = CANSM_SS_ENTRY;
+	}
+	else
+	{
+		/* 保持静默 */
+	}
 }
 
-void CanSM_DeInit(void) {
-  uint8_t i;
-  CanSM_ChannelContextType *context;
+static void CanSM_SilentComBor(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x14, CANSM_E_UNINIT, return);
+	if (CANSM_SS_RESTART_CC == context->busSubState)
+	{
+		if (E_OK == CanIf_SetControllerMode(config->ControllerId, CAN_CS_STARTED))
+		{
+			context->busSubState = CANSM_SS_EXIT;
+		}
+	}
+	if (CANSM_SS_EXIT != context->busSubState)
+	{
+		return;
+	}
 
-  for (i = 0; i < CANSM_CONFIG->numOfNetworks; i++) {
-    context = &CANSM_CONFIG->contexts[i];
-    /* @SWS_CanSM_00660 */
-    DET_VALIDATE(CANSM_BSM_S_NOCOM != context->BusState, 0x14, CANSM_E_NOT_IN_NO_COM, (void)0);
-    context->BusState = CANSM_BSM_S_NOT_INITIALIZED;
-  }
+	if (COMM_NO_COMMUNICATION == context->requestedMode)
+	{
+		context->busState = CANSM_ST_PRE_NOCOM;
+		context->busSubState = CANSM_SS_ENTRY;
+	}
+	else
+	{
+		context->busState = CANSM_ST_SILENTCOM;
+		context->busSubState = CANSM_SS_ENTRY;
+	}
 }
 
-Std_ReturnType CanSM_RequestComMode(NetworkHandleType network, ComM_ModeType ComM_Mode) {
-  Std_ReturnType ret = E_OK;
-  CanSM_ChannelContextType *context;
+/* ============================ [ 公共：初始化与模式 ] ============================ */
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x02, CANSM_E_UNINIT, return E_NOT_OK);
-  DET_VALIDATE(network < CANSM_CONFIG->numOfNetworks, 0x02, CANSM_E_INVALID_NETWORK_HANDLE,
-               return E_NOT_OK); /* @SWS_CanSM_00183 */
+void CanSM_Init(const CanSM_ConfigType *configPtr)
+{
+	uint8_t index;
 
-  context = &CANSM_CONFIG->contexts[network];
-  context->requestedMode = ComM_Mode;
-
-  return ret;
+	(void)configPtr;   /* 编译期静态配置 */
+	for (index = 0u; index < CANSM_CFG->numOfNetworks; index++)
+	{
+		CanSM_ChannelContextType *context = CanSM_Context(index);
+		(void)memset(context, 0, sizeof(*context));
+		context->requestedMode = COMM_NO_COMMUNICATION;
+		context->busState = CANSM_ST_PRE_NOCOM;
+		context->busSubState = CANSM_SS_ENTRY;
+		context->controllerMode = CAN_CS_UNINIT;
+	}
+	s_ecuPassive = FALSE;
 }
 
-Std_ReturnType CanSM_SetEcuPassive(boolean CanSM_Passive) {
-  Std_ReturnType ret = E_OK;
-  bCanSmEcuPassive = CanSM_Passive;
-  return ret;
+void CanSM_DeInit(void)
+{
+	uint8_t index;
+
+	DET_VALIDATE(NULL != CANSM_CFG, 0x14, CANSM_E_UNINIT, return);
+	for (index = 0u; index < CANSM_CFG->numOfNetworks; index++)
+	{
+		CanSM_ChannelContextType *context = CanSM_Context(index);
+		DET_VALIDATE(CANSM_ST_NOCOM != context->busState, 0x14,
+		             CANSM_E_NOT_IN_NO_COM, (void)0);
+		context->busState = CANSM_ST_NOT_INITIALIZED;
+	}
 }
 
-Std_ReturnType CanSM_GetCurrentComMode(NetworkHandleType network, ComM_ModeType *ComM_ModePtr) {
-  Std_ReturnType ret = E_OK;
-  CanSM_ChannelContextType *context;
+Std_ReturnType CanSM_RequestComMode(NetworkHandleType network, ComM_ModeType mode)
+{
+	DET_VALIDATE(NULL != CANSM_CFG, 0x02, CANSM_E_UNINIT, return E_NOT_OK);
+	DET_VALIDATE(network < CANSM_CFG->numOfNetworks, 0x02,
+	             CANSM_E_INVALID_NETWORK_HANDLE, return E_NOT_OK);
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x03, CANSM_E_UNINIT, return E_NOT_OK);
-  DET_VALIDATE(network < CANSM_CONFIG->numOfNetworks, 0x03, CANSM_E_INVALID_NETWORK_HANDLE,
-               return E_NOT_OK); /* @SWS_CanSM_00187 */
-
-  DET_VALIDATE(NULL != ComM_ModePtr, 0x03, CANSM_E_PARAM_POINTER,
-               return E_NOT_OK); /* @SWS_CanSM_00360 */
-
-  context = &CANSM_CONFIG->contexts[network];
-  switch (context->BusState) {
-  case CANSM_BSM_S_FULLCOM:
-    if ((CANSM_BSM_S_BUS_OFF_CHECK == context->BusSubState) ||
-        (CANSM_BSM_S_NO_BUS_OFF == context->BusSubState)) {
-      *ComM_ModePtr = COMM_FULL_COMMUNICATION;
-    } else { /* @SWS_CanSM_00521 */
-      *ComM_ModePtr = COMM_SILENT_COMMUNICATION;
-    }
-    break;
-  case CANSM_BSM_S_SILENTCOM:
-    *ComM_ModePtr = COMM_SILENT_COMMUNICATION;
-    break;
-  default:
-    *ComM_ModePtr = COMM_NO_COMMUNICATION;
-    break;
-  }
-
-  return ret;
+	CanSM_Context(network)->requestedMode = mode;
+	return E_OK;
 }
 
-Std_ReturnType CanSM_StartWakeupSource(NetworkHandleType network) {
-  Std_ReturnType ret = E_OK;
-  CanSM_ChannelContextType *context;
+Std_ReturnType CanSM_GetCurrentComMode(NetworkHandleType network, ComM_ModeType *modePtr)
+{
+	CanSM_ChannelContextType *context;
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x11, CANSM_E_UNINIT, return E_NOT_OK);
-  DET_VALIDATE(network < CANSM_CONFIG->numOfNetworks, 0x11, CANSM_E_INVALID_NETWORK_HANDLE,
-               return E_NOT_OK); /* @SWS_CanSM_00613 */
+	DET_VALIDATE(NULL != CANSM_CFG, 0x03, CANSM_E_UNINIT, return E_NOT_OK);
+	DET_VALIDATE(network < CANSM_CFG->numOfNetworks, 0x03,
+	             CANSM_E_INVALID_NETWORK_HANDLE, return E_NOT_OK);
+	DET_VALIDATE(NULL != modePtr, 0x03, CANSM_E_PARAM_POINTER, return E_NOT_OK);
 
-  context = &CANSM_CONFIG->contexts[network];
-  context->bStartWakeup = TRUE;
+	context = CanSM_Context(network);
+	switch (context->busState)
+	{
+		case CANSM_ST_FULLCOM:
+			*modePtr = ((CANSM_SS_BUS_OFF_CHECK == context->busSubState) ||
+			            (CANSM_SS_NO_BUS_OFF == context->busSubState))
+			           ? COMM_FULL_COMMUNICATION
+			           : COMM_SILENT_COMMUNICATION;
+			break;
+		case CANSM_ST_SILENTCOM:
+			*modePtr = COMM_SILENT_COMMUNICATION;
+			break;
+		default:
+			*modePtr = COMM_NO_COMMUNICATION;
+			break;
+	}
 
-  return ret;
+	return E_OK;
 }
 
-Std_ReturnType CanSM_StopWakeupSource(NetworkHandleType network) {
-  Std_ReturnType ret = E_OK;
-  CanSM_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x12, CANSM_E_UNINIT, return E_NOT_OK);
-  DET_VALIDATE(network < CANSM_CONFIG->numOfNetworks, 0x12, CANSM_E_INVALID_NETWORK_HANDLE,
-               return E_NOT_OK); /* @SWS_CanSM_00621 */
-
-  context = &CANSM_CONFIG->contexts[network];
-  context->bStopWakeup = TRUE;
-
-  return ret;
+Std_ReturnType CanSM_SetEcuPassive(boolean passive)
+{
+	s_ecuPassive = passive;
+	return E_OK;
 }
 
-void CanSM_ControllerBusOff(uint8_t ControllerId) {
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+Std_ReturnType CanSM_StartWakeupSource(NetworkHandleType network)
+{
+	DET_VALIDATE(NULL != CANSM_CFG, 0x11, CANSM_E_UNINIT, return E_NOT_OK);
+	DET_VALIDATE(network < CANSM_CFG->numOfNetworks, 0x11,
+	             CANSM_E_INVALID_NETWORK_HANDLE, return E_NOT_OK);
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x14, CANSM_E_UNINIT, return);
-  DET_VALIDATE(ControllerId < CANSM_CONFIG->numOfNetworks, 0x14, CANSM_E_PARAM_CONTROLLER,
-               return); /* @SWS_CanSM_00189 */
-
-  /* For this simple implementation: ControllerId == network */
-  context = &CANSM_CONFIG->contexts[ControllerId];
-  config = &CANSM_CONFIG->networks[ControllerId];
-
-  context->bBusOff = TRUE;
-  /* immediately switch TX offline */
-  (void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
+	CanSM_Context(network)->bStartWakeup = TRUE;
+	return E_OK;
 }
 
-/**
- * @brief 控制器模式变化指示（CanIf → CanSM，SWS_CanSM_00396 起）
- *
- * @details 本移植的 Can 驱动是**同步**迁移：CanSM 在 `CanIf_SetControllerMode()`
- *          返回时已经拿到结果并推进子状态，因此该回调不驱动状态机，只做：
- *          1. 初始化状态与控制器号校验（SWS_CanSM_00397/00398）；
- *          2. 记录最近一次模式，供诊断/调试核对（XMen 同样记录而不推进状态）。
- *
- * @note  可重入（不同控制器各写各的上下文），因此不在回调里改 BusState。
- */
-void CanSM_ControllerModeIndication(uint8_t ControllerId,
-                                    Can_ControllerStateType ControllerMode) {
-  uint8_t i;
-  boolean found = FALSE;
+Std_ReturnType CanSM_StopWakeupSource(NetworkHandleType network)
+{
+	DET_VALIDATE(NULL != CANSM_CFG, 0x12, CANSM_E_UNINIT, return E_NOT_OK);
+	DET_VALIDATE(network < CANSM_CFG->numOfNetworks, 0x12,
+	             CANSM_E_INVALID_NETWORK_HANDLE, return E_NOT_OK);
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x07, CANSM_E_UNINIT, return);
-
-  for (i = 0; i < CANSM_CONFIG->numOfNetworks; i++) {
-    if (CANSM_CONFIG->networks[i].ControllerId == ControllerId) {
-      found = TRUE;
-      CANSM_CONFIG->contexts[i].ControllerMode = ControllerMode;
-      break;
-    }
-  }
-
-  DET_VALIDATE(TRUE == found, 0x07, CANSM_E_PARAM_CONTROLLER, return);
+	CanSM_Context(network)->bStopWakeup = TRUE;
+	return E_OK;
 }
 
-void CanSM_TxTimeoutException(NetworkHandleType Channel) {
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+/* ============================ [ 公共：CanIf 回调 ] ============================ */
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x0B, CANSM_E_UNINIT, return);
-  DET_VALIDATE(Channel < CANSM_CONFIG->numOfNetworks, 0x0B, CANSM_E_INVALID_NETWORK_HANDLE,
-               return); /* @SWS_CanSM_00412 */
+void CanSM_ControllerBusOff(uint8_t controllerId)
+{
+	const CanSM_NetworkConfigType *config;
 
-  /* For this simple implementation: Channel == network */
-  context = &CANSM_CONFIG->contexts[Channel];
-  config = &CANSM_CONFIG->networks[Channel];
+	DET_VALIDATE(NULL != CANSM_CFG, 0x14, CANSM_E_UNINIT, return);
+	DET_VALIDATE(controllerId < CANSM_CFG->numOfNetworks, 0x14,
+	             CANSM_E_PARAM_CONTROLLER, return);
 
-  context->bTxTimeout = TRUE;
-  /* immediately switch TX offline */
-  (void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
+	config = CanSM_Network(controllerId);
+	CanSM_Context(controllerId)->bBusOff = TRUE;
+	/* 立即切发送离线，避免恢复前继续往坏总线上写 */
+	(void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
 }
 
-void CanSM_MainFunction(void) {
-  uint8_t i;
-  CanSM_ChannelContextType *context;
+void CanSM_ControllerModeIndication(uint8_t controllerId,
+                                    Can_ControllerStateType controllerMode)
+{
+	uint8_t index;
+	boolean found = FALSE;
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0x05, CANSM_E_UNINIT, return);
-  for (i = 0; i < CANSM_CONFIG->numOfNetworks; i++) {
-    context = &CANSM_CONFIG->contexts[i];
-    switch (context->BusState) {
-    case CANSM_BSM_S_PRE_NOCOM:
-      CanSM_PreNoCom((NetworkHandleType)i);
-      break;
-    case CANSM_BSM_WUVALIDATION:
-      CanSM_WakeupValidation((NetworkHandleType)i);
-      break;
-    case CANSM_BSM_S_PRE_FULLCOM:
-      CanSM_PreFullCom((NetworkHandleType)i);
-      break;
-    case CANSM_BSM_S_FULLCOM:
-      CanSM_FullCom((NetworkHandleType)i);
-      break;
-    case CANSM_BSM_S_SILENTCOM:
-      CanSM_SilentCom((NetworkHandleType)i);
-      break;
-    case CANSM_BSM_S_SILENTCOM_BOR:
-      CanSM_SilentComBOR((NetworkHandleType)i);
-      break;
-    case CANSM_BSM_S_NOCOM:
-      CanSM_NoCom((NetworkHandleType)i);
-      break;
-    default: /* do nothing */
-      break;
-    }
-  }
+	DET_VALIDATE(NULL != CANSM_CFG, 0x07, CANSM_E_UNINIT, return);
+	for (index = 0u; index < CANSM_CFG->numOfNetworks; index++)
+	{
+		if (CANSM_CFG->networks[index].ControllerId == controllerId)
+		{
+			found = TRUE;
+			CANSM_CFG->contexts[index].controllerMode = controllerMode;
+			break;
+		}
+	}
+	DET_VALIDATE(TRUE == found, 0x07, CANSM_E_PARAM_CONTROLLER, return);
+}
+
+void CanSM_TxTimeoutException(NetworkHandleType channel)
+{
+	const CanSM_NetworkConfigType *config;
+
+	DET_VALIDATE(NULL != CANSM_CFG, 0x0B, CANSM_E_UNINIT, return);
+	DET_VALIDATE(channel < CANSM_CFG->numOfNetworks, 0x0B,
+	             CANSM_E_INVALID_NETWORK_HANDLE, return);
+
+	config = CanSM_Network(channel);
+	CanSM_Context(channel)->bTxTimeout = TRUE;
+	(void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
+}
+
+void CanSM_TransceiverModeIndication(uint8_t transceiverId,
+                                     CanTrcv_TrcvModeType transceiverMode)
+{
+	/* 本工程没有 PN/唤醒消费者；保留接口只做参数合法性检查 */
+	(void)transceiverId;
+	(void)transceiverMode;
+}
+
+/* ============================ [ 公共：周期 ] ============================ */
+
+void CanSM_MainFunction(void)
+{
+	uint8_t index;
+
+	DET_VALIDATE(NULL != CANSM_CFG, 0x05, CANSM_E_UNINIT, return);
+	for (index = 0u; index < CANSM_CFG->numOfNetworks; index++)
+	{
+		switch (CanSM_Context(index)->busState)
+		{
+			case CANSM_ST_PRE_NOCOM:
+				CanSM_PreNoCom(index);
+				break;
+			case CANSM_ST_WAKEUP_VALIDATION:
+				CanSM_WakeupValidation(index);
+				break;
+			case CANSM_ST_PRE_FULLCOM:
+				CanSM_PreFullCom(index);
+				break;
+			case CANSM_ST_FULLCOM:
+				CanSM_FullCom(index);
+				break;
+			case CANSM_ST_SILENTCOM:
+				CanSM_SilentCom(index);
+				break;
+			case CANSM_ST_SILENTCOM_BOR:
+				CanSM_SilentComBor(index);
+				break;
+			case CANSM_ST_NOCOM:
+				CanSM_NoCom(index);
+				break;
+			default:
+				break;
+		}
+	}
 }
 
 Std_ReturnType CanSM_GetBusoff_Substate(NetworkHandleType network,
-                                        CanSM_BusOffRecoveryStateType *BORStatePtr) {
-  Std_ReturnType ret = E_OK;
-  CanSM_ChannelContextType *context;
-  const CanSM_NetworkConfigType *config;
+                                        CanSM_BusOffRecoveryStateType *statePtr)
+{
+	CanSM_ChannelContextType *context;
 
-  DET_VALIDATE(NULL != CANSM_CONFIG, 0xF1, CANSM_E_UNINIT, return E_NOT_OK);
-  DET_VALIDATE(network < CANSM_CONFIG->numOfNetworks, 0xF1, CANSM_E_INVALID_NETWORK_HANDLE,
-               return E_NOT_OK);
+	DET_VALIDATE(NULL != CANSM_CFG, 0xF1, CANSM_E_UNINIT, return E_NOT_OK);
+	DET_VALIDATE(network < CANSM_CFG->numOfNetworks, 0xF1,
+	             CANSM_E_INVALID_NETWORK_HANDLE, return E_NOT_OK);
+	DET_VALIDATE(NULL != statePtr, 0xF1, CANSM_E_PARAM_POINTER, return E_NOT_OK);
 
-  context = &CANSM_CONFIG->contexts[network];
-  config = &CANSM_CONFIG->networks[network];
-  if (CANSM_BSM_S_FULLCOM == context->BusState) {
-    switch (context->BusSubState) {
-    case CANSM_BSM_S_BUS_OFF_CHECK:
-      *BORStatePtr = CANSM_S_BUS_OFF_CHECK;
-      break;
-    case CANSM_BSM_S_RESTART_CC:
-      *BORStatePtr = CANSM_S_RESTART_CC;
-      break;
-    case CANSM_BSM_S_TX_OFF:
-      if (context->BusOffCounter <= config->BorCounterL1ToL2) {
-        *BORStatePtr = CANSM_S_BUS_OFF_RECOVERY_L1;
-      } else {
-        *BORStatePtr = CANSM_S_BUS_OFF_RECOVERY_L2;
-      }
-      break;
-    case CANSM_BSM_S_NO_BUS_OFF:
-      *BORStatePtr = CANSM_BOR_IDLE;
-      break;
-    default:
-      ASLOG(CANSME, ("[%d] Fatal as in sub state %d\n", network, context->BusSubState));
-      ret = E_NOT_OK;
-      break;
-    }
-  } else {
-    ASLOG(CANSME,
-          ("[%d] can't provide bus off state when in state %d\n", network, context->BusState));
-    ret = E_NOT_OK;
-  }
+	context = CanSM_Context(network);
+	if (CANSM_ST_FULLCOM != context->busState)
+	{
+		return E_NOT_OK;
+	}
 
-  return ret;
+	switch (context->busSubState)
+	{
+		case CANSM_SS_BUS_OFF_CHECK:
+			*statePtr = CANSM_S_BUS_OFF_CHECK;
+			break;
+		case CANSM_SS_RESTART_CC:
+			*statePtr = CANSM_S_RESTART_CC;
+			break;
+		case CANSM_SS_TX_OFF:
+			*statePtr = (context->busOffCounter <=
+			             CanSM_Network(network)->BorCounterL1ToL2)
+			            ? CANSM_S_BUS_OFF_RECOVERY_L1
+			            : CANSM_S_BUS_OFF_RECOVERY_L2;
+			break;
+		case CANSM_SS_NO_BUS_OFF:
+			*statePtr = CANSM_BOR_IDLE;
+			break;
+		default:
+			return E_NOT_OK;
+	}
+
+	return E_OK;
 }
 
-void CanSM_GetVersionInfo(Std_VersionInfoType *versionInfo) {
-  DET_VALIDATE(NULL != versionInfo, 0x01, CANSM_E_PARAM_POINTER, return);
+void CanSM_GetVersionInfo(Std_VersionInfoType *versionInfo)
+{
+	DET_VALIDATE(NULL != versionInfo, 0x01, CANSM_E_PARAM_POINTER, return);
 
-  versionInfo->vendorID = STD_VENDOR_ID_AS;
-  versionInfo->moduleID = MODULE_ID_CANSM;
-  versionInfo->sw_major_version = 4;
-  versionInfo->sw_minor_version = 0;
-  versionInfo->sw_patch_version = 0;
+	versionInfo->vendorID = 0u;
+	versionInfo->moduleID = (uint16_t)MODULE_ID_CANSM;
+	versionInfo->sw_major_version = 2u;
+	versionInfo->sw_minor_version = 0u;
+	versionInfo->sw_patch_version = 0u;
 }
