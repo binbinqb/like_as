@@ -1,0 +1,22 @@
+# CanSM 层配置（真源）。
+#
+# 由 tools/new_config_tool 生成 app/config/CanSM_Cfg.c/h。
+# 时间字段写毫秒，渲染时换算成主函数拍数。
+options:
+  mainFunctionPeriod: 10
+  modeRequestRepetitionMax: 2
+  requestRepetitionTimeMs: 100
+  usePbConfig: false
+
+networks:
+  - controllerId: 0
+    transceiverId: 0
+    commHandle: 0
+    useCom: true
+    borTimeL1Ms: 100
+    borTimeL2Ms: 1000
+    borTimeTxEnsuredMs: 50
+    txRecoveryTimeMs: 100
+    borCounterL1ToL2: 3
+    borTxConfirmationPolling: false
+    canTrcvPnEnabled: false

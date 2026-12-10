@@ -31,12 +31,14 @@ if ROOT not in sys.path:
 	sys.path.insert(0, ROOT)
 
 import canif_legacy  # noqa: E402
+import model_cansm  # noqa: E402
 import model_cantp  # noqa: E402
 import model_cantrcv  # noqa: E402
 import model  # noqa: E402
 import model_canif  # noqa: E402
 import render_can  # noqa: E402
 import render_canif  # noqa: E402
+import render_cansm  # noqa: E402
 import render_cantp  # noqa: E402
 import render_cantrcv  # noqa: E402
 from tools.common.project import project_dir  # noqa: E402
@@ -60,6 +62,10 @@ CANTP_YAML = os.path.join(PROJECT, "config", "cantp.yaml")
 CANTP_H = os.path.join(PROJECT, "config", "CanTp_Cfg.h")
 CANTP_C = os.path.join(PROJECT, "config", "CanTp_Cfg.c")
 CANTP_BOOT_C = os.path.join(PROJECT, "boot", "config", "CanTp_Cfg.c")
+
+CANSM_YAML = os.path.join(PROJECT, "config", "cansm.yaml")
+CANSM_C = os.path.join(PROJECT, "app", "config", "CanSM_Cfg.c")
+CANSM_H = os.path.join(PROJECT, "app", "config", "CanSM_Cfg.h")
 PDUR_CFG_H = os.path.join(PROJECT, "config", "PduR_Cfg.h")
 DIO_CFG_H = os.path.join(PROJECT, "config", "Dio_Cfg.h")
 CAN_HW_CFG = os.path.join(PROJECT, "config", "Can_HwCfg.h")
@@ -435,6 +441,64 @@ def cmd_cantp_generate(args):
 	return 0
 
 
+# ============================ [ CanSM 层 ] ============================
+
+def cmd_cansm_migrate(args):
+	with open(CANSM_H, encoding="utf-8") as stream:
+		header = stream.read()
+	with open(CANSM_C, encoding="utf-8") as stream:
+		cfg_c = stream.read()
+	loaded = model_cansm.from_extracted(model_cansm.extract(header, cfg_c))
+	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(model_cansm.to_yaml(loaded))
+	print("cansm-migrate: %d 网络 -> %s" % (len(loaded.networks), args.yaml))
+	return 0
+
+
+def cmd_cansm_check(args):
+	loaded = model_cansm.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_project(DEFAULT_YAML, CANTRCV_YAML)
+	print("cansm-check: OK（%d 网络，L1/L2 = %d/%d ms）"
+	      % (len(loaded.networks), loaded.networks[0].bor_time_l1_ms,
+	         loaded.networks[0].bor_time_l2_ms))
+	return 0
+
+
+def cmd_cansm_compare(args):
+	loaded = model_cansm.load(args.yaml)
+	loaded.validate()
+	rendered = model_cansm.from_extracted(
+		model_cansm.extract(render_cansm.render_h(loaded), render_cansm.render_c(loaded)))
+	want = [(n.controller_id, n.transceiver_id, n.comm_handle, n.bor_time_l1_ms,
+	         n.bor_time_l2_ms, n.bor_time_tx_ensured_ms, n.tx_recovery_time_ms,
+	         n.bor_counter_l1_to_l2) for n in loaded.networks]
+	got = [(n.controller_id, n.transceiver_id, n.comm_handle, n.bor_time_l1_ms,
+	        n.bor_time_l2_ms, n.bor_time_tx_ensured_ms, n.tx_recovery_time_ms,
+	        n.bor_counter_l1_to_l2) for n in rendered.networks]
+	failures = 0 if got == want else 1
+	print("cansm-compare: %s" % ("OK（渲染回读与模型一致）" if failures == 0
+	                             else "不一致"))
+	return failures
+
+
+def cmd_cansm_generate(args):
+	loaded = model_cansm.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_project(DEFAULT_YAML, CANTRCV_YAML)
+	texts = [(CANSM_H, render_cansm.render_h(loaded)),
+	         (CANSM_C, render_cansm.render_c(loaded))]
+	if not args.write:
+		print("cansm-generate: 预览（%d 网络）；加 --write 才落盘" % len(loaded.networks))
+		return 0
+	for path, text in texts:
+		with open(path, "w", encoding="utf-8", newline="\n") as stream:
+			stream.write(text)
+	print("cansm-generate: 已写入 app/config/CanSM_Cfg.c/h（%d 网络）"
+	      % len(loaded.networks))
+	return 0
+
+
 # ============================ [ 生成物漂移 ] ============================
 
 def _first_diff(got, want):
@@ -552,6 +616,23 @@ def cmd_drift(args):
 		else:
 			print("[ OK ] %s" % label)
 
+	# CanSM 层：整文件生成
+	cansm = model_cansm.load(CANSM_YAML)
+	cansm.validate()
+	for path, expected_text, label in [
+		(CANSM_H, render_cansm.render_h(cansm), "CanSM_Cfg.h"),
+		(CANSM_C, render_cansm.render_c(cansm), "CanSM_Cfg.c"),
+	]:
+		with open(path, encoding="utf-8") as stream:
+			actual = stream.read()
+		diff = _first_diff(actual, expected_text)
+		if diff:
+			failures += 1
+			print("[DRIFT] %s 与 cansm.yaml 重渲染结果不一致" % label)
+			print(diff)
+		else:
+			print("[ OK ] %s" % label)
+
 	print("drift: %s" % ("OK（生成物与真源一致）" if failures == 0
 	                     else "%d 处漂移" % failures))
 	return 0 if failures == 0 else 1
@@ -589,6 +670,23 @@ def main(argv=None):
 	canif_compare = sub.add_parser("canif-compare", help="渲染回读与模型比对")
 	canif_compare.add_argument("--yaml", default=CANIF_YAML)
 	canif_compare.set_defaults(func=cmd_canif_compare)
+
+	cansm_migrate = sub.add_parser("cansm-migrate", help="从入库 CanSM_Cfg 反推 cansm.yaml")
+	cansm_migrate.add_argument("--yaml", default=CANSM_YAML)
+	cansm_migrate.set_defaults(func=cmd_cansm_migrate)
+
+	cansm_check = sub.add_parser("cansm-check", help="校验 cansm.yaml（含跨层断言）")
+	cansm_check.add_argument("--yaml", default=CANSM_YAML)
+	cansm_check.set_defaults(func=cmd_cansm_check)
+
+	cansm_compare = sub.add_parser("cansm-compare", help="渲染回读与模型比对")
+	cansm_compare.add_argument("--yaml", default=CANSM_YAML)
+	cansm_compare.set_defaults(func=cmd_cansm_compare)
+
+	cansm_generate = sub.add_parser("cansm-generate", help="渲染 CanSM_Cfg.c/h")
+	cansm_generate.add_argument("--yaml", default=CANSM_YAML)
+	cansm_generate.add_argument("--write", action="store_true")
+	cansm_generate.set_defaults(func=cmd_cansm_generate)
 
 	cantp_migrate = sub.add_parser("cantp-migrate", help="从入库 CanTp_Cfg 反推 cantp.yaml")
 	cantp_migrate.add_argument("--yaml", default=CANTP_YAML)

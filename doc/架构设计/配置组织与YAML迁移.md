@@ -117,7 +117,8 @@ project/cvm0146_evb/
 | 2026-12-10 | CanIf 收口：CAN0 的 21 条 RX 表与 6 个 PduR shim 迁入 canif.yaml（canid 宏按 Can_HwCfg.h 解析成数值）；CanIf_Cfg.c 只剩 extern 声明、控制器配置结构、RX 顺序自检函数是手写；drift 覆盖 CAN0 区块 | 完成（构建 + m2/m8/m14/m19 通过） |
 | 2026-12-10 | 阶段 1a：`CanIf_Cfg.h` 整文件生成（编号宏/文档/开关/包池/自检声明）；`canif.yaml` 增 `rxMacros/options/doc/note`；a4 注入清单同步 | 完成（构建 + m2/m10/m14/m19 通过） |
 | 2026-12-10 | 阶段 1b-1：`cantp.yaml` 接管 CanTp（共享头 + app/boot 两份 C）；时间参数毫秒→周期数；跨层断言 CanIf TX PDU/PduR 路径宏 | 完成（构建 + m3/m6/m7 通过） |
-| 待办 | CanSM / CanNm 配置生成（1b-2/1b-3）、通信合并 comm.yaml | 未开始 |
+| 2026-12-10 | 阶段 1b-2：`cansm.yaml` 接管 CanSM（两级 bus-off 参数、模式请求重发） | 完成（构建 + m12/m2 通过） |
+| 待办 | CanNm 配置生成（1b-3）、通信合并 comm.yaml | 未开始 |
 
 ## 7 回滚
 

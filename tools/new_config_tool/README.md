@@ -59,6 +59,15 @@ python tools/new_config_tool/tool.py canif-compare   # 渲染回读与模型比�
 python tools/new_config_tool/tool.py canif-generate --write
 ```
 
+## 第五纵切：CanSM 层
+
+| 项 | 内容 |
+|---|---|
+| 真源 | `project/cvm0146_evb/config/cansm.yaml` |
+| 生成物 | `app/config/CanSM_Cfg.c/h` 整文件生成 |
+| 特殊点 | 两级 bus-off 恢复时间写毫秒、渲染换主函数拍数 |
+| 跨层断言 | ControllerId/TransceiverId 必须在 Can/CanTrcv 通道范围内 |
+
 ## 第四纵切：CanTp 层
 
 | 项 | 内容 |
