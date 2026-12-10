@@ -3,7 +3,8 @@
 ## 职责
 
 把**入库的源**变成**构建目录里的物**。这里是 CMake + Ninja + GCC 的驱动与 glue，
-以及被 CMake 调用的两类脚本。
+以及被 CMake 调用的两类脚本。`release_build.py` 是面向发布的**编排入口**（不参与
+日常构建）：依次调用 `build.py`、复用 `checks/` 的 payload 哈希，不复制构建逻辑。
 
 ## 准入与禁止
 
@@ -21,7 +22,8 @@
 
 - 任何会改写仓库已跟踪文件的步骤（系统配置同步属于 `config/`，不在这里）；
 - 任何依赖外部数据的步骤（客户 DBC 等）；
-- 任何校验、验收、烧录（分别属于 `checks/`、`flash/`）。
+- 构建期做校验、验收、烧录（校验在 `checks/`，烧录在 `flash/`；发布验收的
+  编排入口 `release_build.py` 见下文）。
 
 ## 入口命令
 
@@ -33,6 +35,9 @@ python tools/build/build.py --app=App --profile=no-shell
 python tools/build/build.py --app=App --flash  # 构建成功后用 J-Link 烧写并运行
 python tools/build/build.py --app=App --flash-boot  # 首次部署：先烧 Boot 再烧 App
 python tools/build/build.py --app=App --reproducible  # 固定 __DATE__/__TIME__，用于 payload 复现
+python tools/build/release_build.py --twice   # 四镜像可复现验收：两轮构建 + 逐镜像比较
+python tools/build/release_build.py --skip-build  # 不构建，只对现有 S19 出报告
+python tools/build/release_build.py --baseline doc/发布/四镜像payload基线.json  # 与归档基线比较
 python tools/build/toolchain_check.py          # 四件套自检
 python tools/build/kconfig_gui.py             # 功能开关 GUI（推荐）
 python tools/build/kconfig_bridge.py menuconfig  # 终端菜单（无图形环境时用）
@@ -51,3 +56,24 @@ python tools/build/kconfig_bridge.py list
 "四镜像 payload 逐字节可复现"时加 `--reproducible`（默认 `--source-date-epoch=0`，
 可用 `--source-date-epoch <秒>` 指定发行时间戳），GCC 据此固定日期宏；
 用 `python tools/checks/s19_payload_hash.py <s19>...` 比对剔除 S0 头后的 payload 哈希。
+
+`release_build.py` 是发布验收的**编排入口**：依次调 `build.py` 构建 App / AppB /
+App-no-shell / Boot，复用 `checks/s19_payload_hash.py` 的 payload 口径算哈希，
+输出报告并打印表格；它不含构建逻辑，也不改入库文件。
+
+```powershell
+python tools/build/release_build.py                    # 构建四镜像，出 build/release_report.json
+python tools/build/release_build.py --twice --clean    # 两轮"清理+重建"，任一 DIFF 返回非 0
+python tools/build/release_build.py --baseline <json>  # 与归档报告比较（发布复验）
+python tools/build/release_build.py --skip-build       # 只用现有 S19 生成报告
+```
+
+- 报告含 git HEAD、SOURCE_DATE_EPOCH、工具版本、每镜像 sha256 / payload 字节数 /
+  记录数、生成时间；`--out` 改路径（默认 `build/release_report.json`），`--jobs`
+  透传给 `build.py`；
+- 退出码：`0` 一致、`1` 存在 DIFF、`2` 参数/IO/构建失败；
+- 基线归档与发布步骤见 [四镜像payload基线](../../doc/发布/四镜像payload基线.md)
+  与 [发布流程](../../doc/发布/发布流程.md)；
+- `--skip-build` 读的是当前构建目录的现成 S19：若目录被默认构建（真实时间戳）
+  或台架占用，结果不代表发布件；发布复验应在构建目录空闲时跑 `--twice`。
+
