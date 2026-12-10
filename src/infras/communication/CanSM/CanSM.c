@@ -64,6 +64,58 @@ static const CanSM_NetworkConfigType *CanSM_Network(NetworkHandleType network)
 	return &CANSM_CFG->networks[network];
 }
 
+/* ============================ [ 内部：PDU 模式 ] ============================ */
+
+/**
+ * @brief 请求的通信模式对应的目标 PDU 模式
+ * @param[in] context 网络运行上下文
+ * @return CANIF_ONLINE（主动 FULL）/ CANIF_TX_OFFLINE_ACTIVE（被动 FULL）/ CANIF_TX_OFFLINE
+ * @note  @SWS_CanSM_00539：FULL_COM 主动模式 → CANIF_ONLINE；
+ *        @SWS_CanSM_00647：FULL_COM 被动模式 → CANIF_TX_OFFLINE_ACTIVE；
+ *        @SWS_CanSM_00541：FULL→SILENT → CANIF_TX_OFFLINE。
+ */
+static CanIf_PduModeType CanSM_TargetPduMode(const CanSM_ChannelContextType *context)
+{
+	if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
+	    (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
+	{
+		return (FALSE == s_ecuPassive) ? CANIF_ONLINE : CANIF_TX_OFFLINE_ACTIVE;
+	}
+
+	return CANIF_TX_OFFLINE;
+}
+
+/**
+ * @brief 稳态核对实际 PDU 模式，偏离请求模式就重新施加
+ * @param[in] network 网络号
+ *
+ * @note  why：PDU 模式是 CanSM 施加给 CanIf 的效果（E_FULL_COM / E_FULL_TO_SILENT_COM），
+ *        但旧实现在**状态跳变时**才写一次。bus-off 回调会立刻把模式置 TX_OFFLINE，
+ *        若恢复过程与手动 `can ctrl stop/start` 交叉、或状态机已回到 FULLCOM 而模式
+ *        停留在 TX_OFFLINE，就再也没有代码把它改回 ONLINE —— 表现为"只收不发、
+ *        不自愈"（classic 症状见 doc/设计评审/通信栈回归基线.md §5）。
+ *        因此 FULLCOM/SILENTCOM 的稳态要重新核对；SWS 允许读取实际模式
+ *        （@SWS_CanSM_00656：需要时用 CanIf_GetPduMode 获取当前 PDU 模式）。
+ */
+static void CanSM_EnsurePduMode(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+	const CanSM_NetworkConfigType *config = CanSM_Network(network);
+	CanIf_PduModeType actualMode;
+	CanIf_PduModeType targetMode;
+
+	if (E_OK != CanIf_GetPduMode(config->ControllerId, &actualMode))
+	{
+		return;
+	}
+
+	targetMode = CanSM_TargetPduMode(context);
+	if (actualMode != targetMode)
+	{
+		(void)CanIf_SetPduMode(config->ControllerId, targetMode);
+	}
+}
+
 /* ============================ [ 内部：NOCOM / PRE_NOCOM ] ============================ */
 
 static void CanSM_PreNoCom(NetworkHandleType network)
@@ -238,9 +290,8 @@ static void CanSM_PreFullCom(NetworkHandleType network)
 	}
 	if (CANSM_SS_EXIT == context->busSubState)
 	{
-		ret = (FALSE == s_ecuPassive)
-		      ? CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)
-		      : CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
+		/* @SWS_CanSM_00539 / @SWS_CanSM_00647：进入 FULL_COM 时施加请求的 PDU 模式 */
+		ret = CanIf_SetPduMode(config->ControllerId, CanSM_TargetPduMode(context));
 		if (E_OK == ret)
 		{
 			context->busState = CANSM_ST_FULLCOM;
@@ -268,7 +319,10 @@ static void CanSM_StartBusOffRecovery(NetworkHandleType network)
 	                      ? config->BorTimeL1
 	                      : config->BorTimeL2;
 
-	(void)CanIf_SetPduMode(config->ControllerId, CANIF_OFFLINE);
+	/* @SWS_CanSM_00509：恢复期间发送离线。
+	 * @note 8.6.1.1 说明 CanSM 只用 ONLINE/TX_OFFLINE_ACTIVE/TX_OFFLINE，
+	 *       CANIF_OFFLINE 由 CanIf 自行假设，这里不再显式写 OFFLINE。 */
+	(void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
 	(void)CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
 	context->busSubState = CANSM_SS_RESTART_CC;
 }
@@ -314,13 +368,26 @@ static void CanSM_FullCom(NetworkHandleType network)
 			{
 				break;
 			}
-			ret = (FALSE == s_ecuPassive)
-			      ? CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)
-			      : CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
+			/* @SWS_CanSM_00516 / @SWS_CanSM_00648：控制器已重启，恢复完成时
+			 * 重新按"请求的通信模式"施加 PDU 模式（不是无条件 ONLINE）。
+			 * 恢复期间若 ComM 已改请求静默/关闭，直接按 E_FULL_TO_SILENT_COM 进静默，
+			 * 避免先上线再下线的窗口。 */
+			ret = CanIf_SetPduMode(config->ControllerId, CanSM_TargetPduMode(context));
 			if (E_OK == ret)
 			{
-				context->busOffTxEnsuredTimer = config->BorTimeTxEnsured;
-				context->busSubState = CANSM_SS_BUS_OFF_CHECK;
+				if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
+				    (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
+				{
+					context->busOffTxEnsuredTimer = config->BorTimeTxEnsured;
+					context->busSubState = CANSM_SS_BUS_OFF_CHECK;
+				}
+				else
+				{
+					context->busState = CANSM_ST_SILENTCOM;
+					context->busSubState = CANSM_SS_ENTRY;
+					ComM_BusSM_ModeIndication(config->ComMHandle,
+					                          COMM_SILENT_COMMUNICATION);
+				}
 			}
 			break;
 
@@ -374,7 +441,11 @@ static void CanSM_FullCom(NetworkHandleType network)
 			}
 			else
 			{
-				/* 正常在线 */
+				/* 正常在线：稳态重新核对 PDU 模式。
+				 * bus-off 回调把模式置 TX_OFFLINE 后，若恢复与手动启停交叉导致
+				 * 状态机回到 FULLCOM 而模式没回 ONLINE，这里必须把它纠正回来，
+				 * 否则发送永久停住、且没有任何后续跳变会再写 PDU 模式。 */
+				CanSM_EnsurePduMode(network);
 			}
 			break;
 
@@ -394,9 +465,8 @@ static void CanSM_SilentCom(NetworkHandleType network)
 	if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
 	    (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
 	{
-		ret = (FALSE == s_ecuPassive)
-		      ? CanIf_SetPduMode(config->ControllerId, CANIF_ONLINE)
-		      : CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE_ACTIVE);
+		/* @SWS_CanSM_00539 / @SWS_CanSM_00647：离开 SILENT 恢复 FULL_COM */
+		ret = CanIf_SetPduMode(config->ControllerId, CanSM_TargetPduMode(context));
 		if (E_OK == ret)
 		{
 			context->busState = CANSM_ST_FULLCOM;
@@ -418,7 +488,8 @@ static void CanSM_SilentCom(NetworkHandleType network)
 	}
 	else
 	{
-		/* 保持静默 */
+		/* 保持静默：稳态核对，确保始终只收不发（@SWS_CanSM_00541） */
+		CanSM_EnsurePduMode(network);
 	}
 }
 
@@ -444,10 +515,29 @@ static void CanSM_SilentComBor(NetworkHandleType network)
 		context->busState = CANSM_ST_PRE_NOCOM;
 		context->busSubState = CANSM_SS_ENTRY;
 	}
+	else if ((COMM_FULL_COMMUNICATION == context->requestedMode) ||
+	         (COMM_FULL_COMMUNICATION_WITH_WAKEUP_REQUEST == context->requestedMode))
+	{
+		/* 恢复期间请求已改 FULL：控制器已 STARTED，按 E_FULL_COM 直接回在线
+		 * （@SWS_CanSM_00539 / @SWS_CanSM_00647） */
+		if (E_OK == CanIf_SetPduMode(config->ControllerId, CanSM_TargetPduMode(context)))
+		{
+			context->busState = CANSM_ST_FULLCOM;
+			context->busSubState = CANSM_SS_BUS_OFF_CHECK;
+			context->busOffTxEnsuredTimer = config->BorTimeTxEnsured;
+			ComM_BusSM_ModeIndication(config->ComMHandle, COMM_FULL_COMMUNICATION);
+		}
+	}
 	else
 	{
-		context->busState = CANSM_ST_SILENTCOM;
-		context->busSubState = CANSM_SS_ENTRY;
+		/* @SWS_CanSM_00541 / 7.2.21 E_TX_OFF：静默恢复完成后仍要保持"只收不发"。
+		 * 旧实现依赖"控制器重启后 CanIf 默认就是 TX_OFF"的隐含假设，这里显式
+		 * 重写一次，避免控制器启动路径把 PDU 模式带成 ONLINE 后没有代码再纠正。 */
+		if (E_OK == CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE))
+		{
+			context->busState = CANSM_ST_SILENTCOM;
+			context->busSubState = CANSM_SS_ENTRY;
+		}
 	}
 }
 
