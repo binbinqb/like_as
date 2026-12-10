@@ -507,34 +507,23 @@ static void Phase_SfTxBusyRetry(void)
 {
 	uint8_t payload[2] = { 0x66u, 0x77u };
 
-	(void)printf("-- C. CanIf 忙：RETRY / 重取数据契约 --\n");
+	(void)printf("-- C. CanIf 忙：缓存帧重试（不重复向上取数）--\n");
 
-	/* C1. 真实 Dcm 语义：顺序取数，重试时数据已耗尽 */
+	/* C1. SF 忙重试：不再次 PduR_CanTpCopyTxData，重发同一帧 */
 	Tst_Reset();
 	s_canIfRet = CAN_BUSY;
 	CheckEq("CanIf 忙时 Transmit 仍返回 E_OK（进入 RETRY）", (uint32_t)E_OK,
 	        (uint32_t)Tst_Transmit(payload, 2u));
 	CheckState("CanIf 忙 → 状态 TX_RETRY", CANTP_ST_TX_RETRY);
 	CheckEq("第一次 CanIf 调用仍发生", 1, s_canIfCalls);
+	CheckEq("第一次取数一次", 1, s_copyTxCalls);
 
 	s_canIfRet = E_OK;
 	CanTp_MainFunction_Fast();
-	CheckEq("重试时再次向上层取数", 2, s_copyTxCalls);
-	CheckEq("真实上层已推进 → 重试取数失败，不再发出帧", 1, s_canIfCalls);
-	CheckEq("重试取数失败 → TxConfirmation E_NOT_OK", (uint32_t)E_NOT_OK,
-	        (uint32_t)s_txConfLast);
-	CheckState("缺陷路径下通道复位", CANTP_ST_IDLE);
-
-	/* C2. 上层按 retry 语义回退：同一状态机可正确重发 */
-	Tst_Reset();
-	s_txRetryRewind = 1;
-	s_canIfRet = CAN_BUSY;
-	(void)Tst_Transmit(payload, 2u);
-	s_canIfRet = E_OK;
-	CanTp_MainFunction_Fast();
-	CheckEq("支持 retry 的上层 → Fast 重发 CanIf +1", 2, s_canIfCalls);
-	CheckEq("重发的仍是同一 SF（PCI 0x02）", 0x02u, s_canIfLastData[0]);
-	Check("重发的载荷未错位", (0x66u == s_canIfLastData[1]) &&
+	CheckEq("重试不再向上取数（缓存帧）", 1, s_copyTxCalls);
+	CheckEq("重试重发 CanIf +1", 2, s_canIfCalls);
+	CheckEq("重发仍为同一 SF（PCI 0x02）", 0x02u, s_canIfLastData[0]);
+	Check("重发载荷未错位", (0x66u == s_canIfLastData[1]) &&
 	      (0x77u == s_canIfLastData[2]));
 	CheckState("重发成功 → 等发送确认", CANTP_ST_TX_SF_CONFIRM);
 
@@ -542,6 +531,28 @@ static void Phase_SfTxBusyRetry(void)
 	CheckEq("重发确认 → PduR TxConfirmation E_OK", (uint32_t)E_OK,
 	        (uint32_t)s_txConfLast);
 	CheckState("确认后 IDLE", CANTP_ST_IDLE);
+
+	/* C2. FF 忙重试：同样复用缓存帧，不重复取数、SN 不重复推进 */
+	{
+		uint8_t big[10] = { 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u };
+
+		Tst_Reset();
+		s_canIfRet = CAN_BUSY;
+		(void)Tst_Transmit(big, 10u);
+		CheckState("FF 忙 → 状态 TX_RETRY", CANTP_ST_TX_RETRY);
+		CheckEq("FF 第一次取数一次", 1, s_copyTxCalls);
+
+		s_canIfRet = E_OK;
+		CanTp_MainFunction_Fast();
+		CheckEq("FF 重试不再取数", 1, s_copyTxCalls);
+		CheckEq("FF 重试重发 CanIf +1", 2, s_canIfCalls);
+		CheckEq("重发仍为 FF（PCI 0x10）", 0x10u, s_canIfLastData[0]);
+		CheckEq("FF 重发载荷首字节", 0x01u, s_canIfLastData[2]);
+		CheckState("FF 重发成功 → 等发送确认", CANTP_ST_TX_FF_CONFIRM);
+
+		Tst_TxConfirm(E_OK);
+		CheckState("FF 确认后等 FC", CANTP_ST_TX_WAIT_FC);
+	}
 }
 
 /** @brief D. SF 接收边界 */

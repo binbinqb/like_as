@@ -371,24 +371,32 @@ static void CanTp_SendCf(uint8_t channel)
 	{
 		want = (PduLengthType)(config->LL_DL - 1u);
 	}
-	if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[1], want, &copied))
+
+	/* 忙重试：帧已在上一次取好（txCached），直接重发同一帧，
+	 * 不能再次向上取数（上层 Dcm 的 TxIndex 不可回退），也不推进 SN。 */
+	if (0u == context->txCached)
 	{
-		CanTp_AbortTx(channel, context, E_NOT_OK);
-		return;
+		if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[1], want, &copied))
+		{
+			CanTp_AbortTx(channel, context, E_NOT_OK);
+			return;
+		}
+		context->txCopied = copied;
+		config->data[0] = (uint8_t)(CANTP_PCI_CF | context->sn);
+		context->txCached = 1u;
 	}
 
-	config->data[0] = (uint8_t)(CANTP_PCI_CF | context->sn);
-	context->sn = CANTP_INC_SN(context->sn);
-
-	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(1u + copied)))
+	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(1u + context->txCopied)))
 	{
-		context->txOffset += copied;
+		context->txOffset += context->txCopied;
+		context->sn = CANTP_INC_SN(context->sn);
+		context->txCached = 0u;
 		context->state = CANTP_ST_TX_CF_CONFIRM;
 		context->timer = config->N_As;
 	}
 	else
 	{
-		/* 驱动忙：进入 RETRY，由 1 ms 主函数重发，N_As 继续计时 */
+		/* 驱动忙：进入 RETRY，由 1 ms 主函数重发缓存帧，N_As 继续计时 */
 		context->state = CANTP_ST_TX_RETRY;
 		context->retryKind = 3u;
 		context->timer = config->N_As;
@@ -403,19 +411,25 @@ static void CanTp_SendFf(uint8_t channel)
 	PduLengthType want = (PduLengthType)(config->LL_DL - 2u);
 	PduLengthType copied = 0u;
 
-	if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[2], want, &copied))
+	/* 忙重试：复用上一次已取好的 FF 数据，不重复向上取数。 */
+	if (0u == context->txCached)
 	{
-		CanTp_AbortTx(channel, context, E_NOT_OK);
-		return;
+		if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[2], want, &copied))
+		{
+			CanTp_AbortTx(channel, context, E_NOT_OK);
+			return;
+		}
+		context->txCopied = copied;
+		config->data[0] = (uint8_t)(CANTP_PCI_FF | (uint8_t)((context->sduLength >> 8) & 0x0Fu));
+		config->data[1] = (uint8_t)(context->sduLength & 0xFFu);
+		context->txCached = 1u;
 	}
 
-	config->data[0] = (uint8_t)(CANTP_PCI_FF | (uint8_t)((context->sduLength >> 8) & 0x0Fu));
-	config->data[1] = (uint8_t)(context->sduLength & 0xFFu);
-	context->sn = 1u;
-
-	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(2u + copied)))
+	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(2u + context->txCopied)))
 	{
-		context->txOffset = copied;
+		context->txOffset = context->txCopied;
+		context->sn = 1u;
+		context->txCached = 0u;
 		context->state = CANTP_ST_TX_FF_CONFIRM;
 		context->timer = config->N_As;
 	}
@@ -435,16 +449,23 @@ static void CanTp_SendSf(uint8_t channel)
 	PduLengthType length = context->sduLength;
 	PduLengthType copied = 0u;
 
-	if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[1], length, &copied))
+	/* 忙重试：复用上一次已取好的 SF 数据，不重复向上取数。 */
+	if (0u == context->txCached)
 	{
-		CanTp_AbortTx(channel, context, E_NOT_OK);
-		return;
+		if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[1], length, &copied))
+		{
+			CanTp_AbortTx(channel, context, E_NOT_OK);
+			return;
+		}
+		context->txCopied = copied;
+		config->data[0] = (uint8_t)(CANTP_PCI_SF | (uint8_t)(length & 0x07u));
+		context->txCached = 1u;
 	}
 
-	config->data[0] = (uint8_t)(CANTP_PCI_SF | (uint8_t)(length & 0x07u));
-	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(1u + copied)))
+	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(1u + context->txCopied)))
 	{
-		context->txOffset = copied;
+		context->txOffset = context->txCopied;
+		context->txCached = 0u;
 		context->state = CANTP_ST_TX_SF_CONFIRM;
 		context->timer = config->N_As;
 	}

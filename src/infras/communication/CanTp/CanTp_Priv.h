@@ -97,6 +97,8 @@ typedef struct
 	uint8_t        fcPending;    /**< 已发、待确认的流控帧数 */
 	uint8_t        fcRetry;      /**< 流控帧发送失败，待重试 */
 	uint8_t        retryKind;    /**< 驱动忙重试哪类帧：1=SF 2=FF 3=CF */
+	uint8_t        txCached;     /**< 忙重试时帧已取好：重发不再向上取数 */
+	PduLengthType  txCopied;     /**< 当前缓存帧的载荷字节数（成功后才推进偏移） */
 	uint8_t        lastResult;   /**< 最近一次 PduR 确认结果（调试用） */
 } CanTp_ChannelContextType;
 
