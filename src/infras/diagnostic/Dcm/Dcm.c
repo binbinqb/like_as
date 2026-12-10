@@ -1,326 +1,373 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    Dcm.c
+ * @brief   诊断通信管理入口：上下文、缓冲区、PduR 回调、响应发送
  *
- * ref: Specification of Diagnostic CommunicationManager AUTOSAR CP Release 4.4.0
+ * @details 数据流：
+ *          @code
+ *          CanTp --StartOfReception/CopyRxData/TpRxIndication--> Dcm rxBuffer
+ *          Dcm_MainFunction:
+ *            Request  : rxBuffer 完整 -> Dsd 分发
+ *            Dsl      : P2 / P2* / S3/复位计时
+ *            Response : txBuffer -> PduR_DcmTransmit -> CanTp 拉数据
+ *          @endcode
+ *
+ *          @note 本实现保留与现有配置表兼容的字段布局；缓冲区状态机只用
+ *          IDLE/PROVIDED/FULL 三态，`DEAD` 为兼容保留。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "Dcm.h"
 #include "Dcm_Cfg.h"
 #include "Dcm_Priv.h"
-#include "Std_Debug.h"
 #include "PduR_Dcm.h"
-#include <string.h>
 #include "Det.h"
-/* ================================ [ MACROS    ] ============================================== */
-#define AS_LOG_DCM 0
-#define AS_LOG_DCME 1
 
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-static Dcm_ContextType Dcm_Context;
-extern CONSTANT(Dcm_ConfigType, DCM_CONST) Dcm_Config;
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-Dcm_ContextType *Dcm_GetContext(void) {
-  return (&Dcm_Context);
+#include <string.h>
+
+/* ============================ [ 数据 ] ============================ */
+
+extern const Dcm_ConfigType Dcm_Config;
+
+static Dcm_ContextType s_context;
+
+/* ============================ [ 内部：访问器 ] ============================ */
+
+Dcm_ContextType *Dcm_GetContext(void)
+{
+	return &s_context;
 }
 
-P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) Dcm_GetConfig(void) {
-  return (&Dcm_Config);
+P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) Dcm_GetConfig(void)
+{
+	return &Dcm_Config;
 }
 
-void Dcm_Init(P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) ConfigPtr) {
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+/* ============================ [ 公共：初始化与主函数 ] ============================ */
 
-  (void)ConfigPtr;
-  /* 本地新增：config 只在 DCM_USE_SERVICE_SECURITY_ACCESS 分支里被引用，
-   * 未启用安全访问时不加这一行会报 -Wunused-variable（保持 0 警告构建） */
-  (void)config;
+void Dcm_Init(P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) configPtr)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+	(void)configPtr;
 
-  (void)memset(context, 0, sizeof(Dcm_ContextType));
-  context->rxBufferState = DCM_BUFFER_IDLE;
-  context->txBufferState = DCM_BUFFER_IDLE;
-  context->curPduId = DCM_INVALID_PDU_ID;
-  Dcm_DslInit();
-  Dcm_DspInit();
+	(void)memset(context, 0, sizeof(Dcm_ContextType));
+	context->rxBufferState = DCM_BUFFER_IDLE;
+	context->txBufferState = DCM_BUFFER_IDLE;
+	context->curPduId = DCM_INVALID_PDU_ID;
+	Dcm_DslInit();
+	Dcm_DspInit();
+
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-  if (Dcm_NvmSecurityAccess_Ram.AttemptCounter >= config->SecurityNumAttDelay) {
-    context->securityDelayTimer = config->SecurityDelayTime;
-    ASLOG(DCME, ("Security Delay Timer: %d\n", config->SecurityDelayTime));
-  }
+	if (Dcm_NvmSecurityAccess_Ram.AttemptCounter >= config->SecurityNumAttDelay)
+	{
+		context->securityDelayTimer = config->SecurityDelayTime;
+	}
+#else
+	(void)config;
 #endif
 }
 
-void Dcm_MainFunction(void) {
-  Dcm_MainFunction_Request();
-  Dcm_DslMainFunction();
-  Dcm_MainFunction_Response();
-#ifdef DCM_USE_SERVICE_READ_DATA_BY_PERIODIC_IDENTIFIER
-  Dcm_MainFunction_ReadPeriodicDID();
-#endif
+void Dcm_MainFunction(void)
+{
+	Dcm_MainFunction_Request();
+	Dcm_DslMainFunction();
+	Dcm_MainFunction_Response();
 }
 
-void Dcm_MainFunction_Response(void) {
-  Std_ReturnType r;
-  PduInfoType PduInfo;
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+/** @brief 发送侧：优先把待发的 0x78 发出去，其次发正/负响应 */
+void Dcm_MainFunction_Response(void)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+	PduInfoType pdu;
+	Std_ReturnType ret;
 
-  if (DCM_RESPONSE_PENDING == context->responsePending) {
-    if (context->curPduId < config->numOfChls) {
-      PduInfo.MetaDataPtr = NULL;
-      PduInfo.SduDataPtr = NULL;
-      PduInfo.SduLength = 3;
-      context->responsePending = DCM_RESPONSE_PENDING_PROVIDED;
-      r = PduR_DcmTransmit(config->channles[context->curPduId].TxPduId, &PduInfo);
-      if (E_OK != r) {
-        context->responsePending = DCM_RESPONSE_PENDING; /* try next time */
-      }
-    } else {
-      ASLOG(DCME, ("Fatal ERROR as invalid PDU ID in response pending\n"));
-      context->responsePending = DCM_NO_RESPONSE_PENDING; /* drop it */
-    }
-  } else if ((DCM_NO_RESPONSE_PENDING == context->responsePending) &&
-             (DCM_BUFFER_FULL == context->txBufferState)) {
-    if (context->curPduId < config->numOfChls) {
-      PduInfo.MetaDataPtr = NULL;
-      PduInfo.SduDataPtr = config->txBuffer;
-      PduInfo.SduLength = context->TxTpSduLength;
-      context->txBufferState = DCM_BUFFER_PROVIDED;
-      context->TxIndex = 0;
-      ASLOG(DCM, ("Tx %02X %02X %02X ...\n", config->txBuffer[0], config->txBuffer[1],
-                  config->txBuffer[2]));
-      r = PduR_DcmTransmit(config->channles[context->curPduId].TxPduId, &PduInfo);
-      if (E_BUSY == r) {
-        /* CanTp did not accept the SDU. Keep it for the next response cycle. */
-        context->txBufferState = DCM_BUFFER_FULL;
-      } else if (E_OK != r) {
-        context->txBufferState = DCM_BUFFER_IDLE;
-        ASLOG(DCME, ("Tx Failed!\n"));
-      }
-    } else {
-      ASLOG(DCME, ("Fatal ERROR as invalid PDU ID in transmit\n"));
-      context->txBufferState = DCM_BUFFER_IDLE; /* drop it */
-    }
-  } else {
-    /* do nothing */
-  }
+	if (DCM_RESPONSE_PENDING == context->responsePending)
+	{
+		if (context->curPduId >= config->numOfChls)
+		{
+			context->responsePending = DCM_NO_RESPONSE_PENDING;
+			return;
+		}
+		/* 数据由 Dcm_CopyTxData 填 7F xx 78；这里给非空指针，
+		 * 避免 CanTp/DET 的指针校验拒绝 0x78 请求（数据本身不用） */
+		pdu.SduDataPtr = config->txBuffer;
+		pdu.SduLength = 3u;
+		pdu.MetaDataPtr = NULL;
+		context->responsePending = DCM_RESPONSE_PENDING_PROVIDED;
+		ret = PduR_DcmTransmit(config->channles[context->curPduId].TxPduId, &pdu);
+		if (E_OK != ret)
+		{
+			context->responsePending = DCM_RESPONSE_PENDING;   /* 下一拍重试 */
+		}
+	}
+	else if ((DCM_NO_RESPONSE_PENDING == context->responsePending) &&
+	         (DCM_BUFFER_FULL == context->txBufferState))
+	{
+		if (context->curPduId >= config->numOfChls)
+		{
+			context->txBufferState = DCM_BUFFER_IDLE;
+			return;
+		}
+		pdu.SduDataPtr = config->txBuffer;
+		pdu.SduLength = context->TxTpSduLength;
+		pdu.MetaDataPtr = NULL;
+		context->txBufferState = DCM_BUFFER_PROVIDED;
+		context->TxIndex = 0u;
+		ret = PduR_DcmTransmit(config->channles[context->curPduId].TxPduId, &pdu);
+		if (E_BUSY == ret)
+		{
+			context->txBufferState = DCM_BUFFER_FULL;   /* CanTp 忙，稍后再试 */
+		}
+		else if (E_OK != ret)
+		{
+			context->txBufferState = DCM_BUFFER_IDLE;
+		}
+	}
+	else
+	{
+		/* 无待发内容 */
+	}
 }
 
-Std_ReturnType Dcm_GetRxPduId(PduIdType *PduId) {
-  Std_ReturnType ret = E_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
+Std_ReturnType Dcm_GetRxPduId(PduIdType *pduId)
+{
+	DET_VALIDATE(NULL != pduId, 0xF1, DCM_E_PARAM_POINTER, return E_NOT_OK);
 
-  DET_VALIDATE(NULL != PduId, 0xF1, DCM_E_PARAM_POINTER, return E_NOT_OK);
-
-  *PduId = context->msgContext.dcmRxPduId;
-
-  return ret;
+	*pduId = Dcm_GetContext()->msgContext.dcmRxPduId;
+	return E_OK;
 }
+
+/* ============================ [ PduR：接收方向 ] ============================ */
 
 BufReq_ReturnType Dcm_StartOfReception(PduIdType id, const PduInfoType *info,
-                                       PduLengthType TpSduLength, PduLengthType *bufferSizePtr) {
-  BufReq_ReturnType ret = BUFREQ_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+                                       PduLengthType TpSduLength,
+                                       PduLengthType *bufferSizePtr)
+{
+	BufReq_ReturnType ret = BUFREQ_OK;
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 
-  DET_VALIDATE(id < config->numOfChls, 0x46, DCM_E_PARAM, return BUFREQ_E_NOT_OK);
-  DET_VALIDATE((NULL != info) && (NULL != info->SduDataPtr), 0x46, DCM_E_PARAM_POINTER,
-               return BUFREQ_E_NOT_OK);
-  DET_VALIDATE(NULL != bufferSizePtr, 0x46, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE(id < config->numOfChls, 0x46, DCM_E_PARAM, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE((NULL != info) && (NULL != info->SduDataPtr), 0x46,
+	             DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE(NULL != bufferSizePtr, 0x46, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 
-  if ((2u == TpSduLength) && (info->SduLength >= 2u) && (0x3Eu == info->SduDataPtr[0]) &&
-      (0x80u == info->SduDataPtr[1])) {
-    /* @SWS_Dcm_00557, @SWS_Dcm_01145
-     * Only support 3E request without positive response */
-    if (context->currentSession != DCM_DEFAULT_SESSION) {
-      context->timerS3Server = config->timing->S3Server;
-    }
-    ret = BUFREQ_E_BUSY;
-  } else if ((DCM_BUFFER_IDLE != context->txBufferState) && (id != context->curPduId)) {
-    /* As this Dcm share the same context & buffers across all the Dcm protocal channels, thus
-     * if there is a responsing on going, can't accept the new incoming request from the other
-     * channel. */
-    ret = BUFREQ_E_BUSY;
-  } else if (DCM_BUFFER_IDLE == context->rxBufferState) {
-    if (TpSduLength > config->rxBufferSize) {
-      /* @SWS_Dcm_00444 */
-      ret = BUFREQ_E_OVFL;
-    } else if (0u == TpSduLength) {
-      /* @SWS_Dcm_00642 */
-      ret = BUFREQ_E_NOT_OK;
-    } else {
-      *bufferSizePtr = config->rxBufferSize;
-      context->curPduId = id;
-      context->RxIndex = 0u;
-      context->RxTpSduLength = TpSduLength;
-      context->rxBufferState = DCM_BUFFER_PROVIDED;
-    }
-  } else {
-    ret = BUFREQ_E_BUSY;
-  }
+	if ((2u == TpSduLength) && (info->SduLength >= 2u) &&
+	    (0x3Eu == info->SduDataPtr[0]) && (0x80u == info->SduDataPtr[1]))
+	{
+		/* @SWS_Dcm_00557：3E 80 只续 S3，不应答 */
+		if (DCM_DEFAULT_SESSION != context->currentSession)
+		{
+			context->timerS3Server = config->timing->S3Server;
+		}
+		ret = BUFREQ_E_BUSY;
+	}
+	else if ((DCM_BUFFER_IDLE != context->txBufferState) && (id != context->curPduId))
+	{
+		/* 响应未发完，不接受其它通道的新请求 */
+		ret = BUFREQ_E_BUSY;
+	}
+	else if (DCM_BUFFER_IDLE == context->rxBufferState)
+	{
+		if (TpSduLength > config->rxBufferSize)
+		{
+			ret = BUFREQ_E_OVFL;   /* @SWS_Dcm_00444 */
+		}
+		else if (0u == TpSduLength)
+		{
+			ret = BUFREQ_E_NOT_OK; /* @SWS_Dcm_00642 */
+		}
+		else
+		{
+			*bufferSizePtr = config->rxBufferSize;
+			context->curPduId = id;
+			context->RxIndex = 0u;
+			context->RxTpSduLength = TpSduLength;
+			context->rxBufferState = DCM_BUFFER_PROVIDED;
+		}
+	}
+	else
+	{
+		ret = BUFREQ_E_BUSY;
+	}
 
-  return ret;
+	return ret;
 }
 
 BufReq_ReturnType Dcm_CopyRxData(PduIdType id, const PduInfoType *info,
-                                 PduLengthType *bufferSizePtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+                                 PduLengthType *bufferSizePtr)
+{
+	BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 
-  DET_VALIDATE(id < config->numOfChls, 0x44, DCM_E_PARAM, return BUFREQ_E_NOT_OK);
-  DET_VALIDATE((NULL != info) && (NULL != info->SduDataPtr), 0x44, DCM_E_PARAM_POINTER,
-               return BUFREQ_E_NOT_OK);
-  DET_VALIDATE(NULL != bufferSizePtr, 0x44, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE(id < config->numOfChls, 0x44, DCM_E_PARAM, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE((NULL != info) && (NULL != info->SduDataPtr), 0x44,
+	             DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE(NULL != bufferSizePtr, 0x44, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 
-  if (DCM_BUFFER_PROVIDED == context->rxBufferState) {
-    if (context->curPduId == id) {
-      if (0u == info->SduLength) {
-        /* @SWS_Dcm_00996 */
-        ret = BUFREQ_OK;
-      } else if (((context->RxIndex + info->SduLength) <= context->RxTpSduLength) &&
-                 (context->RxTpSduLength <= config->rxBufferSize)) {
-        (void)memcpy(&config->rxBuffer[context->RxIndex], info->SduDataPtr, info->SduLength);
-        context->RxIndex += info->SduLength;
-        ret = BUFREQ_OK;
-      } else {
-        /* NOT OK*/
-      }
-    }
-  }
+	if ((DCM_BUFFER_PROVIDED == context->rxBufferState) && (context->curPduId == id))
+	{
+		if (0u == info->SduLength)
+		{
+			ret = BUFREQ_OK;   /* @SWS_Dcm_00996 */
+		}
+		else if ((context->RxIndex + info->SduLength) <= context->RxTpSduLength)
+		{
+			(void)memcpy(&config->rxBuffer[context->RxIndex], info->SduDataPtr,
+			             info->SduLength);
+			context->RxIndex += info->SduLength;
+			ret = BUFREQ_OK;
+		}
+	}
 
-  if (BUFREQ_OK == ret) {
-    /* @SWS_Dcm_00443 */
-    *bufferSizePtr = context->RxTpSduLength - context->RxIndex;
-  } else {
-    ASLOG(DCME, ("Fatal Error when copy Rx Data, reset to Idle\n"));
-    context->rxBufferState = DCM_BUFFER_IDLE;
-  }
+	if (BUFREQ_OK == ret)
+	{
+		*bufferSizePtr = context->RxTpSduLength - context->RxIndex;   /* @SWS_Dcm_00443 */
+	}
+	else
+	{
+		context->rxBufferState = DCM_BUFFER_IDLE;
+	}
 
-  return ret;
+	return ret;
 }
 
-void Dcm_TpRxIndication(PduIdType id, Std_ReturnType result) {
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+void Dcm_TpRxIndication(PduIdType id, Std_ReturnType result)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 
-  DET_VALIDATE(id < config->numOfChls, 0x45, DCM_E_PARAM, return);
+	DET_VALIDATE(id < config->numOfChls, 0x45, DCM_E_PARAM, return);
 
-  if ((E_OK == result) && (DCM_BUFFER_PROVIDED == context->rxBufferState) &&
-      (context->curPduId == id)) {
-    if (context->RxIndex == context->RxTpSduLength) {
-      context->msgContext.msgAddInfo.reqType = config->channles[id].reqType;
-      context->msgContext.msgAddInfo.suppressPosResponse = DCM_NOT_SUPRESS_POSITIVE_RESPONCE;
-      context->msgContext.dcmRxPduId = id;
-      /* context->msgContext.idContext = 0; */
-      context->msgContext.reqData = &config->rxBuffer[1];
-      context->msgContext.reqDataLen = context->RxTpSduLength - 1u;
-      context->msgContext.resData = &config->txBuffer[1];
-      context->msgContext.resDataLen = 0;
-      context->msgContext.resMaxDataLen = config->txBufferSize - 1u;
-      context->opStatus = DCM_INITIAL;
-      context->rxBufferState = DCM_BUFFER_FULL;
-      ASLOG(DCM, ("Rx %02X %02X %02X ...\n", config->rxBuffer[0], config->rxBuffer[1],
-                  config->rxBuffer[2]));
-    } else {
-      ASLOG(DCME, ("Fatal Error when do RxInd, reset to Idle\n"));
-      context->rxBufferState = DCM_BUFFER_IDLE;
-    }
-  } else {
-    ASLOG(DCME, ("Error when do RxInd, reset to Idle\n"));
-    context->rxBufferState = DCM_BUFFER_IDLE;
-  }
+	if ((E_OK == result) && (DCM_BUFFER_PROVIDED == context->rxBufferState) &&
+	    (context->curPduId == id))
+	{
+		if (context->RxIndex == context->RxTpSduLength)
+		{
+			/* 组请求上下文：reqData 指向 SID 之后 */
+			context->msgContext.msgAddInfo.reqType = config->channles[id].reqType;
+			context->msgContext.msgAddInfo.suppressPosResponse = DCM_NOT_SUPRESS_POSITIVE_RESPONCE;
+			context->msgContext.dcmRxPduId = id;
+			context->msgContext.reqData = &config->rxBuffer[1];
+			context->msgContext.reqDataLen = context->RxTpSduLength - 1u;
+			context->msgContext.resData = &config->txBuffer[1];
+			context->msgContext.resDataLen = 0u;
+			context->msgContext.resMaxDataLen = config->txBufferSize - 1u;
+			context->opStatus = DCM_INITIAL;
+			context->rxBufferState = DCM_BUFFER_FULL;
+		}
+		else
+		{
+			context->rxBufferState = DCM_BUFFER_IDLE;
+		}
+	}
+	else
+	{
+		context->rxBufferState = DCM_BUFFER_IDLE;
+	}
 }
 
-BufReq_ReturnType Dcm_CopyTxData(PduIdType id, const PduInfoType *info, const RetryInfoType *retry,
-                                 PduLengthType *availableDataPtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
-  (void)retry;
+/* ============================ [ PduR：发送方向 ] ============================ */
 
-  DET_VALIDATE(id < config->numOfChls, 0x43, DCM_E_PARAM, return BUFREQ_E_NOT_OK);
-  DET_VALIDATE((NULL != info) && (NULL != info->SduDataPtr), 0x43, DCM_E_PARAM_POINTER,
-               return BUFREQ_E_NOT_OK);
-  DET_VALIDATE(NULL != availableDataPtr, 0x43, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
+BufReq_ReturnType Dcm_CopyTxData(PduIdType id, const PduInfoType *info,
+                                 const RetryInfoType *retry,
+                                 PduLengthType *availableDataPtr)
+{
+	BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+	(void)retry;
 
-  if (DCM_RESPONSE_PENDING_PROVIDED == context->responsePending) {
-    if (info->SduLength >= 3u) {
-      info->SduDataPtr[0] = SID_NEGATIVE_RESPONSE;
-      info->SduDataPtr[1] = context->currentSID;
-      info->SduDataPtr[2] = DCM_E_RESPONSE_PENDING;
-      context->responsePending = DCM_RESPONSE_PENDING_TXING;
-      *availableDataPtr = 0u;
-      ret = BUFREQ_OK;
-    } else {
-      context->responsePending = DCM_NO_RESPONSE_PENDING;
-      ASLOG(DCME, ("Fatal Error when copy Tx Data, reset response pending\n"));
-    }
-  } else if (DCM_BUFFER_PROVIDED == context->txBufferState) {
-    if (context->curPduId == id) {
-      if (((context->TxIndex + info->SduLength) <= context->TxTpSduLength) &&
-          (context->TxTpSduLength <= config->txBufferSize)) {
-        (void)memcpy(info->SduDataPtr, &config->txBuffer[context->TxIndex], info->SduLength);
-        context->TxIndex += info->SduLength;
-        *availableDataPtr = context->TxTpSduLength - context->TxIndex;
-        ret = BUFREQ_OK;
-      }
-    }
-    if (BUFREQ_OK != ret) {
-      ASLOG(DCME, ("Fatal Error when copy Tx Data, reset to Idle\n"));
-      context->txBufferState = DCM_BUFFER_IDLE;
-    }
-  } else {
-    ASLOG(DCME, ("Fatal Error when copy Tx Data, do nothing\n"));
-  }
+	DET_VALIDATE(id < config->numOfChls, 0x43, DCM_E_PARAM, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE((NULL != info) && (NULL != info->SduDataPtr), 0x43,
+	             DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
+	DET_VALIDATE(NULL != availableDataPtr, 0x43, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 
-  return ret;
+	if (DCM_RESPONSE_PENDING_PROVIDED == context->responsePending)
+	{
+		if (info->SduLength >= 3u)
+		{
+			info->SduDataPtr[0] = SID_NEGATIVE_RESPONSE;
+			info->SduDataPtr[1] = context->currentSID;
+			info->SduDataPtr[2] = DCM_E_RESPONSE_PENDING;
+			context->responsePending = DCM_RESPONSE_PENDING_TXING;
+			*availableDataPtr = 0u;
+			ret = BUFREQ_OK;
+		}
+		else
+		{
+			context->responsePending = DCM_NO_RESPONSE_PENDING;
+		}
+	}
+	else if (DCM_BUFFER_PROVIDED == context->txBufferState)
+	{
+		if (context->curPduId == id)
+		{
+			if ((context->TxIndex + info->SduLength) <= context->TxTpSduLength)
+			{
+				(void)memcpy(info->SduDataPtr, &config->txBuffer[context->TxIndex],
+				             info->SduLength);
+				context->TxIndex += info->SduLength;
+				*availableDataPtr = context->TxTpSduLength - context->TxIndex;
+				ret = BUFREQ_OK;
+			}
+		}
+		if (BUFREQ_OK != ret)
+		{
+			context->txBufferState = DCM_BUFFER_IDLE;
+		}
+	}
+	else
+	{
+		/* 无待发数据 */
+	}
+
+	return ret;
 }
 
-void Dcm_TpTxConfirmation(PduIdType id, Std_ReturnType result) {
-  Dcm_ContextType *context = Dcm_GetContext();
+void Dcm_TpTxConfirmation(PduIdType id, Std_ReturnType result)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
 
-  DET_VALIDATE(id < Dcm_GetConfig()->numOfChls, 0x48, DCM_E_PARAM, return);
+	DET_VALIDATE(id < Dcm_GetConfig()->numOfChls, 0x48, DCM_E_PARAM, return);
 
-  if (context->curPduId != id) {
-    return;
-  }
+	if (context->curPduId != id)
+	{
+		return;
+	}
 
-  if (DCM_RESPONSE_PENDING_TXING == context->responsePending) {
-    context->responsePending = DCM_NO_RESPONSE_PENDING;
-  } else if (DCM_BUFFER_PROVIDED == context->txBufferState) {
-    if (E_OK == result) {
-      if (context->TxIndex != context->TxTpSduLength) {
-        ASLOG(DCME, ("Fatal Error when do TxConfirmation, reset to Idle\n"));
-      }
-    } else {
-      ASLOG(DCME, ("Error when do TxConfirmation, reset to Idle\n"));
-    }
-    /* Periodic DID responses reuse curPduId. */
-    context->txBufferState = DCM_BUFFER_IDLE;
-  }
+	if (DCM_RESPONSE_PENDING_TXING == context->responsePending)
+	{
+		context->responsePending = DCM_NO_RESPONSE_PENDING;
+	}
+	else if (DCM_BUFFER_PROVIDED == context->txBufferState)
+	{
+		if (E_OK == result)
+		{
+			/* 发送完成；若还有未取完的数据，说明 CanTp 异常，直接释放 */
+			(void)context->TxIndex;
+		}
+		context->txBufferState = DCM_BUFFER_IDLE;
+	}
+	else
+	{
+		/* 其它状态下的确认忽略 */
+	}
 }
 
-void Dcm_GetVersionInfo(Std_VersionInfoType *versionInfo) {
-  DET_VALIDATE(NULL != versionInfo, 0x24, DCM_E_PARAM_POINTER, return);
+/* ============================ [ 公共：版本 ] ============================ */
 
-  versionInfo->vendorID = STD_VENDOR_ID_AS;
-  versionInfo->moduleID = MODULE_ID_DCM;
-  versionInfo->sw_major_version = 4;
-  versionInfo->sw_minor_version = 0;
-  versionInfo->sw_patch_version = 7;
+void Dcm_GetVersionInfo(Std_VersionInfoType *versionInfo)
+{
+	DET_VALIDATE(NULL != versionInfo, 0x24, DCM_E_PARAM_POINTER, return);
+
+	versionInfo->vendorID = 0u;
+	versionInfo->moduleID = (uint16_t)MODULE_ID_DCM;
+	versionInfo->sw_major_version = 2u;
+	versionInfo->sw_minor_version = 0u;
+	versionInfo->sw_patch_version = 0u;
 }
-/** @brief release notes
- * - 4.0.1: Typo Fix: responcePending -> responsePending
- * - 4.0.2: Fixed: Suppressing positive response for UDS 0x3E 0x80 (Tester Present)
- *    no longer disrupts physical communication.
- * - 4.0.3: Fixed: Dcm_SessionChangeIndication() with wrong current session issue.
- * - 4.0.4: Fixed: TransferData force response pending issue.
- * - 4.0.5: OPT: Ensure the same length format response for request download/upload.
- * - 4.0.6: Add read DID with Dynamic length support.
- * - 4.0.7: Add routine control state tracking with automatic stop when session change.
- */

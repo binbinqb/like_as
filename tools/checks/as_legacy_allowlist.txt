@@ -1,5 +1,4 @@
 src/infras/common/include/ComStack_Types.h
-src/infras/common/include/Crypto_GeneralTypes.h
 src/infras/common/include/Modules.h
 src/infras/common/include/NmStack_Types.h
 src/infras/common/include/Rte_ComM_Type.h
@@ -11,17 +10,6 @@ src/infras/common/include/Std_Types.h
 src/infras/communication/Com/Com.c
 src/infras/communication/Com/Com_Priv.h
 src/infras/communication/Com/include/Com.h
-src/infras/communication/LinTp/include/LinTp.h
-src/infras/communication/OsekNm/include/OsekNm.h
-src/infras/communication/UdpNm/include/UdpNm.h
-src/infras/diagnostic/Dcm/Dcm.c
-src/infras/diagnostic/Dcm/Dcm_Dsd.c
-src/infras/diagnostic/Dcm/Dcm_Dsl.c
-src/infras/diagnostic/Dcm/Dcm_Dsp.c
-src/infras/diagnostic/Dcm/Dcm_Priv.h
-src/infras/diagnostic/Dcm/include/Dcm.h
-src/infras/diagnostic/Dem/include/Dem.h
-src/infras/diagnostic/Mirror/include/Mirror.h
 src/infras/libraries/crc/include/Crc.h
 src/infras/libraries/crc/src/Crc_16.c
 src/infras/libraries/crc/src/Crc_32.c
@@ -36,7 +24,6 @@ src/infras/mcal/Can/include/Can_GeneralTypes.h
 src/infras/mcal/Dio/Dio.c
 src/infras/mcal/Dio/Dio_Priv.h
 src/infras/mcal/Dio/include/Dio.h
-src/infras/mcal/Lin/include/Lin.h
 src/infras/mcal/Port/Port.c
 src/infras/mcal/Port/Port_Priv.h
 src/infras/mcal/Port/include/Port.h
@@ -45,14 +32,12 @@ src/infras/memory/Fee/include/Fee.h
 src/infras/memory/MemIf/include/MemIf.h
 src/infras/memory/NvM/include/NvM.h
 src/infras/shell/include/shell.h
-src/infras/system/BswM/include/BswM_ComM.h
 src/infras/system/Det/include/Det.h
 src/infras/system/EcuM/EcuM.c
 src/infras/system/EcuM/EcuM_Priv.h
 src/infras/system/EcuM/include/EcuM.h
 src/infras/system/EcuM/include/EcuM_Externals.h
 src/infras/system/timer/include/Std_Timer.h
-src/infras/system/topic/include/Std_Topic.h
 tools/generator/BL.py
 tools/generator/CanIf.py
 tools/generator/CanNm.py

@@ -176,8 +176,8 @@ XMen 同模块规模（只作量级标尺：自研替换后代码量大概在什
 | ComM | 3 / 919 | App | P1 |
 | Nm | 3 / 331 | App | P1 |
 | Com | 3 / 1509（+ 16534 行生成物） | App | P1（最大，最后） |
-| Dcm | 6 / 4301 | App、Boot | P2 |
-| Dem | 2 / 916 | App | P2 |
+| Dcm | 0 / 0（6 文件已自研替换） | App、Boot | P2 完成 |
+| Dem | 0 / 0（Dem.c 本为自有；Dem.h 已自研） | App | P2 完成 |
 | NvM | 3 / 739 | App、Boot | P3 |
 | EcuM | 4 / 333 | App | P3 |
 | Det / Std_Timer | 2 / 205、2 / 287 | App | P3 |
@@ -414,8 +414,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | **P1c-2** | CanNm 自研 | 自写 NM 状态机（BusSleep/RepeatMessage/NormalOperation/ReadySleep/PrepareBusSleep）+ 定时器 + CBV/NID/主动唤醒位/重复报文请求位 | **完成**：m9 26/26、m2 39/39、m12 15/15 |
 | **P1c-3** | ComM + Nm 自研 | ComM 5 状态通道机（用户请求汇总、NM 标志仲裁、BusSM 查询）；Nm 按总线类型分发 + 上报 ComM | **完成**：m2 39/39、m9 26/26、m12 15/15 |
 | **P1d** | Com 自研（最大） | 自写 Com 运行期（收发/打包/超时/通知）；同时把 AS Com 生成器换成 `com.yaml` → 自有渲染器；替换 1509 + 16534 行 | m10、m19、回归全量 |
-| **P2a** | Dcm 自研 | 按 `Dsl`（会话/安全）、`Dsd`（分发）、`Dsp`（服务）三文件重写；保留现有 UDS 服务集 | m3、m6、m7 |
-| **P2b** | Dem 自研 | 事件/故障码存储与 0x19/0x14 语义 | m6 |
+| **P2a** | Dcm 自研 | 按 `Dsl`（会话/安全）、`Dsd`（分发）、`Dsp`（服务）重写；保留 App/Boot 现有 UDS 服务集；配置契约冻结（P4 再对齐 SWS ECUC 容器） | **完成**：m3 18/18、m6 23/23、m7 16/16；Boot UDS 刷写 7 阶段通过 |
+| **P2b** | Dem 接口头自研 | 简化 Dem 实现已存在；本次自研 `Dem.h`（API 兼容），并清理 8 个无引用 AS 头 | **完成**：构建 + m6 23/23；AS 账本 106→91 |
 | **P3** | 系统基础自研 | Det、Std_Timer、EcuM、NvM、Dio/Port、内存族（按编译图逐个） | 构建 + 回归 + 存储/掉电用例 |
 | **P4** | 生成器替换 | `new_config_tool` 接管 CanIf/PduR/Com/Dcm 生成；删除 `tools/generator/` 与 `asar.py` | 生成物 `drift` 全绿；`tools/generator` 目录消失 |
 | **P5** | 清账 | 全仓 0 处 AS 版权头；license audit 进回归；第三方声明完整 | 许可审计脚本通过 + 全量台架 |
@@ -520,6 +520,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-09 | CanAc 重写（单文件 1549→725 行）+ 调试拆出 `CanAcDbg.c`；平台扩展头按职责拆 `CanAc.h`/`CanAc_Dbg.h`/`CanAc_Priv.h` | 完成 |
 | 2026-12-09 | CanTrcv 模块落地；`CanIf_Trcv.c` 按 SWS_CANIF_00358 转调；`CanAc.c` 移除收发器实现与 STB 字段 | 完成 |
 | 2026-12-09 | CanIf 重写（AS 559 → 自研 619 行）：RX 二分、TX 池、TX 超时、模式、镜像；修 TX 池条件编译 bug；补 4 回调 + 2 查询 API；驱动调用 `ControllerModeIndication` | 完成 |
+| 2026-12-10 | **P2 诊断链自主**：自研 Dcm 4 个 `.c` + `Dcm.h/Dcm_Priv.h`（配置契约冻结），替换 6 个 AS 文件；`Dem.h` 自研化；删除 8 个无引用 AS 头（LinTp/OsekNm/UdpNm/Mirror/BswM_ComM/Std_Topic/Crypto_GeneralTypes/Lin.h） | 完成：三镜像构建；静态回归 15/15；a4 7/7；m3 18/18、m6 23/23、m7 16/16；`uds_flash` AppB→slot B 七阶段 + CRC 校验通过；AS 账本 106→91 |
 | 2026-12-10 | `CanSM_ControllerModeIndication` 补齐（校验 + 记录模式，不驱动状态机）；Boot 侧补桩 | 完成 |
 | 2026-12-09 | 新配置工具第一纵切：`can.yaml` → `Can_Cfg.c`；`sync_can` 改薄桥；数据级比对 31 邮箱 + 13 HTH 一致 | 完成 |
 | 2026-12-09 | 第二纵切：`canif.yaml` 接管 CanIf（CAN1 34 RX + 13 TX）；因 `can1.dbc` 不在库，从入库配置反向提取；`sync_canif` 改薄桥 | 完成 |

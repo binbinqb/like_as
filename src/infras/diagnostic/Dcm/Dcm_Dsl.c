@@ -1,424 +1,397 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    Dcm_Dsl.c
+ * @brief   诊断会话/安全层：会话切换、安全访问、计时器、访问掩码检查
  *
- * ref: Specification of Diagnostic CommunicationManager AUTOSAR CP Release 4.4.0
+ * @details 本层不关心具体服务做什么，只回答三个问题：
+ *          1. 当前会话允许这个服务吗？（sessionMask）
+ *          2. 当前安全等级允许吗？（securityMask）
+ *          3. 物理/功能寻址允许吗？（miscMask）
+ *          另外负责 P2 / P2* / S3 计时与响应收尾（`Dcm_DslProcessingDone`）。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "Dcm.h"
 #include "Dcm_Cfg.h"
 #include "Dcm_Priv.h"
-#include "Std_Debug.h"
-#include <string.h>
 #include "NvM.h"
-/* ================================ [ MACROS    ] ============================================== */
-#define AS_LOG_DCM 0
-#define AS_LOG_DCMI 0
-#define AS_LOG_DCME 3
+#include "Det.h"
 
-#ifndef Dcm_DslCustomerSession2Mask
-#define Dcm_DslCustomerSession2Mask(mask, sesCtrl)
-#endif
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-#ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-#ifndef USE_NVM
-Dcm_Nvm_SecurityAccessType Dcm_NvmSecurityAccess_Ram;
-#endif
-#endif
-/* ================================ [ LOCALS    ] ============================================== */
-static uint8_t Dcm_DslSession2Mask(Dcm_SesCtrlType sesCtrl) {
-  uint8_t mask = 0u;
+#include <string.h>
 
-  if (sesCtrl <= 4u) {
-    mask = (uint8_t)(1u << (sesCtrl - 1u));
-  } else {
-    Dcm_DslCustomerSession2Mask(mask, sesCtrl);
-  }
+/* ============================ [ 内部：会话号 → 掩码 ] ============================ */
 
-  return mask;
+/**
+ * @brief 会话号映射为位图
+ * @note  规则：`1 << (会话号 - 1)`；0 或超范围返回 0。
+ */
+static uint8_t Dcm_DslSessionMask(Dcm_SesCtrlType session)
+{
+	if ((session >= DCM_DEFAULT_SESSION) && (session <= DCM_SAFETY_SYSTEM_DIAGNOSTIC_SESSION))
+	{
+		return (uint8_t)(1u << (session - 1u));
+	}
+	return 0u;
 }
-/* ================================ [ FUNCTIONS ] ============================================== */
-void Dcm_DslInit(void) {
-  Dcm_ContextType *context = Dcm_GetContext();
-  context->currentSession = DCM_DEFAULT_SESSION;
-#ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-  context->currentLevel = DCM_SEC_LEV_LOCKED;
-  context->requestLevel = DCM_SEC_LEV_LOCKED;
-#endif
-  context->timerS3Server = 0;
-  context->timerP2Server = 0;
-  context->opStatus = DCM_INITIAL;
-/* app 的这三个宏是关的（服务表里没有 0x34/0x36/0x37），所以这段不编。
- * UDTData 字段本身现在总在结构体里（Dcm_Priv.h 无条件定义），app 侧靠
- * **静态存储零初始化**（Dcm_Context 是 static，C 标准保证），且 app 不使用
- * 该字段。实测：把它改成无条件执行，App text 会多 36 字节（5 次清零），
- * 其余不变；这里选择保持 App 产物与基线逐字节一致。 */
-/* app 的这三个宏是关的（服务表里没有 0x34/0x36/0x37），所以这段不编。
- * UDTData 字段本身现在总在结构体里（Dcm_Priv.h 无条件定义），app 侧靠
- * **静态存储零初始化**（Dcm_Context 是 static，C 标准保证），且 app 不使用
- * 该字段。实测：把它改成无条件执行，App text 会多 36 字节（5 次清零），
- * 其余不变；这里选择保持 App 产物与基线逐字节一致。 */
-#if defined(DCM_USE_SERVICE_REQUEST_DOWNLOAD) || defined(DCM_USE_SERVICE_REQUEST_UPLOAD)
-  context->UDTData.state = DCM_UDT_IDLE_STATE;
-  context->UDTData.blockSequenceCounter = 0;
-  context->UDTData.memoryAddress = 0;
-  context->UDTData.memorySize = 0;
-  context->UDTData.offset = 0;
-#endif
 
+/* ============================ [ 内部：初始化 ] ============================ */
+
+void Dcm_DslInit(void)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+
+	context->currentSession = DCM_DEFAULT_SESSION;
+#ifdef DCM_USE_SERVICE_SECURITY_ACCESS
+	context->currentLevel = DCM_SEC_LEV_LOCKED;
+	context->requestLevel = DCM_SEC_LEV_LOCKED;
+#endif
+	context->timerS3Server = 0u;
+	context->timerP2Server = 0u;
+	context->opStatus = DCM_INITIAL;
 #ifdef DCM_USE_SERVICE_ECU_RESET
-  context->resetType = 0;
-  context->timer2Reset = 0;
+	context->resetType = 0u;
+	context->timer2Reset = 0u;
 #endif
 }
+
+/* ============================ [ 内部：响应收尾 ] ============================ */
 
 void Dcm_DslProcessingDone(Dcm_ContextType *context,
                            P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config,
-                           Dcm_NegativeResponseCodeType nrc) {
+                           Dcm_NegativeResponseCodeType nrc)
+{
+	if (DCM_POS_RESP == nrc)
+	{
+		/* 正响应：tx[0] = SID | 0x40 */
+		context->rxBufferState = DCM_BUFFER_IDLE;
+		if (DCM_SUPRESS_POSITIVE_RESPONCE == context->msgContext.msgAddInfo.suppressPosResponse)
+		{
+			context->txBufferState = DCM_BUFFER_IDLE;
+		}
+		else
+		{
+			config->txBuffer[0] = (uint8_t)(config->rxBuffer[0] | SID_RESPONSE_BIT);
+			context->TxTpSduLength = context->msgContext.resDataLen + 1u;
+			context->txBufferState = DCM_BUFFER_FULL;
+		}
+		context->opStatus = DCM_INITIAL;
+		context->timerP2Server = 0u;
+	}
+	else if ((DCM_FUNCTIONAL_REQUEST == context->msgContext.msgAddInfo.reqType) &&
+	         ((DCM_E_SERVICE_NOT_SUPPORTED == nrc) ||
+	          (DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION == nrc) ||
+	          (DCM_E_SUB_FUNCTION_NOT_SUPPORTED == nrc) ||
+	          (DCM_E_SUB_FUNCTION_NOT_SUPPORTED_IN_ACTIVE_SESSION == nrc) ||
+	          (DCM_E_REQUEST_OUT_OF_RANGE == nrc)))
+	{
+		/* 功能寻址下这几类 NRC 不响应（SWS 要求） */
+		context->rxBufferState = DCM_BUFFER_IDLE;
+	}
+	else if (DCM_E_RESPONSE_PENDING == nrc)
+	{
+		context->opStatus = DCM_PENDING;
+		context->responsePending = DCM_RESPONSE_PENDING;
+	}
+	else
+	{
+		config->txBuffer[0] = SID_NEGATIVE_RESPONSE;
+		config->txBuffer[1] = config->rxBuffer[0];
+		config->txBuffer[2] = (uint8_t)nrc;
+		context->TxTpSduLength = 3u;
+		context->txBufferState = DCM_BUFFER_FULL;
+		context->rxBufferState = DCM_BUFFER_IDLE;
+		context->opStatus = DCM_INITIAL;
+		context->timerP2Server = 0u;
+	}
 
-  if (DCM_BUFFER_IDLE != context->txBufferState) {
-    ASLOG(ERROR, ("Dcm Tx buffer is not idel when processing is done, drop previous response\n"));
-  }
-
-  ASLOG(DCM, ("Done with NRC %" PRIx8 "\n", nrc));
-  if (DCM_POS_RESP == nrc) {
-    context->rxBufferState = DCM_BUFFER_IDLE;
-    if (DCM_SUPRESS_POSITIVE_RESPONCE == context->msgContext.msgAddInfo.suppressPosResponse) {
-      context->txBufferState = DCM_BUFFER_IDLE;
-    } else {
-      config->txBuffer[0] = config->rxBuffer[0] | SID_RESPONSE_BIT;
-      context->TxTpSduLength = context->msgContext.resDataLen + 1u;
-      context->txBufferState = DCM_BUFFER_FULL;
-    }
-    context->opStatus = DCM_INITIAL;
-    context->timerP2Server = 0;
-  } else if ((DCM_FUNCTIONAL_REQUEST == context->msgContext.msgAddInfo.reqType) &&
-             ((DCM_E_SERVICE_NOT_SUPPORTED == nrc) ||
-              (DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION == nrc) ||
-              (DCM_E_SUB_FUNCTION_NOT_SUPPORTED == nrc) ||
-              (DCM_E_SUB_FUNCTION_NOT_SUPPORTED_IN_ACTIVE_SESSION == nrc) ||
-              (DCM_E_REQUEST_OUT_OF_RANGE == nrc))) {
-    context->rxBufferState = DCM_BUFFER_IDLE;
-    /* generally no response for funtional request if service or sub function is not supported */
-  } else if (DCM_E_RESPONSE_PENDING == nrc) {
-    context->opStatus = DCM_PENDING;
-    context->responsePending = DCM_RESPONSE_PENDING;
-  } else {
-    config->txBuffer[0] = SID_NEGATIVE_RESPONSE;
-    config->txBuffer[1] = config->rxBuffer[0];
-    config->txBuffer[2] = nrc;
-
-    context->TxTpSduLength = 3;
-    context->txBufferState = DCM_BUFFER_FULL;
-    context->rxBufferState = DCM_BUFFER_IDLE;
-
-    context->opStatus = DCM_INITIAL;
-    context->timerP2Server = 0;
-  }
-  /* restart S3Server if any response transmited */
-  context->timerS3Server = config->timing->S3Server;
+	/* 只要发过响应就重开 S3 */
+	context->timerS3Server = config->timing->S3Server;
 }
 
-Std_ReturnType Dcm_DslIsSessionSupported(Dcm_SesCtrlType sesCtrl, uint8_t sesMask) {
-  Std_ReturnType r = E_NOT_OK;
-  uint8_t mask = Dcm_DslSession2Mask(sesCtrl);
+/* ============================ [ 内部：访问检查 ] ============================ */
 
-  if (0u != (sesMask & mask)) {
-    r = E_OK;
-  }
+Std_ReturnType Dcm_DslIsSessionSupported(Dcm_SesCtrlType sesCtrl, uint8_t sesMask)
+{
+	uint8_t mask = Dcm_DslSessionMask(sesCtrl);
 
-  return r;
+	return ((0u != mask) && (0u != (sesMask & mask))) ? E_OK : E_NOT_OK;
 }
 
-Std_ReturnType Dcm_DslServiceSesSecPhyFuncCheck(Dcm_ContextType *context,
-                                                P2CONST(Dcm_SesSecAccessType, AUTOMATIC, DCM_CONST)
-                                                  sesSecAccess,
-                                                Dcm_NegativeResponseCodeType *nrc) {
-  Std_ReturnType r = E_NOT_OK;
+Std_ReturnType Dcm_DslServiceSesSecPhyFuncCheck(
+	Dcm_ContextType *context, P2CONST(Dcm_SesSecAccessType, AUTOMATIC, DCM_CONST) access,
+	Dcm_NegativeResponseCodeType *nrc)
+{
+	Std_ReturnType ret;
 
-  r = Dcm_DslIsSessionSupported(context->currentSession, sesSecAccess->sessionMask);
-  if (E_OK == r) {
-    r = E_NOT_OK;
+	ret = Dcm_DslIsSessionSupported(context->currentSession, access->sessionMask);
+	if (E_OK != ret)
+	{
+		*nrc = DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION;
+		return E_NOT_OK;
+	}
+
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-    if (0u != (sesSecAccess->securityMask & (1u << context->currentLevel))) {
+	if (0u == (access->securityMask & (uint8_t)(1u << context->currentLevel)))
+	{
+		*nrc = DCM_E_SECUTITY_ACCESS_DENIED;
+		return E_NOT_OK;
+	}
 #endif
-      if (0u != (sesSecAccess->miscMask & (1u << context->msgContext.msgAddInfo.reqType))) {
-        r = E_OK;
-      } else {
-        *nrc = DCM_E_SERVICE_NOT_SUPPORTED;
-      }
+
+	if (0u == (access->miscMask & (uint8_t)(1u << context->msgContext.msgAddInfo.reqType)))
+	{
+		*nrc = DCM_E_SERVICE_NOT_SUPPORTED;
+		return E_NOT_OK;
+	}
+
+	return E_OK;
+}
+
+Std_ReturnType Dcm_DslServiceSubFuncSesSecPhyFuncCheck(
+	Dcm_ContextType *context, P2CONST(Dcm_SesSecAccessType, AUTOMATIC, DCM_CONST) access,
+	Dcm_NegativeResponseCodeType *nrc)
+{
+	if (E_OK != Dcm_DslServiceSesSecPhyFuncCheck(context, access, nrc))
+	{
+		if (DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION == *nrc)
+		{
+			*nrc = DCM_E_SUB_FUNCTION_NOT_SUPPORTED_IN_ACTIVE_SESSION;
+		}
+		return E_NOT_OK;
+	}
+	return E_OK;
+}
+
+Std_ReturnType Dcm_DslServiceDIDSesSecPhyFuncCheck(
+	Dcm_ContextType *context, P2CONST(Dcm_SesSecAccessType, AUTOMATIC, DCM_CONST) access,
+	Dcm_NegativeResponseCodeType *nrc)
+{
+	if (E_OK != Dcm_DslServiceSesSecPhyFuncCheck(context, access, nrc))
+	{
+		if ((DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION == *nrc) ||
+		    (DCM_E_SERVICE_NOT_SUPPORTED == *nrc))
+		{
+			*nrc = DCM_E_REQUEST_OUT_OF_RANGE;
+		}
+		return E_NOT_OK;
+	}
+	return E_OK;
+}
+
+/* ============================ [ 公共：会话/安全查询与设置 ] ============================ */
+
+Std_ReturnType Dcm_GetSecurityLevel(Dcm_SecLevelType *secLevel)
+{
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-    } else {
-      *nrc = DCM_E_SECUTITY_ACCESS_DENIED;
-    }
-#endif
-  } else {
-    *nrc = DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION;
-  }
-
-  return r;
-}
-
-Std_ReturnType Dcm_DslServiceSubFuncSesSecPhyFuncCheck(Dcm_ContextType *context,
-                                                       P2CONST(Dcm_SesSecAccessType, AUTOMATIC,
-                                                               DCM_CONST) sesSecAccess,
-                                                       Dcm_NegativeResponseCodeType *nrc) {
-  Std_ReturnType r = Dcm_DslServiceSesSecPhyFuncCheck(context, sesSecAccess, nrc);
-
-  if (E_OK != r) {
-    if (DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION == *nrc) {
-      *nrc = DCM_E_SUB_FUNCTION_NOT_SUPPORTED_IN_ACTIVE_SESSION;
-    }
-  }
-
-  return r;
-}
-Std_ReturnType Dcm_DslServiceDIDSesSecPhyFuncCheck(Dcm_ContextType *context,
-                                                   P2CONST(Dcm_SesSecAccessType, AUTOMATIC,
-                                                           DCM_CONST) sesSecAccess,
-                                                   Dcm_NegativeResponseCodeType *nrc) {
-  Std_ReturnType r = Dcm_DslServiceSesSecPhyFuncCheck(context, sesSecAccess, nrc);
-
-  if (E_OK != r) {
-    if (DCM_E_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION == *nrc) {
-      *nrc = DCM_E_REQUEST_OUT_OF_RANGE;
-    } else if (DCM_E_SERVICE_NOT_SUPPORTED == *nrc) {
-      *nrc = DCM_E_REQUEST_OUT_OF_RANGE;
-    } else {
-      /* do nothing */
-    }
-  }
-
-  return r;
-}
-
-Std_ReturnType Dcm_GetSecurityLevel(Dcm_SecLevelType *SecLevel) {
-#ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-  Dcm_ContextType *context = Dcm_GetContext();
-  *SecLevel = context->currentLevel;
+	*secLevel = Dcm_GetContext()->currentLevel;
 #else
-  *SecLevel = DCM_SEC_LEV_LOCKED;
+	*secLevel = DCM_SEC_LEV_LOCKED;
 #endif
-  return E_OK;
+	return E_OK;
 }
 
-Std_ReturnType Dcm_GetSesCtrlType(Dcm_SesCtrlType *SesCtrlType) {
-  Dcm_ContextType *context = Dcm_GetContext();
-  *SesCtrlType = context->currentSession;
-  return E_OK;
+Std_ReturnType Dcm_SetSecurityLevel(Dcm_SecLevelType secLevel)
+{
+#ifdef DCM_USE_SERVICE_SECURITY_ACCESS
+	Dcm_GetContext()->currentLevel = secLevel;
+	return E_OK;
+#else
+	(void)secLevel;
+	return E_NOT_OK;
+#endif
 }
 
-void Dcm_DslMainFunction(void) {
-  Dcm_NegativeResponseCodeType nrc;
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+Std_ReturnType Dcm_GetSesCtrlType(Dcm_SesCtrlType *sesCtrlType)
+{
+	*sesCtrlType = Dcm_GetContext()->currentSession;
+	return E_OK;
+}
 
-  if (context->timerP2Server > 0u) { /* @SWS_Dcm_00024 */
-    context->timerP2Server--;
-    if (0u == context->timerP2Server) {
-      if (context->respPendCnt < config->dslDisgResp->MaxNumRespPend) {
-        ASLOG(DCM, ("p2server timeout!\n"));
-        Dcm_DslProcessingDone(context, config, DCM_E_RESPONSE_PENDING);
-        context->respPendCnt++;
-        context->timerP2Server =
-          config->timing->P2StarServerMax - config->timing->P2StarServerAdjust;
-      } else { /* @SWS_Dcm_00120 */
-        context->opStatus = DCM_CANCEL;
-        if (context->curService != NULL) {
-          (void)context->curService->dspServiceFnc(&context->msgContext, &nrc);
-          (void)nrc;
-        } else {
-          ASLOG(DCME, ("Fatal ERROR as null service\n"));
-        }
-        Dcm_DslProcessingDone(context, config, DCM_E_GENERAL_REJECT);
-      }
-    }
-  }
+Std_ReturnType Dcm_SetSesCtrlType(Dcm_SesCtrlType sesCtrlType)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 
-  if (context->timerS3Server > 0u) {
-    context->timerS3Server--;
-    if (0u == context->timerS3Server) {
-      Dcm_SessionChangeIndication(context->currentSession, DCM_DEFAULT_SESSION, TRUE);
-      (void)memset(context, 0, sizeof(Dcm_ContextType));
-      context->rxBufferState = DCM_BUFFER_IDLE;
-      context->txBufferState = DCM_BUFFER_IDLE;
-      context->curPduId = DCM_INVALID_PDU_ID;
-      Dcm_DslInit();
-      Dcm_DspInit();
-      ASLOG(INFO, ("DCM s3server timeout!\n"));
-    }
-  }
+	if (0u != Dcm_DslSessionMask(sesCtrlType))
+	{
+		(void)memset(context, 0, sizeof(Dcm_ContextType));
+		context->rxBufferState = DCM_BUFFER_IDLE;
+		context->txBufferState = DCM_BUFFER_IDLE;
+		context->curPduId = DCM_INVALID_PDU_ID;
+		Dcm_DslInit();
+		context->currentSession = sesCtrlType;
+		if (DCM_DEFAULT_SESSION != sesCtrlType)
+		{
+			context->timerS3Server = config->timing->S3Server;
+		}
+		return E_OK;
+	}
+	return E_NOT_OK;
+}
+
+Std_ReturnType Dcm_ResetToDefaultSession(void)
+{
+	return Dcm_SetSesCtrlType(DCM_DEFAULT_SESSION);
+}
+
+/* ============================ [ 周期：计时器 ] ============================ */
+
+void Dcm_DslMainFunction(void)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+	Dcm_NegativeResponseCodeType nrc;
+
+	if (context->timerP2Server > 0u)
+	{
+		context->timerP2Server--;
+		if (0u == context->timerP2Server)
+		{
+			if (context->respPendCnt < config->dslDisgResp->MaxNumRespPend)
+			{
+				Dcm_DslProcessingDone(context, config, DCM_E_RESPONSE_PENDING);
+				context->respPendCnt++;
+				context->timerP2Server =
+					config->timing->P2StarServerMax - config->timing->P2StarServerAdjust;
+			}
+			else
+			{
+				/* @SWS_Dcm_00120：不再发 0x78，通知服务取消并以 0x10 结束 */
+				context->opStatus = DCM_CANCEL;
+				if (NULL != context->curService)
+				{
+					nrc = DCM_POS_RESP;
+					(void)context->curService->dspServiceFnc(&context->msgContext, &nrc);
+				}
+				Dcm_DslProcessingDone(context, config, DCM_E_GENERAL_REJECT);
+			}
+		}
+	}
+
+	if (context->timerS3Server > 0u)
+	{
+		context->timerS3Server--;
+		if (0u == context->timerS3Server)
+		{
+			Dcm_SessionChangeIndication(context->currentSession, DCM_DEFAULT_SESSION, TRUE);
+			(void)memset(context, 0, sizeof(Dcm_ContextType));
+			context->rxBufferState = DCM_BUFFER_IDLE;
+			context->txBufferState = DCM_BUFFER_IDLE;
+			context->curPduId = DCM_INVALID_PDU_ID;
+			Dcm_DslInit();
+			Dcm_DspInit();
+		}
+	}
 
 #ifdef DCM_USE_SERVICE_ECU_RESET
-  if (context->timer2Reset > 0u) {
-    context->timer2Reset--;
-    if (0u == context->timer2Reset) {
-      Dcm_PerformReset(context->resetType);
-    }
-  }
+	if (context->timer2Reset > 0u)
+	{
+		context->timer2Reset--;
+		if (0u == context->timer2Reset)
+		{
+			Dcm_PerformReset(context->resetType);
+		}
+	}
 #endif
 
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-  if (context->securityDelayTimer > 0u) {
-    context->securityDelayTimer--;
-    if (0u == context->securityDelayTimer) {
-      ASLOG(DCM, ("DCM security timer timeout!\n"));
-    }
-  }
+	if (context->securityDelayTimer > 0u)
+	{
+		context->securityDelayTimer--;
+	}
 #endif
 }
+
+/* ============================ [ 0x27：种子 / 密钥 ] ============================ */
 
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-Std_ReturnType Dcm_DslSecurityAccessRequestSeed(Dcm_MsgContextType *msgContext,
-                                                P2CONST(Dcm_SecLevelConfigType, AUTOMATIC,
-                                                        DCM_CONST) secLevelConfig,
-                                                Dcm_NegativeResponseCodeType *nrc) {
-  Std_ReturnType r = E_NOT_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-#ifdef DCM_USE_SECURITY_SEED_PROTECTION
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
-#endif
 
-  if (secLevelConfig->secLevel == context->currentLevel) {
-    /* @SWS_Dcm_00323: already unlocked send 0 seed */
-    r = E_OK;
-    (void)memset(&msgContext->resData[1], 0, secLevelConfig->seedSize);
-  } else {
-#ifdef DCM_USE_SECURITY_SEED_PROTECTION
-    if (context->requestLevel != secLevelConfig->secLevel) {
-      r = secLevelConfig->GetSeedFnc(&msgContext->resData[1], nrc);
-      if (E_OK == r) {
-        (void)memcpy(context->cachedSeed, &msgContext->resData[1], secLevelConfig->seedSize);
-      }
-    } else {
-      (void)memcpy(&msgContext->resData[1], context->cachedSeed, secLevelConfig->seedSize);
-      r = E_OK; /* given the same seed for seed protection purpose */
-    }
-#else
-    r = secLevelConfig->GetSeedFnc(&msgContext->resData[1], nrc);
-#endif
-  }
+Std_ReturnType Dcm_DslSecurityAccessRequestSeed(
+	Dcm_MsgContextType *msgContext,
+	P2CONST(Dcm_SecLevelConfigType, AUTOMATIC, DCM_CONST) secLevelConfig,
+	Dcm_NegativeResponseCodeType *nrc)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+	Std_ReturnType ret;
 
-  if (E_OK == r) {
-    msgContext->resData[0] = msgContext->reqData[0];
-    msgContext->resDataLen = 1u + secLevelConfig->seedSize;
-    context->requestLevel = secLevelConfig->secLevel;
-#ifdef DCM_USE_SECURITY_SEED_PROTECTION
-    if (Dcm_NvmSecurityAccess_Ram.AttemptCounter < (config->SecurityNumAttDelay + 2u)) {
-      Dcm_NvmSecurityAccess_Ram.AttemptCounter++;
-#ifdef USE_NVM
-      (void)NvM_WriteBlock(config->SecurityNvMBlkId, NULL);
-#endif
-      ASLOG(DCMI, ("Seurity Att Cnt=%" PRIu8 "\n", Dcm_NvmSecurityAccess_Ram.AttemptCounter));
-    }
-    if (Dcm_NvmSecurityAccess_Ram.AttemptCounter > (config->SecurityNumAttDelay + 1u)) {
-      context->securityDelayTimer = config->SecurityDelayTime;
-    } else if (Dcm_NvmSecurityAccess_Ram.AttemptCounter == (config->SecurityNumAttDelay + 1u)) {
-      context->securityDelayTimer = config->SecurityDelayTime;
-      /* allow to generate a new seed if timer timeout */
-      context->requestLevel = DCM_SEC_LEV_LOCKED;
-      *nrc = DCM_E_EXCEED_NUMBER_OF_ATTEMPTS;
-      r = E_NOT_OK;
-    } else {
-      /* do nothing */
-    }
-#endif
-  } else {
-    context->requestLevel = DCM_SEC_LEV_LOCKED;
-  }
+	if (secLevelConfig->secLevel == context->currentLevel)
+	{
+		/* @SWS_Dcm_00323：已解锁返回全 0 种子 */
+		(void)memset(&msgContext->resData[1], 0, secLevelConfig->seedSize);
+		ret = E_OK;
+	}
+	else
+	{
+		ret = secLevelConfig->GetSeedFnc(&msgContext->resData[1], nrc);
+	}
 
-  return r;
+	if (E_OK != ret)
+	{
+		return ret;
+	}
+
+	msgContext->resData[0] = msgContext->reqData[0];
+	msgContext->resDataLen = 1u + secLevelConfig->seedSize;
+	context->requestLevel = secLevelConfig->secLevel;
+	return E_OK;
 }
 
-Std_ReturnType Dcm_DslSecurityAccessCompareKey(Dcm_MsgContextType *msgContext,
-                                               P2CONST(Dcm_SecLevelConfigType, AUTOMATIC, DCM_CONST)
-                                                 secLevelConfig,
-                                               Dcm_NegativeResponseCodeType *nrc) {
-  Std_ReturnType r = E_NOT_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-#if !defined(DCM_USE_SECURITY_SEED_PROTECTION) || defined(USE_NVM)
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
-#endif
-  if (context->requestLevel != secLevelConfig->secLevel) {
-    *nrc = DCM_E_REQUEST_SEQUENCE_ERROR;
-  } else {
-    context->requestLevel = DCM_SEC_LEV_LOCKED; /* reset request level */
-    r = secLevelConfig->CompareKeyFnc(&msgContext->reqData[1], nrc);
-  }
+Std_ReturnType Dcm_DslSecurityAccessCompareKey(
+	Dcm_MsgContextType *msgContext,
+	P2CONST(Dcm_SecLevelConfigType, AUTOMATIC, DCM_CONST) secLevelConfig,
+	Dcm_NegativeResponseCodeType *nrc)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
+	Std_ReturnType ret;
 
-  if (E_OK == r) {
-    msgContext->resData[0] = msgContext->reqData[0];
-    msgContext->resDataLen = 1;
-    context->currentLevel = secLevelConfig->secLevel;
-#ifdef DCM_USE_SERVICE_READ_DATA_BY_PERIODIC_IDENTIFIER
-    Dcm_ReadPeriodicDID_OnSessionSecurityChange(); /* @SWS_Dcm_01112 */
-#endif
-    if (Dcm_NvmSecurityAccess_Ram.AttemptCounter != 0u) {
-      Dcm_NvmSecurityAccess_Ram.AttemptCounter = 0u;
+	if (context->requestLevel != secLevelConfig->secLevel)
+	{
+		*nrc = DCM_E_REQUEST_SEQUENCE_ERROR;
+		return E_NOT_OK;
+	}
+
+	context->requestLevel = DCM_SEC_LEV_LOCKED;
+	ret = secLevelConfig->CompareKeyFnc(&msgContext->reqData[1], nrc);
+	if (E_OK == ret)
+	{
+		msgContext->resData[0] = msgContext->reqData[0];
+		msgContext->resDataLen = 1u;
+		context->currentLevel = secLevelConfig->secLevel;
+		if (0u != Dcm_NvmSecurityAccess_Ram.AttemptCounter)
+		{
+			Dcm_NvmSecurityAccess_Ram.AttemptCounter = 0u;
 #ifdef USE_NVM
-      (void)NvM_WriteBlock(config->SecurityNvMBlkId, NULL);
-      ASLOG(DCMI, ("Seurity Att Cnt=0\n"));
+			(void)NvM_WriteBlock(config->SecurityNvMBlkId, NULL);
 #endif
-    }
-  } else {
-    if (*nrc == DCM_POS_RESP) {
-      *nrc = DCM_E_INVALID_KEY;
-    }
-
-    if (DCM_E_INVALID_KEY == *nrc) {
-#ifndef DCM_USE_SECURITY_SEED_PROTECTION /* @SWS_Dcm_01349 */
-      if (Dcm_NvmSecurityAccess_Ram.AttemptCounter < config->SecurityNumAttDelay) {
-        Dcm_NvmSecurityAccess_Ram.AttemptCounter++;
+		}
+	}
+	else
+	{
+		if (DCM_POS_RESP == *nrc)
+		{
+			*nrc = DCM_E_INVALID_KEY;
+		}
+		if (DCM_E_INVALID_KEY == *nrc)
+		{
+			if (Dcm_NvmSecurityAccess_Ram.AttemptCounter < config->SecurityNumAttDelay)
+			{
+				Dcm_NvmSecurityAccess_Ram.AttemptCounter++;
 #ifdef USE_NVM
-        NvM_WriteBlock(config->SecurityNvMBlkId, NULL);
+				(void)NvM_WriteBlock(config->SecurityNvMBlkId, NULL);
 #endif
-        ASLOG(DCMI, ("Seurity Att Cnt=%" PRIu8 "\n", Dcm_NvmSecurityAccess_Ram.AttemptCounter));
-      }
-      if (Dcm_NvmSecurityAccess_Ram.AttemptCounter >= config->SecurityNumAttDelay) {
-        context->securityDelayTimer = config->SecurityDelayTime;
-        *nrc = DCM_E_EXCEED_NUMBER_OF_ATTEMPTS;
-      }
-#endif
-    }
-  }
+			}
+			if (Dcm_NvmSecurityAccess_Ram.AttemptCounter >= config->SecurityNumAttDelay)
+			{
+				context->securityDelayTimer = config->SecurityDelayTime;
+				*nrc = DCM_E_EXCEED_NUMBER_OF_ATTEMPTS;
+			}
+		}
+	}
 
-  return r;
+	return ret;
 }
 
-Std_ReturnType Dcm_SetSecurityLevel(Dcm_SecLevelType SecLevel) {
-  Std_ReturnType r = E_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-
-  context->currentLevel = SecLevel;
-
-  return r;
-}
 #endif /* DCM_USE_SERVICE_SECURITY_ACCESS */
-
-Std_ReturnType Dcm_SetSesCtrlType(Dcm_SesCtrlType SesCtrlType) {
-  Std_ReturnType r = E_NOT_OK;
-  Dcm_ContextType *context = Dcm_GetContext();
-  P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
-  uint8_t mask = Dcm_DslSession2Mask(SesCtrlType);
-
-  if (mask != 0u) {
-    (void)memset(context, 0, sizeof(Dcm_ContextType));
-    context->rxBufferState = DCM_BUFFER_IDLE;
-    context->txBufferState = DCM_BUFFER_IDLE;
-    context->curPduId = DCM_INVALID_PDU_ID;
-    Dcm_DslInit();
-    context->currentSession = SesCtrlType;
-    if (SesCtrlType != DCM_DEFAULT_SESSION) {
-      context->timerS3Server = config->timing->S3Server;
-    }
-    r = E_OK;
-  }
-
-  return r;
-}
-
-Std_ReturnType Dcm_ResetToDefaultSession(void) {
-  return Dcm_SetSesCtrlType(DCM_DEFAULT_SESSION);
-}
