@@ -15,9 +15,6 @@ src/infras/communication/CanSM/CanSM.c
 src/infras/communication/CanSM/CanSM_Priv.h
 src/infras/communication/CanSM/include/CanSM.h
 src/infras/communication/CanSM/include/CanSM_CanIf.h
-src/infras/communication/CanTp/CanTp.c
-src/infras/communication/CanTp/CanTp_Priv.h
-src/infras/communication/CanTp/include/CanTp.h
 src/infras/communication/Com/Com.c
 src/infras/communication/Com/Com_Priv.h
 src/infras/communication/Com/include/Com.h

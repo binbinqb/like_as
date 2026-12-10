@@ -1,1235 +1,794 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    CanTp.c
+ * @brief   CAN Transport Layer（ISO 15765-2 子集：单物理通道、经典 CAN）
  *
- * ref: Specification of CAN Transport Layer AUTOSAR CP Release 4.4.0
- *  Figure 4: Summary of N_PCI bytes @SWS_CanTp_00350
- *      www.can-cia.org/fileadmin/resources/documents/proceedings/2015_hartkopp.pdf
- *      github.com/hartkopp/can-isotp/blob/master/net/can/isotp.c
+ * @details 一条通道一台状态机，收发共用：
+ *
+ *          | 方向 | 流程 |
+ *          |------|------|
+ *          | 发送 | `CanTp_Transmit` → SF 或 FF → 等 FC → CF… → 发送完成确认回 PduR |
+ *          | 接收 | `CanTp_RxIndication` → SF 直接上交；FF→发 FC CTS→收 CF…→收齐上交 |
+ *
+ *          @section CANTP_IMPL 实现要点
+ *          1. **数据由上层提供**：发送每帧前调 `PduR_CanTpCopyTxData()` 从 Dcm
+ *             的响应缓冲取数据，本模块不缓存整包；接收每帧调
+ *             `PduR_CanTpCopyRxData()` 交给 Dcm。
+ *          2. **发送完成驱动**：`CANTP_USE_TX_CONFIRMATION` 打开时，状态推进靠
+ *             CanIf 的 TX 完成确认；流控帧（FC）也走同一条确认路径，用
+ *             `fcPending` 计数区分。
+ *          3. **超时**：N_As/N_Bs/N_Cr 以 10 ms 主函数拍为单位倒计时；
+ *             STmin 用 1 ms 的 Fast 函数等待。
+ *
+ * @note  未实现：功能寻址、扩展寻址、CAN FD 大帧、取消/改参数（项目未使用）。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "CanTp.h"
-#include "CanIf.h"
-#ifndef CANTP_CFG_H
-#include "CanTp_Cfg.h"
-#endif
 #include "CanTp_Priv.h"
+#include "CanTp_Cfg.h"
+#include "CanIf.h"
 #include "PduR_CanTp.h"
-#include "Std_Debug.h"
-#include <string.h>
-#include "Std_Topic.h"
-#include "Std_Critical.h"
-
 #include "Det.h"
-/* ================================ [ MACROS    ] ============================================== */
-#define AS_LOG_CANTP 0
-#define AS_LOG_CANTPI 0
-#define AS_LOG_CANTPE 2
 
-#ifndef CANTP_STMIN_ADJUST
-#define CANTP_STMIN_ADJUST 0
-#endif
+#include <string.h>
 
-#ifdef CANTP_USE_PB_CONFIG
-#define CANTP_CONFIG cantpConfig
-#else
-#define CANTP_CONFIG (&CanTp_Config)
-#endif
+/* ============================ [ 常量 ] ============================ */
 
-/* see ISO 15765-2 2004 */
-#define N_PCI_MASK 0xF0u
-#define N_PCI_SF 0x00u
-#define N_PCI_FF 0x10u
-#define N_PCI_CF 0x20u
-#define N_PCI_FC 0x30u
-#define N_PCI_SF_DL 0x0Fu
-/* Flow Control Status Mask */
-#define N_PCI_FS 0x0Fu
-/* Flow Control Status */
-#define N_PCI_CTS 0x00u
-#define N_PCI_WT 0x01u
-#define N_PCI_OVFLW 0x02u
+#define CANTP_PCI_MASK          (0xF0u)
+#define CANTP_PCI_SF            (0x00u)
+#define CANTP_PCI_FF            (0x10u)
+#define CANTP_PCI_CF            (0x20u)
+#define CANTP_PCI_FC            (0x30u)
+#define CANTP_PCI_FS_MASK       (0x0Fu)
 
-#define N_PCI_SN 0x0Fu
+#define CANTP_FS_CTS            (0x00u)
+#define CANTP_FS_WAIT           (0x01u)
+#define CANTP_FS_OVFLW          (0x02u)
 
-#ifdef CANTP_FIX_LL_DL
-#define CanTp_GetDL(len, LL_DL) LL_DL
-#endif
+#define CANTP_GET_SN(pci)       ((uint8_t)((pci) & 0x0Fu))
+#define CANTP_INC_SN(sn)        ((uint8_t)(((sn) + 1u) & 0x0Fu))
 
-#ifdef USE_CANTP_CRITICAL
-#define tpEnterCritical() EnterCritical()
-#define tpExitCritical() ExitCritical()
-#else
-#define tpEnterCritical()
-#define tpExitCritical()
-#endif
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
+/* ============================ [ 数据 ] ============================ */
+
+static const CanTp_ConfigType *s_config = NULL;
+
 extern const CanTp_ConfigType CanTp_Config;
 
-static void CanTp_SendSF(PduIdType TxPduId);
-#ifndef CANTP_NO_FC
-static void CanTp_SendFC(PduIdType TxPduId, uint8_t FlowStatus);
-#endif
-static void CanTp_SendCF(PduIdType TxPduId);
-/* ================================ [ DATAS     ] ============================================== */
-#ifdef CANTP_USE_PB_CONFIG
-static const CanTp_ConfigType *cantpConfig = NULL;
-#endif
-/* ================================ [ LOCALS    ] ============================================== */
-static void CanTp_ResetToIdle(CanTp_ChannelContextType *context) {
-  CanTpCancelAlarm();
-  context->state = CANTP_IDLE;
-  context->TpSduLength = 0;
+/* ============================ [ 内部：通用 ] ============================ */
+
+static CanTp_ChannelContextType *CanTp_Context(uint8_t channel)
+{
+	return &s_config->channelContexts[channel];
 }
 
-#ifndef CANTP_FIX_LL_DL
-static PduLengthType CanTp_GetDL(PduLengthType len, PduLengthType LL_DL) {
-  PduLengthType dl = LL_DL;
-  uint32_t i;
-  const PduLengthType lLL_DLs[] = {8, 12, 16, 20, 24, 32, 48};
-
-  for (i = 0; i < ARRAY_SIZE(lLL_DLs); i++) {
-    if (len <= lLL_DLs[i]) {
-      dl = lLL_DLs[i];
-      break;
-    }
-  }
-  return dl;
-}
-#endif
-
-static uint8_t CanTp_GetSFMaxLen(const CanTp_ChannelConfigType *config) {
-  PduLengthType sfMaxLen;
-  if (config->LL_DL > 8u) {
-    if (CANTP_EXTENDED == config->AddressingFormat) {
-      sfMaxLen = config->LL_DL - 3u;
-    } else {
-      sfMaxLen = config->LL_DL - 2u;
-    }
-  } else {
-    if (CANTP_EXTENDED == config->AddressingFormat) {
-      sfMaxLen = config->LL_DL - 2u;
-    } else {
-      sfMaxLen = config->LL_DL - 1u;
-    }
-  }
-  return (uint8_t)sfMaxLen;
+static const CanTp_ChannelConfigType *CanTp_ChannelCfg(uint8_t channel)
+{
+	return &s_config->channelConfigs[channel];
 }
 
-static BufReq_ReturnType CanTp_RxPreCheckState(CanTp_ChannelContextType *context,
-                                               const CanTp_ChannelConfigType *config) {
-  BufReq_ReturnType bufReq = BUFREQ_OK;
-
-  if (context->state != CANTP_IDLE) {
-    switch (context->state) {
-    case CANTP_WAIT_CF:
-    case CANTP_RESEND_FC_CTS:
-    case CANTP_RESEND_FC_OVFLW:
-    case CANTP_WAIT_FC_CTS_TX_COMPLETED:
-    case CANTP_WAIT_FC_OVFLW_TX_COMPLETED:
-      /* Rx new message when previous Rx is not finished */
-      PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
-      CanTp_ResetToIdle(context);
-      break;
-    default:
-      /* Rx new message when previous Tx is not finished */
-      bufReq = BUFREQ_E_NOT_OK; /* wait it finished */
-      break;
-    }
-  }
-
-  return bufReq;
+static void CanTp_ResetChannel(CanTp_ChannelContextType *context)
+{
+	(void)memset(context, 0, sizeof(*context));
+	context->state = CANTP_ST_IDLE;
 }
 
-static void CanTp_HandleSF(PduIdType RxPduId, uint8_t pci, uint8_t *data, uint8_t length) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduInfoType PduInfo;
-  BufReq_ReturnType bufReq;
-  PduLengthType bufferSize;
-  PduLengthType sfMaxLen;
-  PduLengthType offset = 0;
-  uint8_t dataLen = length;
+static void CanTp_AbortTx(uint8_t channel, CanTp_ChannelContextType *context,
+                          Std_ReturnType result)
+{
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
 
-  context = &(CANTP_CONFIG->channelContexts[RxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[RxPduId]);
-
-  bufReq = CanTp_RxPreCheckState(context, config);
-  if (BUFREQ_OK == bufReq) {
-    sfMaxLen = CanTp_GetSFMaxLen(config);
-
-    PduInfo.SduLength = (PduLengthType)pci & N_PCI_SF_DL;
-    if ((0u == PduInfo.SduLength) && (config->LL_DL > 8u)) {
-      PduInfo.SduLength = data[0];
-      PduInfo.SduDataPtr = &data[1];
-      dataLen -= 1u;
-    } else {
-      PduInfo.SduDataPtr = data;
-    }
-    PduInfo.MetaDataPtr = (uint8_t *)&offset;
-  }
-
-  if (BUFREQ_OK != bufReq) {
-    ASLOG(CANTPE, ("[%d]SF received in state %d!\n", RxPduId, context->state));
-  } else if ((PduInfo.SduLength <= sfMaxLen) && (PduInfo.SduLength > 0u) &&
-             (PduInfo.SduLength <= dataLen)) {
-    bufReq =
-      PduR_CanTpStartOfReception(config->PduR_RxPduId, &PduInfo, PduInfo.SduLength, &bufferSize);
-
-    if (BUFREQ_OK == bufReq) {
-      bufReq = PduR_CanTpCopyRxData(config->PduR_RxPduId, &PduInfo, &bufferSize);
-      if (BUFREQ_OK != bufReq) {
-        PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
-      }
-    }
-
-    if (BUFREQ_OK == bufReq) {
-      PduR_CanTpRxIndication(config->PduR_RxPduId, E_OK);
-    }
-
-    if (BUFREQ_OK != bufReq) {
-      ASLOG(CANTPE, ("[%d]SF received with buffer status %d!: SID=%x\n", RxPduId, bufReq,
-                     PduInfo.SduDataPtr[1]));
-    }
-  } else {
-    ASLOG(CANTPE, ("[%d]SF received with invalid len: %d %d %d!\n", RxPduId, (int)PduInfo.SduLength,
-                   (int)sfMaxLen, (int)length));
-  }
+	CanTp_ResetChannel(context);
+	PduR_CanTpTxConfirmation(config->PduR_TxPduId, result);
 }
 
-#ifndef CANTP_NO_FC
-static void CanTp_SendFC(PduIdType RxPduId, uint8_t FlowStatus) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-  Std_ReturnType r;
-#endif
-  uint8_t *data;
-  uint8_t pos = 0;
+static void CanTp_AbortRx(uint8_t channel, CanTp_ChannelContextType *context,
+                          Std_ReturnType result)
+{
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
 
-  context = &(CANTP_CONFIG->channelContexts[RxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[RxPduId]);
-
-  data = config->data;
-
-  if (CANTP_EXTENDED == config->AddressingFormat) {
-    data[pos] = config->N_TA;
-    pos++;
-  }
-
-  data[pos] = N_PCI_FC | FlowStatus;
-  pos++;
-  data[pos] = config->BS;
-  pos++;
-  data[pos] = config->STmin;
-  pos++;
-  while (pos < 8u) {
-    data[pos] = config->padding;
-    pos++;
-  }
-  ASLOG(CANTPI, ("[%d]TX len=%d data=[%02X,%02X,%02X,%02X,%02X,%02X,%02X,%02X]\n", RxPduId, 8,
-                 data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]));
-  context->PduInfo.SduDataPtr = data;
-  context->PduInfo.SduLength = 8;
-
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-  CanTpSetAlarm(config->N_As);
-  if (N_PCI_CTS == FlowStatus) {
-    context->state = CANTP_RESEND_FC_CTS;
-  } else {
-    context->state = CANTP_RESEND_FC_OVFLW;
-  }
-#else
-  r = CanIf_Transmit(config->CanIfTxPduId, &context->PduInfo);
-  if (E_OK == r) {
-    STD_TOPIC_ISOTP(RxPduId, FALSE, CanIf_CanTpGetTxCanId(config->CanIfTxPduId),
-                    context->PduInfo.SduLength, context->PduInfo.SduDataPtr);
-    if (N_PCI_CTS == FlowStatus) {
-#ifdef CANTP_USE_TX_CONFIRMATION
-      context->state = CANTP_WAIT_FC_CTS_TX_COMPLETED;
-#else
-      context->state = CANTP_WAIT_CF;
-#endif
-      CanTpSetAlarm(config->N_Cr);
-    } else {
-#ifdef CANTP_USE_TX_CONFIRMATION
-      context->state = CANTP_WAIT_FC_OVFLW_TX_COMPLETED;
-#else
-      CanTp_ResetToIdle(context);
-#endif
-    }
-    context->BS = config->BS;
-  } else {
-    CanTpSetAlarm(config->N_As);
-    if (N_PCI_CTS == FlowStatus) {
-      context->state = CANTP_RESEND_FC_CTS;
-    } else {
-      context->state = CANTP_RESEND_FC_OVFLW;
-    }
-  }
-#endif
-}
-#endif
-
-static void CanTp_HandleFF(PduIdType RxPduId, uint8_t pci, uint8_t *data, uint8_t length) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduInfoType PduInfo;
-  BufReq_ReturnType bufReq;
-  PduLengthType bufferSize;
-  PduLengthType ffLen;
-  PduLengthType sfMaxLen;
-  uint32_t TpSduLength;
-  PduLengthType offset = 0;
-
-  context = &(CANTP_CONFIG->channelContexts[RxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[RxPduId]);
-
-  bufReq = CanTp_RxPreCheckState(context, config);
-  if (BUFREQ_OK == bufReq) {
-    TpSduLength = (((uint32_t)pci & 0x0Fu) << 8) + data[0];
-    PduInfo.SduDataPtr = &data[1];
-
-    PduInfo.SduLength = (PduLengthType)length - 1u;
-    if (CANTP_EXTENDED == config->AddressingFormat) {
-      ffLen = config->LL_DL - 3u;
-    } else {
-      ffLen = config->LL_DL - 2u;
-    }
-
-    if ((config->LL_DL > 8u) && (0u == TpSduLength)) {
-      TpSduLength = ((uint32_t)data[2] << 24) + ((uint32_t)data[3] << 16) +
-                    ((uint32_t)data[4] << 8) + ((uint32_t)data[5]);
-      PduInfo.SduDataPtr = &data[6];
-      PduInfo.SduLength -= 4u;
-      ffLen -= 4u;
-    }
-    PduInfo.MetaDataPtr = (uint8_t *)&offset;
-
-    sfMaxLen = CanTp_GetSFMaxLen(config);
-  }
-
-  if (BUFREQ_OK != bufReq) {
-    ASLOG(CANTPE, ("[%d] FF received in state %d, ignore!\n", RxPduId, context->state));
-  } else if (TpSduLength > PDU_LENGTH_MAX) {
-    ASLOG(CANTPE, ("[%d]FF size too big %u!\n", RxPduId, TpSduLength));
-  } else if ((TpSduLength <= ffLen) || (TpSduLength <= sfMaxLen)) {
-    ASLOG(CANTPE, ("[%d]FF size invalid %u(<=%d,%d)!\n", RxPduId, TpSduLength, ffLen, sfMaxLen));
-  } else if (PduInfo.SduLength == ffLen) {
-    bufReq = PduR_CanTpStartOfReception(config->PduR_RxPduId, &PduInfo, (PduLengthType)TpSduLength,
-                                        &bufferSize);
-    if (BUFREQ_OK == bufReq) {
-      bufReq = PduR_CanTpCopyRxData(config->PduR_RxPduId, &PduInfo, &bufferSize);
-
-      if (BUFREQ_OK != bufReq) {
-        PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
-      }
-    }
-
-    if (BUFREQ_OK != bufReq) {
-#ifdef CANTP_NO_FC
-      ASLOG(CANTPE, ("[%d]FF received with buffer status %d!\n", RxPduId, bufReq));
-      CanTp_ResetToIdle(context);
-#else
-      CanTp_SendFC(RxPduId, N_PCI_OVFLW);
-#endif
-    } else {
-      context->TpSduLength = (PduLengthType)TpSduLength - ffLen;
-      context->TpSduOffset = ffLen;
-      context->SN = 1;
-#ifdef CANTP_NO_FC
-      context->state = CANTP_WAIT_CF;
-      CanTpSetAlarm(config->N_Cr);
-      context->BS = 0;
-#else
-      CanTp_SendFC(RxPduId, N_PCI_CTS);
-#endif
-    }
-  } else {
-    ASLOG(CANTPE,
-          ("[%d]FF received with invalid len %d(!=%d)!\n", RxPduId, PduInfo.SduLength, ffLen));
-  }
+	CanTp_ResetChannel(context);
+	PduR_CanTpRxIndication(config->PduR_RxPduId, result);
 }
 
-static void CanTp_HandleCF(PduIdType RxPduId, uint8_t pci, uint8_t *data, uint8_t length) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduInfoType PduInfo;
-  BufReq_ReturnType bufReq = BUFREQ_OK;
-  PduLengthType bufferSize;
-  PduLengthType cfLen;
-
-  context = &(CANTP_CONFIG->channelContexts[RxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[RxPduId]);
-
-  /* A robust logic to handle cases where TxConfirm occurs after RxInd or is missing. */
-  if (CANTP_WAIT_FC_CTS_TX_COMPLETED == context->state) {
-    ASLOG(CANTPE, ("[%d]CF received before FC CTS TxConfirm\n", RxPduId));
-    context->state = CANTP_WAIT_CF;
-  }
-
-  if (CANTP_EXTENDED == config->AddressingFormat) {
-    cfLen = config->LL_DL - 2u;
-  } else {
-    cfLen = config->LL_DL - 1u;
-  }
-
-  if (context->state != CANTP_WAIT_CF) {
-    ASLOG(CANTPE, ("[%d]CF received when in state %d.\n", RxPduId, context->state));
-    bufReq = BUFREQ_E_NOT_OK;
-  } else if (context->TpSduLength > length) {
-    if (length != cfLen) {
-      bufReq = BUFREQ_E_NOT_OK;
-    }
-  } else {
-    /* OK */
-  }
-  if (BUFREQ_OK == bufReq) {
-    if (context->SN == (pci & N_PCI_SN)) {
-      context->SN++;
-      if (context->SN > 15u) {
-        context->SN = 0u;
-      }
-      PduInfo.SduLength = context->TpSduLength;
-      if (PduInfo.SduLength > length) {
-        PduInfo.SduLength = length;
-      }
-      PduInfo.MetaDataPtr = (uint8_t *)&context->TpSduOffset;
-      PduInfo.SduDataPtr = data;
-
-      bufReq = PduR_CanTpCopyRxData(config->PduR_RxPduId, &PduInfo, &bufferSize);
-
-      if (BUFREQ_OK == bufReq) {
-        context->TpSduLength -= PduInfo.SduLength;
-        context->TpSduOffset += PduInfo.SduLength;
-        if (0u == context->TpSduLength) {
-          CanTp_ResetToIdle(context);
-          PduR_CanTpRxIndication(config->PduR_RxPduId, E_OK);
-        } else {
-          CanTpSetAlarm(config->N_Cr);
-#ifndef CANTP_NO_FC
-          if (context->BS > 0u) {
-            context->BS--;
-            if (0u == context->BS) {
-              CanTp_SendFC(RxPduId, N_PCI_CTS);
-            }
-          }
-#endif
-        }
-      } else {
-        CanTp_ResetToIdle(context);
-        PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
-        ASLOG(CANTPE, ("[%d]CF CopyRxData failed.\n", RxPduId));
-      }
-    } else {
-      CanTp_ResetToIdle(context);
-      PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
-      ASLOG(CANTPE, ("[%d]Sequence Number Wrong, Abort Current Receiving.\n", RxPduId));
-    }
-  }
-}
-
-#ifndef CANTP_NO_FC
-static uint8_t CanTp_DecodeStMinMs(uint8_t encodedStMin) {
-  if ((encodedStMin >= 0xF1u) && (encodedStMin <= 0xF9u)) {
-    /* Round sub-millisecond intervals up to the timer's millisecond unit. */
-    return 1u;
-  }
-  return encodedStMin;
-}
-#endif
-
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-static void CanTp_WaitForSeparationTime(CanTp_ChannelContextType *context) {
-  uint16_t cycles = CANTP_CONVERT_MS_TO_MAIN_CYCLES(context->stMinMs + CANTP_STMIN_ADJUST);
-#ifndef CANTP_USE_STD_TIMER
-  /* The next periodic tick can arrive immediately after this alarm is armed. */
-  cycles++;
-#endif
-  context->state = CANTP_SEND_CF_DELAY;
-  CanTpSetAlarm(cycles);
-}
-#endif
-
-#ifndef CANTP_NO_FC
-static void CanTp_HandleFC(PduIdType RxPduId, uint8_t pci, uint8_t *data, uint8_t length) {
-  CanTp_ChannelContextType *context = &CANTP_CONFIG->channelContexts[RxPduId];
-  const CanTp_ChannelConfigType *config = &CANTP_CONFIG->channelConfigs[RxPduId];
-
-  if (length < 2u) {
-    ASLOG(CANTPE, ("[%d]FC invalid DLC.\n", RxPduId));
-    return;
-  }
-
-  /* A peer can reply before the local hardware confirmation is delivered. */
-  if (CANTP_WAIT_FF_TX_COMPLETED == context->state) {
-    ASLOG(CANTPE, ("[%d]FC received before FF TxConfirm\n", RxPduId));
-    context->state = CANTP_WAIT_FIRST_FC;
-    context->WftCounter = 0u;
-    CanTpSetAlarm(config->N_Bs);
-  } else if ((CANTP_WAIT_CF_TX_COMPLETED == context->state) && (1u == context->BS) &&
-             (context->TpSduLength > 0u)) {
-    ASLOG(CANTPE, ("[%d]FC received before CF TxConfirm\n", RxPduId));
-    context->state = CANTP_WAIT_FC;
-    context->WftCounter = 0u;
-    CanTpSetAlarm(config->N_Bs);
-  }
-
-  if ((context->state != CANTP_WAIT_FIRST_FC) && (context->state != CANTP_WAIT_FC)) {
-    ASLOG(CANTPE, ("[%d]FC received when in state %d.\n", RxPduId, context->state));
-    return;
-  }
-
-  switch (pci & N_PCI_FS) {
-  case N_PCI_CTS:
-    context->BS = data[0];
-    context->stMinMs = CanTp_DecodeStMinMs(data[1]);
-    context->WftCounter = 0u;
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-    /* At a block boundary STmin still applies between the two consecutive frames. */
-    if ((CANTP_WAIT_FC == context->state) && (context->stMinMs > 0u)) {
-      CanTp_WaitForSeparationTime(context);
-      break;
-    }
-#endif
-    CanTpCancelAlarm();
-    context->state = CANTP_SEND_CF_START;
-    break;
-  case N_PCI_WT:
-    if (context->WftCounter < 0xFFu) {
-      context->WftCounter++;
-    }
-    if (context->WftCounter > config->CanTpRxWftMax) {
-      CanTp_ResetToIdle(context);
-      PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_NOT_OK);
-    } else {
-      CanTpSetAlarm(config->N_Bs);
-    }
-    break;
-  case N_PCI_OVFLW:
-    CanTp_ResetToIdle(context);
-    PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_NOT_OK);
-    break;
-  default:
-    ASLOG(CANTPE, ("[%d]Invalid Flow Control Status.\n", RxPduId));
-    break;
-  }
-}
-#endif
-
-static void CanTp_SendSF(PduIdType TxPduId) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduLengthType pos = 0;
-  PduInfoType PduInfo;
-  uint8_t *data;
-  BufReq_ReturnType bufReq;
-  PduLengthType bufferSize;
-  PduLengthType ll_dl;
-  PduLengthType offset = 0;
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-  Std_ReturnType r;
-#endif
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[TxPduId]);
-  data = config->data;
-  if (CANTP_EXTENDED == config->AddressingFormat) {
-    data[pos] = config->N_TA;
-    pos++;
-  }
-
-  if ((config->LL_DL > 8u) && ((7u - pos) < context->TpSduLength)) {
-    data[pos] = N_PCI_SF;
-    pos++;
-    data[pos] = (uint8_t)context->TpSduLength;
-    pos++;
-  } else {
-    data[pos] = N_PCI_SF | (uint8_t)(context->TpSduLength & 0x7u);
-    pos++;
-  }
-
-  PduInfo.MetaDataPtr = (uint8_t *)&offset;
-  PduInfo.SduDataPtr = &data[pos];
-  PduInfo.SduLength = context->TpSduLength;
-
-  bufReq = PduR_CanTpCopyTxData(config->PduR_TxPduId, &PduInfo, NULL, &bufferSize);
-  if (BUFREQ_OK == bufReq) {
-    pos += context->TpSduLength;
-    ll_dl = CanTp_GetDL(pos, config->LL_DL);
-    while (pos < ll_dl) {
-      data[pos] = config->padding;
-      pos++;
-    }
-    ASLOG(CANTPI, ("[%d]TX len=%d data=[%02X,%02X,%02X,%02X,%02X,%02X,%02X,%02X]\n", TxPduId, ll_dl,
-                   data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]));
-    context->PduInfo.SduDataPtr = data;
-    context->PduInfo.SduLength = ll_dl;
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-    context->state = CANTP_RESEND_SF;
-    CanTpSetAlarm(config->N_As);
-#else
-    r = CanIf_Transmit(config->CanIfTxPduId, &context->PduInfo);
-    if (E_OK == r) {
-      STD_TOPIC_ISOTP(TxPduId, FALSE, CanIf_CanTpGetTxCanId(config->CanIfTxPduId),
-                      context->PduInfo.SduLength, context->PduInfo.SduDataPtr);
-#ifdef CANTP_USE_TX_CONFIRMATION
-      context->state = CANTP_WAIT_SF_TX_COMPLETED;
-      CanTpSetAlarm(config->N_As);
-#else
-      CanTp_ResetToIdle(context);
-      PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_OK);
-#endif
-    } else {
-      context->state = CANTP_RESEND_SF;
-      CanTpSetAlarm(config->N_As);
-    }
-#endif
-  } else {
-    ASLOG(CANTPE, ("[%d]SF: failed to provide TX data, reset to idle\n", TxPduId));
-    CanTp_ResetToIdle(context);
-    PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_NOT_OK);
-  }
-}
-
-static void CanTp_SendFF(PduIdType TxPduId) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduLengthType pos = 0u;
-  PduInfoType PduInfo;
-  uint8_t *data;
-  BufReq_ReturnType bufReq;
-  PduLengthType bufferSize;
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-  Std_ReturnType r;
-#endif
-  PduLengthType offset = 0;
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[TxPduId]);
-  data = config->data;
-  if (CANTP_EXTENDED == config->AddressingFormat) {
-    data[pos] = config->N_TA;
-    pos++;
-  }
-
-  if ((config->LL_DL > 8u) && (context->TpSduLength > 4095u)) {
-    data[pos] = N_PCI_FF;
-    pos++;
-    data[pos] = 0u;
-    pos++;
-    data[pos] = (uint8_t)(context->TpSduLength >> 24) & 0xFFu;
-    pos++;
-    data[pos] = (uint8_t)(context->TpSduLength >> 16) & 0xFFu;
-    pos++;
-    data[pos] = (uint8_t)(context->TpSduLength >> 8) & 0xFFu;
-    pos++;
-    data[pos] = (uint8_t)context->TpSduLength & 0xFFu;
-    pos++;
-  } else {
-    data[pos] = N_PCI_FF | (uint8_t)((context->TpSduLength >> 8) & 0x0Fu);
-    pos++;
-    data[pos] = (uint8_t)context->TpSduLength & 0xFFu;
-    pos++;
-  }
-
-  PduInfo.MetaDataPtr = (uint8_t *)&offset;
-  PduInfo.SduDataPtr = &data[pos];
-  PduInfo.SduLength = config->LL_DL - pos;
-
-  bufReq = PduR_CanTpCopyTxData(config->PduR_TxPduId, &PduInfo, NULL, &bufferSize);
-  if (BUFREQ_OK == bufReq) {
-    context->TpSduLength -= PduInfo.SduLength;
-    context->TpSduOffset = PduInfo.SduLength;
-    context->PduInfo.SduDataPtr = data;
-    context->PduInfo.SduLength = config->LL_DL;
-    context->SN = 1;
-    ASLOG(CANTPI,
-          ("[%d]TX len=%d data=[%02X,%02X,%02X,%02X,%02X,%02X,%02X,%02X]\n", TxPduId, config->LL_DL,
-           data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]));
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-    context->state = CANTP_RESEND_FF;
-    CanTpSetAlarm(config->N_As);
-#else
-    r = CanIf_Transmit(config->CanIfTxPduId, &context->PduInfo);
-    if (E_OK == r) {
-      STD_TOPIC_ISOTP(TxPduId, FALSE, CanIf_CanTpGetTxCanId(config->CanIfTxPduId),
-                      context->PduInfo.SduLength, context->PduInfo.SduDataPtr);
-#ifdef CANTP_USE_TX_CONFIRMATION
-      context->state = CANTP_WAIT_FF_TX_COMPLETED;
-      CanTpSetAlarm(config->N_As);
-#else
-      context->state = CANTP_WAIT_FIRST_FC;
-      context->WftCounter = 0u;
-      CanTpSetAlarm(config->N_Bs);
-#endif
-    } else {
-      context->state = CANTP_RESEND_FF;
-      CanTpSetAlarm(config->N_As);
-    }
-#endif
-  } else {
-    ASLOG(CANTPE, ("[%d]FF: failed to provide TX data, reset to idle\n", TxPduId));
-    CanTp_ResetToIdle(context);
-    PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_NOT_OK);
-  }
-}
-
-static void CanTp_SendCF(PduIdType TxPduId) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduLengthType pos = 0u;
-  PduInfoType PduInfo;
-  uint8_t *data;
-  BufReq_ReturnType bufReq;
-  PduLengthType bufferSize;
-  PduLengthType ll_dl;
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-  Std_ReturnType r;
-#endif
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[TxPduId]);
-  data = config->data;
-  if (CANTP_EXTENDED == config->AddressingFormat) {
-    data[pos] = config->N_TA;
-    pos++;
-  }
-
-  data[pos] = N_PCI_CF | context->SN;
-  pos++;
-  context->SN++;
-  if (context->SN > 15u) {
-    context->SN = 0u;
-  }
-
-  bufferSize = config->LL_DL - pos;
-
-  if (bufferSize > context->TpSduLength) {
-    bufferSize = context->TpSduLength;
-  }
-
-  PduInfo.MetaDataPtr = (uint8_t *)&context->TpSduOffset;
-  PduInfo.SduDataPtr = &data[pos];
-  PduInfo.SduLength = bufferSize;
-
-  bufReq = PduR_CanTpCopyTxData(config->PduR_TxPduId, &PduInfo, NULL, &bufferSize);
-  if (BUFREQ_OK == bufReq) {
-    context->TpSduLength -= PduInfo.SduLength;
-    context->TpSduOffset += PduInfo.SduLength;
-    pos += PduInfo.SduLength;
-    ll_dl = CanTp_GetDL(pos, config->LL_DL);
-    while (pos < ll_dl) {
-      data[pos] = config->padding;
-      pos++;
-    }
-    ASLOG(CANTPI, ("[%d]TX len=%d data=[%02X,%02X,%02X,%02X,%02X,%02X,%02X,%02X]\n", TxPduId, ll_dl,
-                   data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]));
-    context->PduInfo.SduDataPtr = data;
-    context->PduInfo.SduLength = ll_dl;
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-    context->state = CANTP_RESEND_CF;
-    CanTpSetAlarm(config->N_As);
-#else
-    r = CanIf_Transmit(config->CanIfTxPduId, &context->PduInfo);
-    if (E_OK == r) {
-      STD_TOPIC_ISOTP(TxPduId, FALSE, CanIf_CanTpGetTxCanId(config->CanIfTxPduId),
-                      context->PduInfo.SduLength, context->PduInfo.SduDataPtr);
-      context->state = CANTP_WAIT_CF_TX_COMPLETED;
-      CanTpSetAlarm(config->N_As);
-    } else {
-      context->state = CANTP_RESEND_CF;
-      CanTpSetAlarm(config->N_As);
-    }
-#endif
-  } else {
-    ASLOG(CANTPE, ("[%d]CF: failed to provide TX data, reset to idle\n", TxPduId));
-    CanTp_ResetToIdle(context);
-    PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_NOT_OK);
-  }
-}
-
-static void CanTp_HandleCFTxCompleted(PduIdType TxPduId) {
-  CanTp_ChannelContextType *context = &CANTP_CONFIG->channelContexts[TxPduId];
-  const CanTp_ChannelConfigType *config = &CANTP_CONFIG->channelConfigs[TxPduId];
-
-  if (0u == context->TpSduLength) {
-    CanTp_ResetToIdle(context);
-    PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_OK);
-    return;
-  }
-
-  /* A block size of zero permits all remaining frames without another FC. */
-  if (context->BS > 0u) {
-    context->BS--;
-    if (0u == context->BS) {
-      context->state = CANTP_WAIT_FC;
-      context->WftCounter = 0u;
-      CanTpSetAlarm(config->N_Bs);
-      return;
-    }
-  }
-
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-  if (context->stMinMs > 0u) {
-    CanTp_WaitForSeparationTime(context);
-    return;
-  }
-#endif
-  CanTp_SendCF(TxPduId);
-}
-
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-Std_ReturnType CanTp_ReSend(PduIdType TxPduId, const PduInfoType *PduInfoPtr) {
-#else
-static void CanTp_ReSend(PduIdType TxPduId) {
-#endif
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  Std_ReturnType r;
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[TxPduId]);
-
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-  if (PduInfoPtr->SduLength >= context->PduInfo.SduLength) {
-    memcpy(PduInfoPtr->SduDataPtr, context->PduInfo.SduDataPtr, context->PduInfo.SduLength);
-    if (context->PduInfo.SduLength < PduInfoPtr->SduLength) {
-      memset(&PduInfoPtr->SduDataPtr[context->PduInfo.SduLength], config->padding,
-             PduInfoPtr->SduLength - context->PduInfo.SduLength);
-    }
-    r = E_OK;
-  } else {
-    r = E_NOT_OK;
-    ASLOG(CANTPE, ("[%d] ReSend FAIL in state %d\n", TxPduId, context->state));
-  }
-#else
-  r = CanIf_Transmit(config->CanIfTxPduId, &context->PduInfo);
-#endif
-  if (E_OK == r) {
-    STD_TOPIC_ISOTP(TxPduId, FALSE, CanIf_CanTpGetTxCanId(config->CanIfTxPduId),
-                    context->PduInfo.SduLength, context->PduInfo.SduDataPtr);
-#ifdef CANTP_USE_TX_CONFIRMATION
-    if (CANTP_RESEND_SF == context->state) {
-      context->state = CANTP_WAIT_SF_TX_COMPLETED;
-    } else if (CANTP_RESEND_FF == context->state) {
-      context->state = CANTP_WAIT_FF_TX_COMPLETED;
-    } else if (CANTP_RESEND_FC_CTS == context->state) {
-      context->state = CANTP_WAIT_FC_CTS_TX_COMPLETED;
-    } else if (CANTP_RESEND_FC_OVFLW == context->state) {
-      context->state = CANTP_WAIT_FC_OVFLW_TX_COMPLETED;
-    } else if (CANTP_RESEND_CF == context->state) {
-      context->state = CANTP_WAIT_CF_TX_COMPLETED;
-    } else {
-      ASLOG(CANTPE, ("[%d]resend in wrong state %d, impossible case", TxPduId, context->state));
-    }
-    CanTpSetAlarm(config->N_As);
-#else
-    if (CANTP_RESEND_SF == context->state) {
-      CanTp_ResetToIdle(context);
-      PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_OK);
-    } else if (CANTP_RESEND_FF == context->state) {
-#if defined(CANTP_NO_FC)
-      CanTp_SendCF(TxPduId);
-#else
-      context->state = CANTP_WAIT_FIRST_FC;
-      context->WftCounter = 0u;
-      CanTpSetAlarm(config->N_Bs);
-#endif
-    } else if (CANTP_RESEND_FC_CTS == context->state) {
-      context->state = CANTP_WAIT_CF;
-      CanTpSetAlarm(config->N_Cr);
-    } else if (CANTP_RESEND_FC_OVFLW == context->state) {
-      CanTp_ResetToIdle(context);
-    } else if (CANTP_RESEND_CF == context->state) {
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-      CanTp_HandleCFTxCompleted(TxPduId);
-#else
-      context->state = CANTP_WAIT_CF_TX_COMPLETED;
-      CanTpSetAlarm(config->N_As);
-#endif
-    } else {
-      ASLOG(CANTPE, ("[%d]resend in wrong state %d, impossible case", TxPduId, context->state));
-    }
-#endif
-  }
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-  return r;
-#endif
-}
-
-static Std_ReturnType CanTp_StartToSend(PduIdType TxPduId) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  PduLengthType sfMaxLen;
-  Std_ReturnType ret = E_OK;
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  config = &(CANTP_CONFIG->channelConfigs[TxPduId]);
-  sfMaxLen = CanTp_GetSFMaxLen(config);
-
-  if (sfMaxLen >= context->TpSduLength) {
-    CanTp_SendSF(TxPduId);
-  } else {
-    if (CANTP_PHYSICAL == config->comType) {
-      CanTp_SendFF(TxPduId);
-    } else {
-      /* SWS_CanTp_00093: for communication type is functional, the CanTp module shall reject the
-       * request */
-      ASLOG(CANTPE, ("response too long %d > %d for functional request\n",
-                     (int)context->TpSduLength, (int)sfMaxLen));
-      ret = E_NOT_OK;
-    }
-  }
-
-  return ret;
-}
-/* ================================ [ FUNCTIONS ] ============================================== */
-void CanTp_InitChannel(uint8_t Channel) {
-  CanTp_ChannelContextType *context;
-  context = &(CANTP_CONFIG->channelContexts[Channel]);
-  memset(context, 0, sizeof(*context));
-  context->state = CANTP_IDLE;
-  CanTpCancelAlarm();
-  context->stMinMs = 0;
-  context->PduInfo.MetaDataPtr = NULL;
-  context->TpSduLength = 0;
-}
-
-void CanTp_Init(const CanTp_ConfigType *CfgPtr) {
-  uint8_t i;
-#ifdef CANTP_USE_PB_CONFIG
-  if (NULL != CfgPtr) {
-    CANTP_CONFIG = CfgPtr;
-  } else {
-    CANTP_CONFIG = &CanTp_Config;
-  }
-#else
-  (void)CfgPtr;
-#endif
-  for (i = 0u; i < CANTP_CONFIG->numOfChannels; i++) {
-    CanTp_InitChannel(i);
-  }
-}
-
-void CanTp_RxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr) {
-  const CanTp_ChannelConfigType *config;
-  uint8_t pciOffset = 0u;
-  uint8_t pci;
-  uint8_t *data;
-  uint8_t length;
-  /* @SWS_CanTp_00322 */
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x42, CANTP_E_UNINIT, return);
-  DET_VALIDATE((NULL != PduInfoPtr) && (NULL != PduInfoPtr->SduDataPtr), 0x42,
-               CANTP_E_PARAM_POINTER, return);
-
-  /* @SWS_CanTp_00359 */
-  DET_VALIDATE(RxPduId < CANTP_CONFIG->numOfChannels, 0x42, CANTP_E_INVALID_RX_ID, return);
-
-  config = &CANTP_CONFIG->channelConfigs[RxPduId];
-  if ((PduInfoPtr->SduLength <= 1u) || (PduInfoPtr->SduLength > config->LL_DL) ||
-      (CanTp_GetDL(PduInfoPtr->SduLength, config->LL_DL) != PduInfoPtr->SduLength)) {
-    ASLOG(CANTPE, ("[%d]RX with invalid DLC\n", RxPduId));
-    return;
-  }
-
-  ASLOG(CANTPI, ("[%d]RX len=%d state=%d left=%d\n", RxPduId, PduInfoPtr->SduLength,
-                 CANTP_CONFIG->channelContexts[RxPduId].state,
-                 CANTP_CONFIG->channelContexts[RxPduId].TpSduLength));
-  STD_TOPIC_ISOTP(RxPduId, TRUE, CanIf_CanTpGetRxCanId(RxPduId), PduInfoPtr->SduLength,
-                  PduInfoPtr->SduDataPtr);
-  if (CANTP_EXTENDED == config->AddressingFormat) {
-    if (config->N_TA != PduInfoPtr->SduDataPtr[0]) {
-      ASLOG(CANTPI, ("[%d]not for me\n", RxPduId));
-      return;
-    }
-    if (PduInfoPtr->SduLength <= 2u) {
-      ASLOG(CANTPE, ("[%d]invalid DLC\n", RxPduId));
-      return;
-    }
-    pciOffset = 1u;
-  }
-
-  pci = PduInfoPtr->SduDataPtr[pciOffset];
-  if ((CANTP_PHYSICAL != config->comType) && (N_PCI_SF != (pci & N_PCI_MASK))) {
-    return; /* Functional requests use single frames only. */
-  }
-
-  data = &PduInfoPtr->SduDataPtr[pciOffset + 1u];
-  length = PduInfoPtr->SduLength - pciOffset - 1u;
-  switch (pci & N_PCI_MASK) {
-  case N_PCI_SF:
-    CanTp_HandleSF(RxPduId, pci, data, length);
-    break;
-  case N_PCI_FF:
-    CanTp_HandleFF(RxPduId, pci, data, length);
-    break;
-  case N_PCI_CF:
-    CanTp_HandleCF(RxPduId, pci, data, length);
-    break;
-#ifndef CANTP_NO_FC
-  case N_PCI_FC:
-    CanTp_HandleFC(RxPduId, pci, data, length);
-    break;
-#endif
-  default:
-    ASLOG(CANTPE, ("[%d]RX with invalid PCI 0x%02X\n", RxPduId, pci));
-    break;
-  }
-}
-
-void CanTp_TxConfirmation(PduIdType TxPduId, Std_ReturnType result) {
-#ifdef CANTP_USE_TX_CONFIRMATION
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x40, CANTP_E_UNINIT, return);
-  DET_VALIDATE(TxPduId < CANTP_CONFIG->numOfChannels, 0x40, CANTP_E_INVALID_TX_ID, return);
-
-  if (E_OK == result) {
-    config = &(CANTP_CONFIG->channelConfigs[TxPduId]);
-    context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-    switch (context->state) {
-    case CANTP_WAIT_SF_TX_COMPLETED:
-      CanTp_ResetToIdle(context);
-      PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_OK);
-      break;
-    case CANTP_WAIT_CF_TX_COMPLETED:
-      CanTp_HandleCFTxCompleted(TxPduId);
-      break;
-    case CANTP_WAIT_FF_TX_COMPLETED:
-      context->state = CANTP_WAIT_FIRST_FC;
-      context->WftCounter = 0;
-      CanTpSetAlarm(config->N_Bs);
-      break;
-    case CANTP_WAIT_FC_CTS_TX_COMPLETED:
-      context->state = CANTP_WAIT_CF;
-      CanTpSetAlarm(config->N_Cr);
-      break;
-    case CANTP_WAIT_FC_OVFLW_TX_COMPLETED:
-      CanTp_ResetToIdle(context);
-      break;
-    default:
-      break;
-    }
-  }
-#endif
-}
-
-Std_ReturnType CanTp_Transmit(PduIdType TxPduId, const PduInfoType *PduInfoPtr) {
-  Std_ReturnType r = E_OK;
-  CanTp_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x49, CANTP_E_UNINIT, return E_NOT_OK);
-
-  /* @SWS_CanTp_00321 */
-  DET_VALIDATE((NULL != PduInfoPtr) && (PduInfoPtr->SduLength > 0), 0x49, CANTP_E_PARAM_POINTER,
-               return E_NOT_OK);
-
-  /* @SWS_CanTp_00356 */
-  DET_VALIDATE(TxPduId < CANTP_CONFIG->numOfChannels, 0x49, CANTP_E_INVALID_TX_ID, return E_NOT_OK);
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  if (CANTP_IDLE == context->state) {
-    context->TpSduLength = PduInfoPtr->SduLength;
-    context->TpSduOffset = 0;
-    r = CanTp_StartToSend(TxPduId);
-  } else {
-    r = E_BUSY;
-  }
-
-  return r;
-}
-
-void CanTp_MainFunction_Channel(uint8_t Channel) {
-  const CanTp_ChannelConfigType *config;
-  CanTp_ChannelContextType *context;
-  uint8_t expiredState = CANTP_IDLE;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x06, CANTP_E_UNINIT, return);
-
-  context = &(CANTP_CONFIG->channelContexts[Channel]);
-  config = &(CANTP_CONFIG->channelConfigs[Channel]);
-
-  tpEnterCritical();
-  if (CanTpIsAlarmStarted()) {
-    CanTpSignalAlarm();
-    if (CanTpIsAlarmTimeout()) {
-      /* Capture the state and retire its alarm before an IRQ can make progress. */
-      expiredState = context->state;
-      if (CANTP_SEND_CF_DELAY == expiredState) {
-        CanTpCancelAlarm();
-        context->state = CANTP_SEND_CF_START;
-      } else {
-        CanTp_ResetToIdle(context);
-      }
-    }
-  }
-  tpExitCritical();
-
-  if ((CANTP_IDLE != expiredState) && (CANTP_SEND_CF_DELAY != expiredState)) {
-    ASLOG(CANTPE, ("[%d] timer timeout in state %d\n", Channel, expiredState));
-    switch (expiredState) {
-    case CANTP_WAIT_CF:
-    case CANTP_RESEND_FC_CTS:
-#ifdef CANTP_USE_TX_CONFIRMATION
-    case CANTP_WAIT_FC_CTS_TX_COMPLETED:
-#endif
-      PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
-      break;
-    case CANTP_RESEND_FC_OVFLW:
-#ifdef CANTP_USE_TX_CONFIRMATION
-    case CANTP_WAIT_FC_OVFLW_TX_COMPLETED:
-#endif
-      break;
-    default:
-      PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_NOT_OK);
-      break;
-    }
-  }
-
-  if (CANTP_SEND_CF_START == context->state) { /* FC allow CF */
-    CanTp_SendCF((PduIdType)Channel);
-  }
-}
-
-void CanTp_MainFunction_ChannelFast(uint8_t Channel) {
-#ifndef CANTP_USE_TRIGGER_TRANSMIT
-  CanTp_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x06, CANTP_E_UNINIT, return);
-  context = &(CANTP_CONFIG->channelContexts[Channel]);
-
-  switch (context->state) {
-  case CANTP_RESEND_SF:
-  case CANTP_RESEND_FF:
-  case CANTP_RESEND_FC_CTS:
-  case CANTP_RESEND_FC_OVFLW:
-  case CANTP_RESEND_CF:
-    CanTp_ReSend((PduIdType)Channel);
-    break;
-#ifndef CANTP_USE_TX_CONFIRMATION
-  case CANTP_WAIT_CF_TX_COMPLETED:
-    CanTp_HandleCFTxCompleted(Channel);
-    break;
-#endif
-  default:
-    break;
-  }
-#endif
-}
-
-/* Note: The period of this function is generally 10 ms */
-void CanTp_MainFunction(void) {
-#if 1 != CANTP_MAIN_FUNCTION_PERIOD
-  uint8_t i;
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x06, CANTP_E_UNINIT, return);
-  for (i = 0; i < CANTP_CONFIG->numOfChannels; i++) {
-    CanTp_MainFunction_Channel(i);
-  }
-#endif
-}
-
-/* Note: The period of this function is generally 1 ms */
-void CanTp_MainFunction_Fast(void) {
-  uint8_t i;
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0x06, CANTP_E_UNINIT, return);
-  for (i = 0; i < CANTP_CONFIG->numOfChannels; i++) {
-#if 1 == CANTP_MAIN_FUNCTION_PERIOD
-    CanTp_MainFunction_Channel(i);
-#endif
-    CanTp_MainFunction_ChannelFast(i);
-  }
-}
-
-#ifdef CANTP_USE_TRIGGER_TRANSMIT
-PduLengthType CanTp_GetTxPacketLength(PduIdType TxPduId) {
-  PduLengthType ret = 0;
-  CanTp_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0xFF, CANTP_E_UNINIT, return 0);
-  DET_VALIDATE(TxPduId < CANTP_CONFIG->numOfChannels, 0xFF, CANTP_E_INVALID_TX_ID, return 0);
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  switch (context->state) {
-  case CANTP_RESEND_SF:
-  case CANTP_RESEND_FF:
-  case CANTP_RESEND_FC_CTS:
-  case CANTP_RESEND_FC_OVFLW:
-  case CANTP_RESEND_CF:
-    ret = context->PduInfo.SduLength;
-    break;
-  default:
-    break;
-  }
-
-  return ret;
-}
-
-PduLengthType CanTp_GetRxLeftLength(PduIdType RxPduId) {
-  PduLengthType ret = 0;
-  CanTp_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0xFE, CANTP_E_UNINIT, return 0);
-  DET_VALIDATE(RxPduId < CANTP_CONFIG->numOfChannels, 0xFE, CANTP_E_INVALID_RX_ID, return 0);
-
-  context = &(CANTP_CONFIG->channelContexts[RxPduId]);
-  switch (context->state) {
-  case CANTP_WAIT_CF:
-  case CANTP_WAIT_CF_TX_COMPLETED:
-    ret = context->TpSduLength;
-    break;
-  default:
-    break;
-  }
-
-  return ret;
-}
-
-Std_ReturnType CanTp_TriggerTransmit(PduIdType TxPduId, const PduInfoType *PduInfoPtr) {
-  Std_ReturnType ret = E_OK;
-  CanTp_ChannelContextType *context;
-
-  DET_VALIDATE(NULL != CANTP_CONFIG, 0xF0, CANTP_E_UNINIT, return E_NOT_OK);
-  /* 0xF0: self defined CanTp API */
-  DET_VALIDATE((NULL != PduInfoPtr) && (NULL != PduInfoPtr->SduDataPtr) &&
-                 (PduInfoPtr->SduLength > 0),
-               0xF0, CANTP_E_PARAM_POINTER, return E_NOT_OK);
-
-  DET_VALIDATE(TxPduId < CANTP_CONFIG->numOfChannels, 0xF0, CANTP_E_INVALID_TX_ID, return E_NOT_OK);
-
-  context = &(CANTP_CONFIG->channelContexts[TxPduId]);
-  switch (context->state) {
-  case CANTP_RESEND_SF:
-  case CANTP_RESEND_FF:
-  case CANTP_RESEND_FC_CTS:
-  case CANTP_RESEND_FC_OVFLW:
-  case CANTP_RESEND_CF:
-    ret = CanTp_ReSend(TxPduId, PduInfoPtr);
-    break;
-  default:
-    ASLOG(CANTPI, ("[%d] trigger transmit in state %d\n", TxPduId, context->state));
-    ret = E_NOT_OK;
-    break;
-  }
-
-  return ret;
-}
-#endif
-
-void CanTp_GetVersionInfo(Std_VersionInfoType *versionInfo) {
-  DET_VALIDATE(NULL != versionInfo, 0x07, CANTP_E_PARAM_POINTER, return);
-
-  versionInfo->vendorID = STD_VENDOR_ID_AS;
-  versionInfo->moduleID = DET_THIS_MODULE_ID;
-  versionInfo->sw_major_version = 4;
-  versionInfo->sw_minor_version = 0;
-  versionInfo->sw_patch_version = 3;
-}
-
-/** @brief release notes
- * - 4.0.1: Added zero initialization of the context and DET-based validation to
- *    the private API for improved robustness and safety.
- * - 4.0.2: Don't abort transmission when new request received.
- * - 4.0.3: Add strict RX message DLC validation.
+/**
+ * @brief 组一帧 N-PDU 并交给 CanIf
+ * @param[in] channel 通道
+ * @param[in] length  有效字节数（其余用 padding 填到 LL_DL）
+ * @return CanIf_Transmit 的返回值
  */
+static Std_ReturnType CanTp_SendFrame(uint8_t channel, uint8_t length)
+{
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduInfoType pdu;
+	uint8_t pos;
+
+	for (pos = length; pos < config->LL_DL; pos++)
+	{
+		config->data[pos] = config->padding;
+	}
+
+	pdu.SduDataPtr = config->data;
+	pdu.SduLength = config->LL_DL;
+	pdu.MetaDataPtr = NULL;
+
+	return CanIf_Transmit(config->CanIfTxPduId, &pdu);
+}
+
+/** @brief 发流控帧（接收方向） */
+static void CanTp_SendFlowControl(uint8_t channel, uint8_t flowStatus)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	uint8_t padding;
+
+	config->data[0] = (uint8_t)(CANTP_PCI_FC | flowStatus);
+	config->data[1] = (uint8_t)config->BS;
+	config->data[2] = (uint8_t)config->STmin;
+	for (padding = 3u; padding < config->LL_DL; padding++)
+	{
+		config->data[padding] = config->padding;
+	}
+
+	/* 流控帧也走 CanIf，其发送完成确认会回到本通道；用计数区分 */
+	if (E_OK == CanTp_SendFrame(channel, 3u))
+	{
+		context->fcPending++;
+		context->fcRetry = 0u;
+	}
+	else
+	{
+		context->fcRetry = 1u;
+	}
+}
+
+/** @brief STmin 编码 → 毫秒（0xF1..0xF9 的亚毫秒值按 0 处理） */
+static uint8_t CanTp_DecodeStMin(uint8_t encoded)
+{
+	if (encoded <= 0x7Fu)
+	{
+		return encoded;
+	}
+	return 0u;
+}
+
+/* ============================ [ 内部：RX ] ============================ */
+
+/** @brief 把一包数据交给 PduR → Dcm（含 StartOfReception/CopyRxData） */
+static Std_ReturnType CanTp_DeliverSdu(uint8_t channel, const uint8_t *data,
+                                       PduLengthType length)
+{
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduInfoType pdu;
+	PduLengthType bufferSize;
+	BufReq_ReturnType req;
+
+	pdu.SduDataPtr = (uint8_t *)data;
+	pdu.SduLength = length;
+	pdu.MetaDataPtr = NULL;
+
+	req = PduR_CanTpStartOfReception(config->PduR_RxPduId, &pdu, length, &bufferSize);
+	if (BUFREQ_OK != req)
+	{
+		return E_NOT_OK;
+	}
+	req = PduR_CanTpCopyRxData(config->PduR_RxPduId, &pdu, &bufferSize);
+	if (BUFREQ_OK != req)
+	{
+		PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
+		return E_NOT_OK;
+	}
+
+	PduR_CanTpRxIndication(config->PduR_RxPduId, E_OK);
+	return E_OK;
+}
+
+/** @brief 单帧接收 */
+static void CanTp_HandleSf(uint8_t channel, uint8_t pci, const uint8_t *data,
+                           PduLengthType length)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	uint8_t sfLength = (uint8_t)(pci & 0x0Fu);
+
+	if (CANTP_ST_IDLE != context->state)
+	{
+		return;
+	}
+	if ((0u == sfLength) || ((PduLengthType)sfLength + 1u > length))
+	{
+		return;
+	}
+
+	(void)CanTp_DeliverSdu(channel, &data[1], sfLength);
+}
+
+/** @brief 首帧接收：申请缓冲、发流控、进入等 CF */
+static void CanTp_HandleFf(uint8_t channel, uint8_t pci, const uint8_t *data,
+                           PduLengthType length)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduInfoType pdu;
+	PduLengthType bufferSize;
+	PduLengthType total;
+	PduLengthType firstLength;
+	BufReq_ReturnType req;
+
+	if (CANTP_ST_IDLE != context->state)
+	{
+		return;
+	}
+	if (length < 3u)
+	{
+		return;
+	}
+
+	total = (((PduLengthType)(pci & 0x0Fu)) << 8) | data[1];
+	firstLength = (PduLengthType)(length - 2u);
+	if (firstLength > (PduLengthType)(config->LL_DL - 2u))
+	{
+		firstLength = (PduLengthType)(config->LL_DL - 2u);
+	}
+	if (total <= firstLength)
+	{
+		return;   /* 首帧长度非法 */
+	}
+
+	pdu.SduDataPtr = (uint8_t *)&data[2];
+	pdu.SduLength = firstLength;
+	pdu.MetaDataPtr = NULL;
+
+	req = PduR_CanTpStartOfReception(config->PduR_RxPduId, &pdu, total, &bufferSize);
+	if (BUFREQ_OK != req)
+	{
+		CanTp_SendFlowControl(channel, CANTP_FS_OVFLW);
+		CanTp_ResetChannel(context);
+		return;
+	}
+	req = PduR_CanTpCopyRxData(config->PduR_RxPduId, &pdu, &bufferSize);
+	if (BUFREQ_OK != req)
+	{
+		PduR_CanTpRxIndication(config->PduR_RxPduId, E_NOT_OK);
+		CanTp_ResetChannel(context);
+		return;
+	}
+
+	context->state = CANTP_ST_RX_WAIT_CF;
+	context->rxLength = firstLength;
+	context->sduLength = total;
+	context->sn = 1u;
+	context->wftCount = 0u;
+	context->bsCount = config->BS;
+	context->timer = config->N_Cr;
+
+	CanTp_SendFlowControl(channel, CANTP_FS_CTS);
+}
+
+/** @brief 连续帧接收 */
+static void CanTp_HandleCf(uint8_t channel, uint8_t pci, const uint8_t *data,
+                           PduLengthType length)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduInfoType pdu;
+	PduLengthType bufferSize;
+	PduLengthType remaining;
+	PduLengthType copyLength;
+
+	if (CANTP_ST_RX_WAIT_CF != context->state)
+	{
+		return;
+	}
+	if (CANTP_GET_SN(pci) != context->sn)
+	{
+		CanTp_AbortRx(channel, context, E_NOT_OK);
+		return;
+	}
+
+	remaining = context->sduLength - context->rxLength;
+	copyLength = (PduLengthType)(length - 1u);
+	if (copyLength > remaining)
+	{
+		copyLength = remaining;
+	}
+	if (copyLength > (PduLengthType)(config->LL_DL - 1u))
+	{
+		copyLength = (PduLengthType)(config->LL_DL - 1u);
+	}
+
+	pdu.SduDataPtr = (uint8_t *)&data[1];
+	pdu.SduLength = copyLength;
+	pdu.MetaDataPtr = NULL;
+	if (BUFREQ_OK != PduR_CanTpCopyRxData(config->PduR_RxPduId, &pdu, &bufferSize))
+	{
+		CanTp_AbortRx(channel, context, E_NOT_OK);
+		return;
+	}
+
+	context->rxLength += copyLength;
+	context->sn = CANTP_INC_SN(context->sn);
+	context->timer = config->N_Cr;
+
+	if (context->rxLength >= context->sduLength)
+	{
+		context->state = CANTP_ST_IDLE;
+		PduR_CanTpRxIndication(config->PduR_RxPduId, E_OK);
+		return;
+	}
+
+	/* 按本端 BS 收满一块后，再发一次流控让对端继续 */
+	if (0u != config->BS)
+	{
+		if (0u == context->bsCount)
+		{
+			context->bsCount = config->BS;
+		}
+		context->bsCount--;
+		if (0u == context->bsCount)
+		{
+			context->bsCount = config->BS;
+			CanTp_SendFlowControl(channel, CANTP_FS_CTS);
+		}
+	}
+}
+
+/* ============================ [ 内部：TX ] ============================ */
+
+/** @brief 从上层取数据（失败返回 E_NOT_OK） */
+static Std_ReturnType CanTp_FetchTxData(uint8_t channel, uint8_t *dest,
+                                        PduLengthType want, PduLengthType *copied)
+{
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduInfoType pdu;
+	PduLengthType bufferSize;
+	BufReq_ReturnType req;
+
+	pdu.SduDataPtr = dest;
+	pdu.SduLength = want;
+	pdu.MetaDataPtr = NULL;
+
+	req = PduR_CanTpCopyTxData(config->PduR_TxPduId, &pdu, NULL, &bufferSize);
+	if (BUFREQ_OK != req)
+	{
+		return E_NOT_OK;
+	}
+	*copied = want;
+	return E_OK;
+}
+
+/** @brief 发送下一帧连续帧 */
+static void CanTp_SendCf(uint8_t channel)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduLengthType remaining = context->sduLength - context->txOffset;
+	PduLengthType want;
+	PduLengthType copied = 0u;
+
+	want = remaining;
+	if (want > (PduLengthType)(config->LL_DL - 1u))
+	{
+		want = (PduLengthType)(config->LL_DL - 1u);
+	}
+	if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[1], want, &copied))
+	{
+		CanTp_AbortTx(channel, context, E_NOT_OK);
+		return;
+	}
+
+	config->data[0] = (uint8_t)(CANTP_PCI_CF | context->sn);
+	context->sn = CANTP_INC_SN(context->sn);
+
+	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(1u + copied)))
+	{
+		context->txOffset += copied;
+		context->state = CANTP_ST_TX_CF_CONFIRM;
+		context->timer = config->N_As;
+	}
+	else
+	{
+		/* 驱动忙：进入 RETRY，由 1 ms 主函数重发，N_As 继续计时 */
+		context->state = CANTP_ST_TX_RETRY;
+		context->retryKind = 3u;
+		context->timer = config->N_As;
+	}
+}
+
+/** @brief 发送首帧（多帧发送入口） */
+static void CanTp_SendFf(uint8_t channel)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduLengthType want = (PduLengthType)(config->LL_DL - 2u);
+	PduLengthType copied = 0u;
+
+	if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[2], want, &copied))
+	{
+		CanTp_AbortTx(channel, context, E_NOT_OK);
+		return;
+	}
+
+	config->data[0] = (uint8_t)(CANTP_PCI_FF | (uint8_t)((context->sduLength >> 8) & 0x0Fu));
+	config->data[1] = (uint8_t)(context->sduLength & 0xFFu);
+	context->sn = 1u;
+
+	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(2u + copied)))
+	{
+		context->txOffset = copied;
+		context->state = CANTP_ST_TX_FF_CONFIRM;
+		context->timer = config->N_As;
+	}
+	else
+	{
+		context->state = CANTP_ST_TX_RETRY;
+		context->retryKind = 2u;
+		context->timer = config->N_As;
+	}
+}
+
+/** @brief 发送单帧 */
+static void CanTp_SendSf(uint8_t channel)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	PduLengthType length = context->sduLength;
+	PduLengthType copied = 0u;
+
+	if (E_NOT_OK == CanTp_FetchTxData(channel, &config->data[1], length, &copied))
+	{
+		CanTp_AbortTx(channel, context, E_NOT_OK);
+		return;
+	}
+
+	config->data[0] = (uint8_t)(CANTP_PCI_SF | (uint8_t)(length & 0x07u));
+	if (E_OK == CanTp_SendFrame(channel, (uint8_t)(1u + copied)))
+	{
+		context->txOffset = copied;
+		context->state = CANTP_ST_TX_SF_CONFIRM;
+		context->timer = config->N_As;
+	}
+	else
+	{
+		context->state = CANTP_ST_TX_RETRY;
+		context->retryKind = 1u;
+		context->timer = config->N_As;
+	}
+}
+
+/** @brief 流控帧处理（本端发送 FC → 对端回 FC） */
+static void CanTp_HandleFc(uint8_t channel, uint8_t pci, const uint8_t *data,
+                           PduLengthType length)
+{
+	CanTp_ChannelContextType *context = CanTp_Context(channel);
+	const CanTp_ChannelConfigType *config = CanTp_ChannelCfg(channel);
+	uint8_t flowStatus = (uint8_t)(pci & CANTP_PCI_FS_MASK);
+
+	if (CANTP_ST_TX_WAIT_FC != context->state)
+	{
+		return;
+	}
+	if (length < 3u)
+	{
+		return;
+	}
+
+	switch (flowStatus)
+	{
+		case CANTP_FS_CTS:
+			context->bsCount = data[1];
+			context->stMinMs = CanTp_DecodeStMin(data[2]);
+			context->wftCount = 0u;
+			if (context->stMinMs > 0u)
+			{
+				context->state = CANTP_ST_TX_CF_GAP;
+				context->stMinTimer = context->stMinMs;
+			}
+			else
+			{
+				CanTp_SendCf(channel);
+			}
+			break;
+		case CANTP_FS_WAIT:
+			context->wftCount++;
+			if (context->wftCount > config->CanTpRxWftMax)
+			{
+				CanTp_AbortTx(channel, context, E_NOT_OK);
+			}
+			else
+			{
+				context->timer = config->N_Bs;
+			}
+			break;
+		case CANTP_FS_OVFLW:
+			CanTp_AbortTx(channel, context, E_NOT_OK);
+			break;
+		default:
+			break;
+	}
+}
+
+/* ============================ [ 公共：初始化与版本 ] ============================ */
+
+void CanTp_InitChannel(uint8_t channel)
+{
+	DET_VALIDATE(NULL != s_config, 0x01, CANTP_E_UNINIT, return);
+	DET_VALIDATE(channel < s_config->numOfChannels, 0x01, CANTP_E_PARAM_ID, return);
+
+	CanTp_ResetChannel(CanTp_Context(channel));
+}
+
+void CanTp_Init(const CanTp_ConfigType *config)
+{
+	uint8_t channel;
+
+	/* 本工程用编译期静态配置：忽略入参，统一用生成表。 */
+	(void)config;
+	s_config = &CanTp_Config;
+	for (channel = 0u; channel < s_config->numOfChannels; channel++)
+	{
+		CanTp_InitChannel(channel);
+	}
+}
+
+void CanTp_GetVersionInfo(Std_VersionInfoType *versionInfo)
+{
+	DET_VALIDATE(NULL != versionInfo, 0x03, CANTP_E_PARAM_POINTER, return);
+
+	versionInfo->vendorID = 0u;
+	versionInfo->moduleID = (uint16_t)MODULE_ID_CANTP;
+	versionInfo->sw_major_version = 2u;
+	versionInfo->sw_minor_version = 0u;
+	versionInfo->sw_patch_version = 0u;
+}
+
+/* ============================ [ 公共：接收与确认 ] ============================ */
+
+void CanTp_RxIndication(PduIdType rxPduId, const PduInfoType *pduInfoPtr)
+{
+	uint8_t channel = (uint8_t)rxPduId;
+	uint8_t pci;
+
+	DET_VALIDATE(NULL != s_config, 0x04, CANTP_E_UNINIT, return);
+	DET_VALIDATE(channel < s_config->numOfChannels, 0x04, CANTP_E_INVALID_RX_ID, return);
+	DET_VALIDATE((NULL != pduInfoPtr) && (NULL != pduInfoPtr->SduDataPtr), 0x04,
+	             CANTP_E_PARAM_POINTER, return);
+	DET_VALIDATE(pduInfoPtr->SduLength >= 1u, 0x04, CANTP_E_PARAM_POINTER, return);
+
+	pci = pduInfoPtr->SduDataPtr[0];
+	switch (pci & CANTP_PCI_MASK)
+	{
+		case CANTP_PCI_SF:
+			CanTp_HandleSf(channel, pci, pduInfoPtr->SduDataPtr, pduInfoPtr->SduLength);
+			break;
+		case CANTP_PCI_FF:
+			CanTp_HandleFf(channel, pci, pduInfoPtr->SduDataPtr, pduInfoPtr->SduLength);
+			break;
+		case CANTP_PCI_CF:
+			CanTp_HandleCf(channel, pci, pduInfoPtr->SduDataPtr, pduInfoPtr->SduLength);
+			break;
+		case CANTP_PCI_FC:
+			CanTp_HandleFc(channel, pci, pduInfoPtr->SduDataPtr, pduInfoPtr->SduLength);
+			break;
+		default:
+			break;
+	}
+}
+
+void CanTp_TxConfirmation(PduIdType txPduId, Std_ReturnType result)
+{
+	uint8_t channel = (uint8_t)txPduId;
+	CanTp_ChannelContextType *context;
+	const CanTp_ChannelConfigType *config;
+
+	DET_VALIDATE(NULL != s_config, 0x05, CANTP_E_UNINIT, return);
+	DET_VALIDATE(channel < s_config->numOfChannels, 0x05, CANTP_E_INVALID_TX_ID, return);
+
+	context = CanTp_Context(channel);
+	config = CanTp_ChannelCfg(channel);
+
+	if (context->fcPending > 0u)
+	{
+		context->fcPending--;
+		return;
+	}
+	if (E_NOT_OK == result)
+	{
+		CanTp_AbortTx(channel, context, E_NOT_OK);
+		return;
+	}
+
+	switch (context->state)
+	{
+		case CANTP_ST_TX_SF_CONFIRM:
+			CanTp_ResetChannel(context);
+			PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_OK);
+			break;
+		case CANTP_ST_TX_FF_CONFIRM:
+			context->state = CANTP_ST_TX_WAIT_FC;
+			context->timer = config->N_Bs;
+			context->wftCount = 0u;
+			break;
+		case CANTP_ST_TX_CF_CONFIRM:
+			if (context->txOffset >= context->sduLength)
+			{
+				CanTp_ResetChannel(context);
+				PduR_CanTpTxConfirmation(config->PduR_TxPduId, E_OK);
+			}
+			else if ((context->bsCount > 0u) && (0u == --context->bsCount))
+			{
+				context->state = CANTP_ST_TX_WAIT_FC;
+				context->timer = config->N_Bs;
+			}
+			else if (context->stMinMs > 0u)
+			{
+				context->state = CANTP_ST_TX_CF_GAP;
+				context->stMinTimer = context->stMinMs;
+			}
+			else
+			{
+				CanTp_SendCf(channel);
+			}
+			break;
+		default:
+			break;
+	}
+}
+
+Std_ReturnType CanTp_Transmit(PduIdType txPduId, const PduInfoType *pduInfoPtr)
+{
+	uint8_t channel = (uint8_t)txPduId;
+	CanTp_ChannelContextType *context;
+	const CanTp_ChannelConfigType *config;
+
+	DET_VALIDATE(NULL != s_config, 0x02, CANTP_E_UNINIT, return E_NOT_OK);
+	DET_VALIDATE(channel < s_config->numOfChannels, 0x02, CANTP_E_INVALID_TX_ID,
+	             return E_NOT_OK);
+	DET_VALIDATE((NULL != pduInfoPtr) && (NULL != pduInfoPtr->SduDataPtr), 0x02,
+	             CANTP_E_PARAM_POINTER, return E_NOT_OK);
+	DET_VALIDATE(pduInfoPtr->SduLength > 0u, 0x02, CANTP_E_PARAM_POINTER,
+	             return E_NOT_OK);
+
+	context = CanTp_Context(channel);
+	config = CanTp_ChannelCfg(channel);
+	if (CANTP_ST_IDLE != context->state)
+	{
+		return E_NOT_OK;   /* 上一包还没发完 */
+	}
+
+	context->sduLength = pduInfoPtr->SduLength;
+	context->txOffset = 0u;
+	context->sn = 1u;
+	context->timer = 0u;
+	context->stMinMs = config->STmin;
+
+	if (pduInfoPtr->SduLength <= (PduLengthType)(config->LL_DL - 1u))
+	{
+		CanTp_SendSf(channel);
+	}
+	else if (CANTP_PHYSICAL == config->comType)
+	{
+		CanTp_SendFf(channel);
+	}
+	else
+	{
+		context->state = CANTP_ST_IDLE;
+		return E_NOT_OK;   /* 功能寻址只能发单帧 */
+	}
+
+	return (CANTP_ST_IDLE != context->state) ? E_OK : E_NOT_OK;
+}
+
+/* ============================ [ 公共：周期 ] ============================ */
+
+void CanTp_MainFunction_Channel(uint8_t channel)
+{
+	CanTp_ChannelContextType *context;
+	const CanTp_ChannelConfigType *config;
+	uint8_t expiredState;
+
+	DET_VALIDATE(NULL != s_config, 0x06, CANTP_E_UNINIT, return);
+	DET_VALIDATE(channel < s_config->numOfChannels, 0x06, CANTP_E_PARAM_ID, return);
+
+	context = CanTp_Context(channel);
+	config = CanTp_ChannelCfg(channel);
+
+	/* 流控帧发送失败：主循环重试（不阻塞其它通道） */
+	if ((0u != context->fcRetry) && (E_OK == CanTp_SendFrame(channel, 3u)))
+	{
+		context->fcRetry = 0u;
+		context->fcPending++;
+	}
+
+	if (0u == context->timer)
+	{
+		return;
+	}
+	if (--context->timer > 0u)
+	{
+		return;
+	}
+
+	expiredState = context->state;
+	switch (expiredState)
+	{
+		case CANTP_ST_RX_WAIT_CF:
+			CanTp_AbortRx(channel, context, E_NOT_OK);
+			break;
+		case CANTP_ST_TX_WAIT_FC:
+		case CANTP_ST_TX_SF_CONFIRM:
+		case CANTP_ST_TX_FF_CONFIRM:
+		case CANTP_ST_TX_CF_CONFIRM:
+			CanTp_AbortTx(channel, context, E_NOT_OK);
+			break;
+		case CANTP_ST_TX_CF_GAP:
+		case CANTP_ST_TX_RETRY:
+			/* STmin/重试由 Fast 处理；这里只兜底超时 */
+			CanTp_AbortTx(channel, context, E_NOT_OK);
+			break;
+		default:
+			break;
+	}
+}
+
+void CanTp_MainFunction_ChannelFast(uint8_t channel)
+{
+	CanTp_ChannelContextType *context;
+
+	DET_VALIDATE(NULL != s_config, 0x07, CANTP_E_UNINIT, return);
+	DET_VALIDATE(channel < s_config->numOfChannels, 0x07, CANTP_E_PARAM_ID, return);
+
+	context = CanTp_Context(channel);
+
+	if (CANTP_ST_TX_RETRY == context->state)
+	{
+		switch (context->retryKind)
+		{
+			case 1u:
+				CanTp_SendSf(channel);
+				break;
+			case 2u:
+				CanTp_SendFf(channel);
+				break;
+			default:
+				CanTp_SendCf(channel);
+				break;
+		}
+		return;
+	}
+
+	if (CANTP_ST_TX_CF_GAP != context->state)
+	{
+		return;
+	}
+	if (context->stMinTimer > 0u)
+	{
+		context->stMinTimer--;
+	}
+	if (0u == context->stMinTimer)
+	{
+		CanTp_SendCf(channel);
+	}
+}
+
+void CanTp_MainFunction(void)
+{
+	uint8_t channel;
+
+	DET_VALIDATE(NULL != s_config, 0x06, CANTP_E_UNINIT, return);
+	for (channel = 0u; channel < s_config->numOfChannels; channel++)
+	{
+		CanTp_MainFunction_Channel(channel);
+	}
+}
+
+void CanTp_MainFunction_Fast(void)
+{
+	uint8_t channel;
+
+	DET_VALIDATE(NULL != s_config, 0x07, CANTP_E_UNINIT, return);
+	for (channel = 0u; channel < s_config->numOfChannels; channel++)
+	{
+		CanTp_MainFunction_ChannelFast(channel);
+	}
+}
