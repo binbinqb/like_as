@@ -1,32 +1,32 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    Crc_16.c
+ * @brief   CRC16 CCITT（poly 0x1021，初值 0xFFFF，xorout 0，非反射）
  *
- * ref:
- * https://www.autosar.org/fileadmin/user_upload/standards/classic/4-3/AUTOSAR_SWS_CRCLibrary.pdf
+ * @details 表驱动实现位于 `src/crc16/`（pycrc 生成）；
+ *          本文件只做 AUTOSAR 分段语义封装。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "Crc.h"
-/* ================================ [ MACROS    ] ============================================== */
+
 #define crc_update crc16_update
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
+
 #include "crc16/crc16.h"
 #include "crc16/crc16.c"
-/* ================================ [ FUNCTIONS ] ============================================== */
-uint16_t Crc_CalculateCRC16(const uint8_t *Crc_DataPtr, uint32_t Crc_Length,
-                            uint16_t Crc_StartValue16, boolean Crc_IsFirstCall) {
-  uint16_t u16Crc = Crc_StartValue16;
 
-  if (TRUE != Crc_IsFirstCall) {
-    u16Crc = crc_finalize(u16Crc);
-  }
+uint16_t Crc_CalculateCRC16(const uint8_t *dataPtr, uint32_t length, uint16_t startValue,
+                            boolean isFirstCall)
+{
+	uint16_t crc = startValue;
 
-  u16Crc = crc_update(u16Crc, Crc_DataPtr, Crc_Length);
+	if (TRUE != isFirstCall)
+	{
+		crc = (uint16_t)crc_finalize(crc);
+	}
+	crc = (uint16_t)crc_update(crc, dataPtr, length);
+	crc = (uint16_t)crc_finalize(crc);
 
-  u16Crc = crc_finalize(u16Crc);
-
-  return u16Crc;
+	return crc;
 }

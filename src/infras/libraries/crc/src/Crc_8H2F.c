@@ -1,32 +1,32 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2023 Parai Wang <parai@foxmail.com>
+ * @file    Crc_8H2F.c
+ * @brief   CRC8 H2F（poly 0x2F，初值/xorout 0xFF，非反射）
  *
- * ref:
- * https://www.autosar.org/fileadmin/user_upload/standards/classic/4-3/AUTOSAR_SWS_CRCLibrary.pdf
+ * @details 表驱动实现位于 `src/crc8h2f/`（pycrc 生成）；
+ *          本文件只做 AUTOSAR 分段语义封装。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "Crc.h"
-/* ================================ [ MACROS    ] ============================================== */
+
 #define crc_update crc8h2f_update
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
+
 #include "crc8h2f/crc8h2f.h"
 #include "crc8h2f/crc8h2f.c"
-/* ================================ [ FUNCTIONS ] ============================================== */
-uint8_t Crc_CalculateCRC8H2F(const uint8_t *Crc_DataPtr, uint32_t Crc_Length,
-                             uint8_t Crc_StartValue8H2F, boolean Crc_IsFirstCall) {
-  uint8_t u8Crc = Crc_StartValue8H2F;
 
-  if (TRUE != Crc_IsFirstCall) {
-    u8Crc = crc_finalize(u8Crc);
-  }
+uint8_t Crc_CalculateCRC8H2F(const uint8_t *dataPtr, uint32_t length, uint8_t startValue,
+                             boolean isFirstCall)
+{
+	uint8_t crc = startValue;
 
-  u8Crc = crc_update(u8Crc, Crc_DataPtr, Crc_Length);
+	if (TRUE != isFirstCall)
+	{
+		crc = (uint8_t)crc_finalize(crc);
+	}
+	crc = (uint8_t)crc_update(crc, dataPtr, length);
+	crc = (uint8_t)crc_finalize(crc);
 
-  u8Crc = crc_finalize(u8Crc);
-
-  return u8Crc;
+	return crc;
 }

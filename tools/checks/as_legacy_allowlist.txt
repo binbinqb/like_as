@@ -1,14 +1,6 @@
 src/infras/communication/Com/Com.c
 src/infras/communication/Com/Com_Priv.h
 src/infras/communication/Com/include/Com.h
-src/infras/libraries/crc/include/Crc.h
-src/infras/libraries/crc/src/Crc_16.c
-src/infras/libraries/crc/src/Crc_32.c
-src/infras/libraries/crc/src/Crc_32P4.c
-src/infras/libraries/crc/src/Crc_8.c
-src/infras/libraries/crc/src/Crc_8H2F.c
-src/infras/libraries/mempool/include/mempool.h
-src/infras/libraries/mempool/mempool.c
 src/infras/libraries/stdbit/include/Std_Bit.h
 src/infras/libraries/stdbit/src/std_bit.c
 src/infras/shell/include/shell.h
