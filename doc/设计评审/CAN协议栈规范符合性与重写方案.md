@@ -1,6 +1,6 @@
 # CAN 协议栈规范符合性与重构方案（许可自主化 + 全栈自研）
 
-> 2026-12-10（第二版：目标升级）｜ 基线 `main` @ `a8420d4` ｜ 状态：**阶段 0 完成，许可自主化启动**
+> 2026-12-10（第二版：目标升级）｜ 基线 `main` @ `a8420d4` ｜ 状态：**P0–P3 完成，P3.5/P4/P5 进行中**（AS 账本 141→57）
 >
 > **第一目标：许可自主化。** 上游 AS 是 GPLv3 + 商业双许可；本仓库要把 AS 派生代码
 > 全部替换为自有实现，最终不再承担 AS 的开源义务。
@@ -416,9 +416,10 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | **P1d** | Com 自研（最大） | 自写 Com 运行期（收发/打包/超时/通知）；同时把 AS Com 生成器换成 `com.yaml` → 自有渲染器；替换 1509 + 16534 行 | m10、m19、回归全量 |
 | **P2a** | Dcm 自研 | 按 `Dsl`（会话/安全）、`Dsd`（分发）、`Dsp`（服务）重写；保留 App/Boot 现有 UDS 服务集；配置契约冻结（P4 再对齐 SWS ECUC 容器） | **完成**：m3 18/18、m6 23/23、m7 16/16；Boot UDS 刷写 7 阶段通过 |
 | **P2b** | Dem 接口头自研 | 简化 Dem 实现已存在；本次自研 `Dem.h`（API 兼容），并清理 8 个无引用 AS 头 | **完成**：构建 + m6 23/23；AS 账本 106→91 |
-| **P3** | 系统基础自研 | Det、Std_Timer、EcuM、NvM、Dio/Port、内存族（按编译图逐个） | 构建 + 回归 + 存储/掉电用例 |
-| **P4** | 生成器替换 | `new_config_tool` 接管 CanIf/PduR/Com/Dcm 生成；删除 `tools/generator/` 与 `asar.py` | 生成物 `drift` 全绿；`tools/generator` 目录消失 |
-| **P5** | 清账 | 全仓 0 处 AS 版权头；license audit 进回归；第三方声明完整 | 许可审计脚本通过 + 全量台架 |
+| **P3** | 系统基础自研 | 公共类型头、Det、Std_Timer、Dio/Port、EcuM、NvM/MemIf（vendor 引擎保留）、Crc/mempool | **完成**：三镜像 + 回归 15/15；m2/m3/m4/m5/m6/m7/m11/m12 全过；账本 91→57 |
+| **P3.5** | Com 自研 | Com.c/Com_Priv.h/Com.h 重写（配置先沿用 Com_Cfg）；shell.h/Std_Bit 收尾 | m2/m9/m10/m19、can_tx_all、com_retry；账本 57→51 |
+| **P4** | 生成器替换 | `new_config_tool` 接管 CanIf 剩余 C 配置 + Com 配置生成；`config.py`/a4 切换；删除 `tools/generator/` 与 `asar.py` | 构建图无 generator；`drift` 全绿；`tools/generator` 目录消失；账本 51→0 |
+| **P5** | 清账 | 全仓 0 处 AS 版权头；license audit 进回归；第三方声明完整（CVA SDK / LwRB / 厂商 NvM-FEE）；四镜像可复现 | 许可审计脚本通过 + 全量台架 + 两次构建 payload 一致 |
 
 ### 6.3 每层替换的固定动作
 
@@ -520,6 +521,11 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-09 | CanAc 重写（单文件 1549→725 行）+ 调试拆出 `CanAcDbg.c`；平台扩展头按职责拆 `CanAc.h`/`CanAc_Dbg.h`/`CanAc_Priv.h` | 完成 |
 | 2026-12-09 | CanTrcv 模块落地；`CanIf_Trcv.c` 按 SWS_CANIF_00358 转调；`CanAc.c` 移除收发器实现与 STB 字段 | 完成 |
 | 2026-12-09 | CanIf 重写（AS 559 → 自研 619 行）：RX 二分、TX 池、TX 超时、模式、镜像；修 TX 池条件编译 bug；补 4 回调 + 2 查询 API；驱动调用 `ControllerModeIndication` | 完成 |
+| 2026-12-10 | **P3-1 公共类型头**：Std_Types/ComStack_Types/Std_Compiler/Std_Critical/Std_Debug/Std_Flag/Modules/NmStack_Types/Rte_ComM_Type/Can_GeneralTypes 重写（API/ABI 等价）；账本 91→81 | 完成，三镜像 + 回归 15/15 + m2/m3 |
+| 2026-12-10 | **P3-2/P3-3 Det、Std_Timer、Dio、Port**：接口头/驱动实现重写；Dio/Port 保留平台 DioAc/PortAc 映射并补齐原缺 API；账本 81→73 | 完成，m2 39/39、led_loop |
+| 2026-12-10 | **P3-4 EcuM**：4 文件重写，保留 `EcuM_Config`/三张初始化表/AL callout 与 RUN/POST_RUN 状态机；账本 73→69 | 完成，m11 18/18、m12 15/15、m2 39/39 |
+| 2026-12-10 | **P3-5 NvM/MemIf 外观**：NvM.h/MemIf.h 自研，删除 Ea/Fee 无引用遗留头；vendor NvM/FEE 引擎与包装层保留；账本 69→65 | 完成，m4 23/23、m5 24/24、m6/m7 |
+| 2026-12-10 | **P3-6 CRC/mempool 库**：Crc.h+5 实现重写（CRC32 与 zlib 逐字节一致，含流式）、mempool 重写；账本 65→57 | 完成，三镜像、Boot/App 重刷、m4/m5 |
 | 2026-12-10 | **P2 诊断链自主**：自研 Dcm 4 个 `.c` + `Dcm.h/Dcm_Priv.h`（配置契约冻结），替换 6 个 AS 文件；`Dem.h` 自研化；删除 8 个无引用 AS 头（LinTp/OsekNm/UdpNm/Mirror/BswM_ComM/Std_Topic/Crypto_GeneralTypes/Lin.h） | 完成：三镜像构建；静态回归 15/15；a4 7/7；m3 18/18、m6 23/23、m7 16/16；`uds_flash` AppB→slot B 七阶段 + CRC 校验通过；AS 账本 106→91 |
 | 2026-12-10 | `CanSM_ControllerModeIndication` 补齐（校验 + 记录模式，不驱动状态机）；Boot 侧补桩 | 完成 |
 | 2026-12-09 | 新配置工具第一纵切：`can.yaml` → `Can_Cfg.c`；`sync_can` 改薄桥；数据级比对 31 邮箱 + 13 HTH 一致 | 完成 |
