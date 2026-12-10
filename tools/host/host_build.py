@@ -104,11 +104,45 @@ TESTS = [
 	("sched", "src/platform/host/test/test_sched.c",
 	 [PROJECT_REL + "/app/src/rte/rte_sched.c"],
 	 [APP_BOARD_GEN_REL], []),
+	# P6b-2 Com 深度：真编 Com.c，测试自带合成小配置（不编 Com_Cfg.c），
+	# 钉小端/大端位打包、符号扩展、更新位一次性、首超时/超时动作、
+	# I-PDU 组门控、触发发送；PduR/Det 是本地 stub。
+	("com_pack", "src/platform/host/test/test_com_pack.c",
+	 ["src/infras/communication/Com/Com.c"],
+	 ["src/infras/communication/Com",
+	  "src/infras/communication/PduR/include",
+	  "src/infras/system/Det/include"],
+	 ["-DUSE_DET"]),
+	# P6c Det：真编 Det.c，测试用强符号 Det_Log 覆盖弱钩子；
+	# det_validate_off.c 在同一可执行文件里 #undef USE_DET，对照宏零开销。
+	("det", "src/platform/host/test/test_det.c",
+	 ["src/infras/system/Det/Det.c", "src/platform/host/test/det_validate_off.c"],
+	 ["src/infras/system/Det/include"],
+	 ["-DUSE_DET"]),
+	# P6c NvM：真编包装层 NvM.c，测试实现 NvM_Port* 假后端（4 块假 Flash），
+	# 钉状态映射/脏块 WriteAll 游标/DET；不编 config/NvM_Cfg.c（厂商依赖）。
+	("nvm", "src/platform/host/test/test_nvm.c",
+	 ["src/infras/memory/NvM/NvM.c"],
+	 ["src/infras/memory/NvM/include", "src/infras/memory/NvM",
+	  "src/infras/memory/MemIf/include", "src/infras/system/Det/include"],
+	 []),
+	# P6c CanTp：真编 CanTp.c，CanIf/PduR/Det 用本地 stub 记录帧与回调；
+	# 钉 SF/FF/CF、FC、SN 错误、N_As/N_Bs/N_Cr 超时、STmin/BS、非法长度。
+	("cantp", "src/platform/host/test/test_cantp.c",
+	 ["src/infras/communication/CanTp/CanTp.c"],
+	 ["src/infras/communication/CanTp/include",
+	  "src/infras/communication/CanTp",
+	  "src/infras/communication/CanIf/include",
+	  "src/infras/mcal/Can/include",
+	  "src/infras/communication/PduR/include",
+	  "src/infras/system/Det/include"],
+	 ["-DUSE_DET"]),
 ]
 
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
-STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched"}
+STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
+                    "com_pack", "det", "nvm", "cantp"}
 
 INCLUDES = [
 	"src/platform/include",

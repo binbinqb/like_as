@@ -12,7 +12,10 @@
 **禁止**：
 
 - 不产出固件镜像，不进 CMake 固件构建图；
-- 不把固件专属依赖（如 Det）拖进来——那正是本层独立的原因。
+- 不把固件专属依赖拖进**业务**用例（业务用例用 `src/platform/host/src/` 的替身）；
+- 需要真编 BSW 模块时单独建 standalone 套件：被测模块照编，平台/上下层依赖在
+  测试源里用强符号 stub 接住（如 `com_pack` 的 PduR/Det、`cantp` 的
+  PduR/CanIf、`nvm` 的 `NvM_Port*` 假后端）。
 
 ## 入口命令
 
@@ -26,6 +29,22 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 |---|---|
 | `host_build.py` | 宿主构建驱动：编用例、跑用例 |
 | `source_layout.py` | 解析 `src/infras` 各模块的公共头路径（被 `host_build` 与校验脚本复用） |
+
+## 套件（14）
+
+| 套件 | 被测代码 | 说明 |
+|---|---|---|
+| `bcm` / `rte` / `led_biz` | 业务源码 | BcmSig 四态、去抖、RTE 端口、LED 状态机 |
+| `boot_meta` / `boot_dev` / `boot_prod` | BootMeta / boot_choice | 元数据校验、开发/量产选槽 |
+| `iohwab` / `adc_sampler` / `mux` / `sched` | IoHwAb / 采样 / MUX / 调度表 | 内存后端 + 真实生成配置 |
+| `com_pack` | 真 `Com.c` | 合成小配置钉位打包（小端/大端/符号扩展）、更新位一次性、首超时/超时动作、组门控、触发发送 |
+| `det` | 真 `Det.c` | 计数/最后三元组/强符号 `Det_Log`；`DET_VALIDATE` 开/关两种编译状态 |
+| `nvm` | 真 `NvM.c` | fake `NvM_Port*` 后端（4 块假 Flash）钉状态映射、脏块 WriteAll 游标/DET |
+| `cantp` | 真 `CanTp.c` | PduR/CanIf stub 钉 SF/FF/CF、FC、SN 错误、N_As/N_Bs/N_Cr 超时、STmin/BS |
+
+`com_pack` / `det` / `cantp` 用 `-DUSE_DET` 编，DET 通过测试源里的
+`Det_ReportError` stub 断言"报了什么"；`nvm` 的 `NvM.c` 无条件调用
+`Det_ReportError`，同样由测试源 stub 接住，不把 `Det.c` 拖进无关套件。
 
 ## 不要做什么
 
