@@ -51,7 +51,7 @@ CASES = [
 	("config_drift",  "配置漂移（sync --check）",     [PY, "tools/config/config.py", "sync", "--check"], 120),
 	("kconfig_gui",   "功能开关 GUI 空转往返",          [PY, "tools/build/kconfig_gui.py", "--self-test"], 120),
 	("config_gen_drift", "配置生成物无漂移（真源重渲染）", [PY, "tools/new_config_tool/tool.py", "drift"], 120),
-	("license",          "许可边界（无新增 AS 派生文件）", [PY, "tools/checks/license_check.py"], 90),
+	("license",          "许可边界（证伪自检 + 账本）", [PY, "tools/checks/license_check.py", "--self-test"], 90),
 	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/checks/hardcode_check.py"], 120),
 	("tool_boundary", "工具边界 B1~B5",               [PY, "tools/checks/tool_boundary_check.py"], 120),
 	("gen_gate",      "生成门禁自测（15 场景）",      [PY, "tools/checks/gen_gate_check.py"], 300),
@@ -108,8 +108,13 @@ def main():
 	for key, desc, cmd, tmo in cases:
 		t0 = time.time()
 		try:
+			# 子进程统一 UTF-8 模式：本脚本自身可能以 `-X utf8` 启动（验收命令如此），
+			# 但 `-X utf8` 不会被 subprocess 继承；子脚本一旦按 GBK 写中文输出，
+			# 父进程（UTF-8 模式，text=True）解码会抛 UnicodeDecodeError 把日志吞成空。
+			# 显式给子进程 PYTHONUTF8=1，保证"父解码 = 子编码"。
+			child_env = dict(os.environ, PYTHONUTF8="1")
 			p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
-			                   timeout=tmo, stdin=subprocess.DEVNULL)
+			                   timeout=tmo, stdin=subprocess.DEVNULL, env=child_env)
 			out = (p.stdout or "") + (p.stderr or "")
 			ok, why = verdict(p.returncode, out)
 		except subprocess.TimeoutExpired as e:

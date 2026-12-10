@@ -13,8 +13,14 @@
 
 ## 用法
 
-    python tools/checks/license_check.py            # 检查（回归用例）
-    python tools/checks/license_check.py --update   # 替换/删除 AS 文件后刷新清单
+    python tools/checks/license_check.py                 # 检查（仓库账本）
+    python tools/checks/license_check.py --self-test     # 证伪用例 + 仓库账本（回归用例）
+    python tools/checks/license_check.py --update        # 替换/删除 AS 文件后刷新清单
+
+`--self-test` 是"审计无证伪"的补课：在临时目录里放一个带 AS 标记的 `.c`
+与一个干净 `.c/.h`，断言扫描能命中脏文件、不误报干净文件；如果扫描器被改坏
+（恒返回空 / 恒返回全部），自检必须变红。自检通过后继续跑仓库账本，所以回归
+用例用的就是它——证伪与真实检查都不会漏。
 
 删除一个 AS 模块时，与代码提交一起跑 `--update` 并更新第三方声明。
 """
@@ -22,10 +28,18 @@
 import argparse
 import os
 import sys
+import tempfile
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ALLOWLIST = os.path.join(_ROOT, "tools", "checks", "as_legacy_allowlist.txt")
 AS_MARKERS = ("SSAS - Simple Smart Automotive Software", "Parai Wang")
+
+#: 自检构造的样本：脏文件必须命中，干净文件必须沉默
+DIRTY_SAMPLE = (
+    "/*\n * SSAS - Simple Smart Automotive Software\n * Copyright (C) 2021 Parai Wang\n */\n"
+    "static int DirtySample;\n"
+)
+CLEAN_SAMPLE = "/* like_as 自有实现：不含上游版权头 */\nstatic int CleanSample;\n"
 
 
 def _project_config_dirs():
@@ -50,9 +64,16 @@ def scan_roots():
     return [(os.path.join(_ROOT, "src"), (".c", ".h"))] + _project_config_dirs()
 
 
-def scan():
+def scan(roots=None, base=None):
+    """扫描 `(根目录, 后缀)` 列表，返回命中 AS 标记的路径字典。
+
+    `roots` 缺省为仓库扫描范围；自检用临时目录显式传入，避免为了"可测"
+    把仓库路径写死进扫描实现。`base` 是输出相对路径的基准（缺省仓库根，
+    与 `as_legacy_allowlist.txt` 的记账口径一致）。
+    """
+    anchor = _ROOT if base is None else base
     found = {}
-    for root, suffixes in scan_roots():
+    for root, suffixes in (scan_roots() if roots is None else roots):
         for current, _dirs, files in os.walk(root):
             for name in files:
                 if not name.endswith(suffixes):
@@ -64,7 +85,7 @@ def scan():
                 except OSError:
                     continue
                 if any(marker in text for marker in AS_MARKERS):
-                    found[os.path.relpath(path, _ROOT).replace("\\", "/")] = True
+                    found[os.path.relpath(path, anchor).replace("\\", "/")] = True
     return found
 
 
@@ -84,6 +105,10 @@ def write_allowlist(found):
 
 
 def check():
+    """仓库账本检查：LICENSE / 第三方声明 / 无新增 AS 派生文件。
+
+    @return (断言数, 失败数)
+    """
     failures = 0
 
     license_path = os.path.join(_ROOT, "LICENSE")
@@ -117,18 +142,60 @@ def check():
     if stale:
         print("  [WARN] L4 清单中 %d 个文件已不存在（删改后请跑 --update）" % len(stale))
 
-    print("-- 3 项断言，%d 项失败" % failures)
+    return 3, failures
+
+
+def self_test():
+    """证伪用例：扫描器必须能命中脏样本、且不误报干净样本。
+
+    断言顺序刻意让"恒绿"和"恒红"两种坏实现都过不了：
+    - 恒返回空 → S1 失败；
+    - 恒返回全部/不筛后缀 → S2 失败；
+    - 命中集合不精确（如把 .h 也当命中）→ S3 失败。
+    """
+    print("== 许可边界断言（--self-test：证伪用例 + 仓库账本）==")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "dirty.c"), "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(DIRTY_SAMPLE)
+        with open(os.path.join(tmp, "clean.c"), "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(CLEAN_SAMPLE)
+        with open(os.path.join(tmp, "clean.h"), "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(CLEAN_SAMPLE)
+        found = scan([(tmp, (".c", ".h"))], base=tmp)
+
+    cases = [
+        ("S1 带 SSAS 标记的 .c 能命中", "dirty.c" in found),
+        ("S2 干净 .c/.h 不误报", "clean.c" not in found and "clean.h" not in found),
+        ("S3 命中集合精确（仅 dirty.c）", sorted(found) == ["dirty.c"]),
+    ]
+    failures = 0
+    for what, ok in cases:
+        print("  [%s] %s" % ("PASS" if ok else "FAIL", what))
+        if not ok:
+            failures += 1
+
+    total, repo_failures = check()
+    failures += repo_failures
+    total += len(cases)
+    print("-- %d 项断言，%d 项失败" % (total, failures))
     return 0 if failures == 0 else 1
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="许可边界断言")
     parser.add_argument("--update", action="store_true", help="刷新 AS 派生文件清单")
+    parser.add_argument("--self-test", action="store_true",
+                        help="证伪用例（临时目录样本）+ 仓库账本，回归用例用这个")
     args = parser.parse_args(argv)
     if args.update:
         write_allowlist(scan())
         return 0
-    return check()
+    if args.self_test:
+        return self_test()
+    total, failures = check()
+    print("-- %d 项断言，%d 项失败" % (total, failures))
+    return 0 if failures == 0 else 1
 
 
 if __name__ == "__main__":

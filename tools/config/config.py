@@ -14,8 +14,8 @@
          | `generate` | 按依赖顺序调 `tools/new_config_tool` 生成七层配置，再用 a4 静态断言复核 | **会写** |
          | `sync` | 先算指纹：配置变了才跑 `generate` | 按需写 |
          | `check-pdu` | 三方 PDU 注册一致性：重复 / 悬空引用 / ID 冲突 / 路由索引错位 | 只读 |
-         | `validate` | **已停用**：客户 DBC 解析器随旧生成器（P4-3 已删除）一起移除 | 不写 |
-         | `import-dbc` | **已停用**：同上，需要客户 DBC 导入器（后续可选） | 不写 |
+         | `validate` | **已退役**：客户 DBC 不随仓库分发，DBC 解析器已随旧生成器删除 | 不写 |
+         | `import-dbc` | **已退役**：同上，DBC 导入需另立任务（补客户 DBC 导入器） | 不写 |
 
          @section CFGTOOL_GEN 生成链
          真源全部是 YAML（`config/*.yaml` + `app/config/Shell/Shell.json`），
@@ -31,9 +31,11 @@
          判定逻辑**不在本文件**，而是复用 `mat_report` 的解析函数：
          报告和校验必须是同一套规则，否则会出现"报告说没问题、校验说有缺口"。
 
-@warning 客户 DBC 不入库（见 `.gitignore`）。`validate` / `import-dbc` 以前
-         依赖旧生成器里的 DBC 解析器，该解析器已随旧生成器目录删除；
-         两条命令现在明确返回非 0（停用 ≠ 通过），不会伪造绿色。
+@warning 生成真源是 **YAML**（`config/*.yaml`）。客户 DBC 不随仓库分发（见
+         `.gitignore`），DBC 导入已退役；`validate` / `import-dbc` 以前依赖旧
+         生成器里的 DBC 解析器，该解析器已随旧生成器目录删除，两条命令现在明确
+         返回非 0（退役 ≠ 通过），不会伪造绿色。如需 DBC 导入，需另立任务补
+         客户 DBC 导入器（不是本入口的后续小改）。
 
 @author  binbina
 @version V2.0.0
@@ -94,22 +96,24 @@ def rel(p):
 
 
 def cmd_validate(args):
-	"""已停用：DBC 解析器随旧生成器删除，缺输入时不会伪造通过。"""
-	print("== 配置校验：已停用 ==")
-	print("[DISABLED] 客户 DBC 解析器随旧生成器（P4-3 已删除）移除，validate 不再可用。")
-	print("           需要矩阵对账时：先用 can.yaml / canif.yaml / pduR.yaml 真源")
-	print("           与生成物做一致性检查（tool.py drift / config.py check-pdu），")
-	print("           或等后续接入客户 DBC 导入器（可选，尚未排期）。")
-	print("\n注意：停用**不等于**校验通过。本命令按失败返回（exit 2）。")
+	"""已退役：客户 DBC 不随仓库分发，DBC 解析器随旧生成器删除。"""
+	print("== 配置校验：已退役 ==")
+	print("[RETIRED] 客户 DBC 不随仓库分发；DBC 导入（含 DBC 解析器）已退役，")
+	print("          解析器随旧生成器（P4-3 已删除）移除，validate 不再可用。")
+	print("          生成真源是 YAML：can.yaml / canif.yaml / pduR.yaml / com.yaml 等。")
+	print("          需要矩阵对账时：用 tool.py drift（真源 vs 生成物）与")
+	print("          config.py check-pdu（三方 PDU 一致性）；如需 DBC 导入需另立任务。")
+	print("\n注意：退役**不等于**校验通过。本命令按失败返回（exit 2）。")
 	return 2
 
 
 def cmd_import(args):
-	"""已停用：DBC 解析器随旧生成器删除。"""
-	print("== DBC 导入：已停用 ==")
-	print("[DISABLED] 客户 DBC 解析器随旧生成器（P4-3 已删除）移除，import-dbc 不再可用。")
-	print("           需要正式导入 DBC 时，须先提供客户 DBC 导入器（后续可选）。")
-	print("\n注意：停用**不等于**校验通过。本命令按失败返回（exit 2）。")
+	"""已退役：客户 DBC 不随仓库分发，DBC 解析器随旧生成器删除。"""
+	print("== DBC 导入：已退役 ==")
+	print("[RETIRED] 客户 DBC 不随仓库分发；DBC 导入已退役，解析器随旧生成器")
+	print("          （P4-3 已删除）移除，import-dbc 不再可用。")
+	print("          生成真源是 YAML；如需 DBC 导入需另立任务（先补客户 DBC 导入器）。")
+	print("\n注意：退役**不等于**校验通过。本命令按失败返回（exit 2）。")
 	return 2
 
 
@@ -354,8 +358,8 @@ def main():
 		description="like_as 配置工具链入口（generate 会写文件，其余只读）")
 	sub = ap.add_subparsers(dest="cmd", required=True)
 
-	v = sub.add_parser("validate", help="已停用：需客户 DBC 导入器（后续可选）")
-	v.add_argument("--warn", action="store_true", help="（保留参数，已停用）")
+	v = sub.add_parser("validate", help="已退役：客户 DBC 不随仓库分发，DBC 导入已退役；真源为 YAML")
+	v.add_argument("--warn", action="store_true", help="（保留参数，已退役）")
 	v.set_defaults(func=cmd_validate)
 
 	g = sub.add_parser("generate", help="调新工具生成七层配置 + 静态复核")
@@ -371,8 +375,8 @@ def main():
 	c.add_argument("--warn", action="store_true", help="有不一致也返回 0")
 	c.set_defaults(func=cmd_check_pdu)
 
-	i = sub.add_parser("import-dbc", help="已停用：需客户 DBC 导入器（后续可选）")
-	i.add_argument("--dbc", default=None, help="（保留参数，已停用）")
+	i = sub.add_parser("import-dbc", help="已退役：客户 DBC 不随仓库分发；如需 DBC 导入需另立任务")
+	i.add_argument("--dbc", default=None, help="（保留参数，已退役）")
 	i.set_defaults(func=cmd_import)
 
 	a = ap.parse_args()

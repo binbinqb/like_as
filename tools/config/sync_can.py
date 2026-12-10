@@ -5,7 +5,7 @@
 
 CAN 层配置（通道 / 邮箱 / HTH）的真源已迁到 `config/can.yaml`，由
 `tools/new_config_tool/tool.py generate` 渲染 `Can_Cfg.c`。旧的
-"从 Can.json 注入 @generated 区块" 路径不再使用：
+"从 Can.json 注入 @generated 区块" 路径不再使用（旧 JSON 已随 P6a-2 删除）：
 `Can_Cfg.c` 现在是整文件生成物，不再是"手写文件里挖几个区块"。
 
 本脚本保留原命令行入口（`config.py sync` 的第 2 步会调它），只负责转调，

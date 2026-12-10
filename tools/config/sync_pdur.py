@@ -6,8 +6,9 @@
 PduR 的 50 条路由已迁到 `config/pduR.yaml`，由
 `tools/new_config_tool/tool.py pdur-generate` 整文件渲染 `PduR_Cfg.c/h`。
 
-旧的"跑 AS 生成器 + 从 GEN 收集 + 注入区块"路径依赖 `PduR.json` 与 DBC，
-且引入了 AS 的生成器代码（许可要求移除），现退役。
+旧的"跑 AS 生成器 + 从 GEN 收集 + 注入区块"路径依赖客户 DBC 与 `PduR.json`
+（两者均已退役/删除：DBC 不入库、旧 JSON 随 P6a-2 删除），且引入了 AS 的
+生成器代码（许可要求移除），现退役。
 
 @note 切回旧路径不要改本文件；删除 pduR.yaml 并 checkout 历史版本即可。
 """

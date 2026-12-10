@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 @file    can_util.py
-@brief   由 `Can/Can.json` 生成 `Can_Cfg.c` 的邮箱表与 HTH 表
+@brief   由 `can.yaml` 生成 `Can_Cfg.c` 的邮箱表与 HTH 表
 
 @details @section CANPY_WHY 为什么邮箱表必须由配置生成
           手写这张表有两个"不报错、只失效"的坑：
@@ -10,15 +10,15 @@
           | 坑 | 手写时的表现 | 生成后 |
           |----|--------------|--------|
           | HTH 的 `mb` 与邮箱表对不上 | `Can_Write` 只校验 ID，**不校验邮箱号** → 发出去的是别人的报文 / 根本发不出 | 生成时强制一致 |
-          | 掩码位位置写错 | 某个邮箱变成全收，把后面的段全截走（M14 踩过） | 掩码由 JSON 的语义值给出，且带越界检查 |
+          | 掩码位位置写错 | 某个邮箱变成全收，把后面的段全截走（M14 踩过） | 掩码由 YAML 的语义值给出，且带越界检查 |
 
           @section CANPY_SCOPE 生成范围
           只生成**数据**，不生成通道配置：
           - `Can_ChannelConfigs` 里有 `context` 指针、`TrcvPinSTB` 引脚、采样点，
             属于板级绑定，且 `context` 是运行期变量 → 继续手写；
-          - 波特率已经由 `Board.json` 生成（`BOARD_CANx_BITRATE`）。
+          - 波特率已经由 `board.yaml` 生成（`BOARD_CANx_BITRATE`）。
 
-@note    输出的是**数值**而不是 `CAN_HW_ID_*` 宏：宏会造成"JSON 一份、头文件一份"
+@note    输出的是**数值**而不是 `CAN_HW_ID_*` 宏：宏会造成"YAML 一份、头文件一份"
           的双来源。语义名通过行尾注释保留，`Can_HwCfg.h` 的宏仍供调试探针使用，
           一致性由 `tools/can_table_check.py` 校验。
 
@@ -207,11 +207,11 @@ def gen_tx_pdus(cfg):
 
 	| 字段 | 来源 |
 	|------|------|
-	| `txConfirm` | `Can.json` 的 `txConfirm`（项目决策，DBC 推不出来） |
-	| `txPduId` | `Can.json` 的 `canIfMacro`（唯一来源，`sync_pdur` 也从这里取） |
-	| `canid` | `Can.json` 的 `id` |
+	| `txConfirm` | `can.yaml` 的 `txConfirm`（项目决策，DBC 推不出来） |
+	| `txPduId` | `can.yaml` 的 `canIfMacro`（唯一来源，`sync_pdur` 也从这里取） |
+	| `canid` | `can.yaml` 的 `id` |
 	| `p_canid` | 恒 NULL（只有动态 ID 才非空，本项目没有） |
-	| `hoh` | `Can.json` 的 `hth`（**数字**，不是 `CAN_HW_HTH_*` 宏） |
+	| `hoh` | `can.yaml` 的 `hth`（**数字**，不是 `CAN_HW_HTH_*` 宏） |
 	| `ControllerId` | 所在 channel 的 index → `CANIF_CHL_CANx` |
 
 	@note 为什么 `hoh` 用数字而不是 `CAN_HW_HTH_*` 宏：宏值是第二份来源，

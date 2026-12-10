@@ -31,9 +31,10 @@ CanSM / Com 的配置表）。这一层的产物是仓库里的文件，不是�
 | Com | `config/com.yaml` |
 | Board / Shell | `config/board.yaml` / `app/config/Shell/Shell.json` |
 
-`config/Can|CanIf|PduR|Com/*.json` 是**迁移期遗留**：只被历史校验脚本
-（`pdu_route_check`、`hardcode_check`）与 `tool.py migrate` 读取，不再参与生成；
-真源以对应 YAML 为准（新增改动只改 YAML）。
+`config/Can|CanIf|PduR|Com/*.json` 已在 **P6a-2（2026-12-10）删除**：它们是
+YAML 迁移期的旧真源，旧校验脚本（`pdu_route_check`、`hardcode_check`）已切到
+`can.yaml` / `canif.yaml` / `pduR.yaml`，`tool.py migrate/compare` 这类一次性迁移
+入口只保留代码、不再有默认输入。真源以对应 YAML 为准（新增改动只改 YAML）。
 
 ## 入口命令
 
@@ -45,10 +46,11 @@ python -X utf8 tools/config/config.py check-pdu    # PDU 注册一致性（只�
 python -X utf8 tools/config/config_view.py         # 只读：把配置渲染成单文件 HTML（build/config_view.html）
 ```
 
-`validate` / `import-dbc` **已停用**：客户 DBC 解析器随旧生成器删除。
-两条命令会打印停用说明并返回非 0（停用 ≠ 通过）。需要矩阵对账时，用
-`tool.py drift`（生成物 vs 真源）与 `config.py check-pdu`（三方 PDU 一致性），
-或等后续接入客户 DBC 导入器（可选）。
+`validate` / `import-dbc` **已退役**（P6a-2 落文）：**客户 DBC 不随仓库分发**，
+DBC 导入随旧生成器（含 DBC 解析器）一起退役；**生成真源是 YAML**。两条命令会打印
+退役说明并返回非 0（退役 ≠ 通过）。需要矩阵对账时，用 `tool.py drift`（生成物 vs
+真源）与 `config.py check-pdu`（三方 PDU 一致性）。**如需 DBC 导入需另立任务**，
+先补客户 DBC 导入器，不要在本入口临时绕回旧解析器。
 
 ## 图形入口
 
@@ -74,7 +76,7 @@ python -X utf8 tools/config/config_view.py --open   # 生成并打开
 
 | 文件 | 职责 |
 |---|---|
-| `config.py` | 对外入口：generate / sync / check-pdu（validate、import-dbc 停用） |
+| `config.py` | 对外入口：generate / sync / check-pdu（validate、import-dbc 已退役） |
 | `gen_gate.py` | 指纹门禁：YAML 真源 + 新工具源码 + 14 份入库产物；持有锁与状态 |
 | `can_table_check.py` | 校验 `can.yaml` 与 `Can_Cfg.c` / `CanIf_Cfg.c` 逐字段等价（掩码规则用新工具 model） |
 | `can_table_dump.py` | 把手写/生成的邮箱表、HTH 表解析成结构化数据 |
@@ -86,5 +88,5 @@ python -X utf8 tools/config/config_view.py --open   # 生成并打开
 ## 不要做什么
 
 - 不要在构建里调用本层去"顺手同步"——那会让构建改写仓库，破坏可复现性；
-- 不要在缺输入时假装通过：`validate`/`import-dbc` 停用后明确返回非 0，
+- 不要在缺输入时假装通过：`validate`/`import-dbc` 退役后明确返回非 0，
   `sync` 缺 YAML 真源时 `blocked`（rc=2），都不允许"跳过=通过"。

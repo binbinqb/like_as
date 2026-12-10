@@ -412,7 +412,7 @@ typedef struct {
 #define CAN_HW_HTH_CAN1_DM1         (11u)
 
 /** @brief HTH 表长度
- *  @warning 必须等于 `Can/Can.json` 里所有 TX 邮箱的条数。
+ *  @warning 必须等于 `can.yaml` 里所有 TX 邮箱的条数。
  *          偏大不会报错——数组尾部补 0 条目，而 0 条目恰好是
  *          `{ctrl0, mb0, id0}`，等于**把 HTH0 覆盖成空邮箱**，表现为
  *          "心跳帧发不出去"；偏小是编译错误。
