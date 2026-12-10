@@ -2,6 +2,8 @@
  * @file    Can_Cfg.c
  * @brief   CAN 通道与邮箱配置表（由 tools/new_config_tool 从 can.yaml 生成）
  *
+ * @generated
+ *
  * @details 生成规则：
  *          - 通道表用指定初始化，字段与名字绑定；
  *          - 波特率引用 `BOARD_CANx_BITRATE`（唯一来源是 board.yaml）；
@@ -10,7 +12,7 @@
  *          - TX 邮箱必须开中断：发送完成中断是 CAN_BUSY 的唯一释放点。
  *
  * @warning 本文件是生成物，不要手改；改项目 `config/can.yaml`
- *          后执行 `python tools/new_config_tool/tool.py generate --write`。
+ *          后执行 `python tools/new_config_tool/tool.py generate --out config/Can_Cfg.c`。
  *
  * @author  binbina
  * @version V2.0.0

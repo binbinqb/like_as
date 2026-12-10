@@ -336,7 +336,7 @@ def _gen_mux(buses, devices, dir):
 	h = open(os.path.join(dir, "Mux_Cfg.h"), "w", encoding="utf-8", newline="\n")
 	GenHeader(h)
 	h.write("#ifndef MUX_CFG_H\n#define MUX_CFG_H\n\n")
-	h.write("/* 由 tools/generator/IoHwAb.py 从 Board.json 的 selectBuses/devices 生成，勿手改 */\n\n")
+	h.write("/* 由 tools/new_config_tool/boardgen/iohwab.py 从 board.yaml 的 selectBuses/devices 生成，勿手改 */\n\n")
 	h.write("enum {\n")
 	if not buses:
 		h.write("\tMUX_BUS_NONE = 0,\n")
@@ -409,7 +409,7 @@ def Gen_Tables(board_cfg, dir):
 	h = open(os.path.join(dir, "IoHwAb_Cfg.h"), "w", encoding="utf-8", newline="\n")
 	GenHeader(h)
 	h.write("#ifndef IOHWAB_CFG_H\n#define IOHWAB_CFG_H\n\n")
-	h.write("/* 由 tools/generator/IoHwAb.py 从 Board.json 的 io 段生成，勿手改 */\n\n")
+	h.write("/* 由 tools/new_config_tool/boardgen/iohwab.py 从 board.yaml 的 io 段生成，勿手改 */\n\n")
 
 	for kind, prefix in (("din", "DIN"), ("ain", "AIN"),
 	                     ("dout", "DOUT"), ("pwm", "PWM")):

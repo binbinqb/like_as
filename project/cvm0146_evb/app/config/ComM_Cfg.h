@@ -10,7 +10,7 @@
  *          只被 `COMM_CONVERT_MS_TO_MAIN_CYCLES` 用（当前唯一用途是
  *          `NmLightTimeout`，而本工程不开 LIGHT 变体）。
  *
- *          仍然定义它，是为了与生成器（`tools/generator/ComM.py:19`）保持一致，
+ *          仍然定义它，是为了与旧 AS 生成器（已随 P4-3 删除）保持一致，
  *          将来打开 LIGHT 变体时不用再改。
  *
  * @warning **不定义 `COMM_USE_PB_CONFIG`**：它会让 `ComM.c` 用

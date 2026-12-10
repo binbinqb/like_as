@@ -38,7 +38,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from tools.generator import IoHwAb as G  # noqa: E402
+from tools.new_config_tool.boardgen import iohwab as G  # noqa: E402
 
 results = []
 

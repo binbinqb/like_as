@@ -2,23 +2,23 @@
 # -*- coding: utf-8 -*-
 """
 @file    config_view.py
-@brief   配置可视化面板：把 JSON + 生成物渲染成一张离线 HTML（只读）
+@brief   配置可视化面板：把 YAML 真源 + 生成物渲染成一张离线 HTML（只读）
 
 @details 数据来源**都是真源**，面板不引入第二份配置：
 
           | 面板区块 | 数据来源 |
           |---|---|
           | 总览 | 各文件计数汇总 |
-          | RTE 端口 | `Board.json` 的 `rte.ports` + `GEN/Rte_Ports.h`（索引/类型） |
+          | RTE 端口 | `board.yaml` 的 `rte.ports` + `GEN/Rte_Ports.h`（索引/类型） |
           | 调度表 | `GEN/Rte_Schedule.h` |
-          | CAN 邮箱 | `Can/Can.json` 的 `channels[].mailboxes` |
+          | CAN 邮箱 | `can.yaml` 的 `channels[].mailboxes` |
           | 信号矩阵 | `Com_Cfg.h`（网络/报文/信号位布局，生成物即真源） |
-          | IO 通道 | `Board.json` 的 `io` 段 |
-          | 引脚 | `Board.json` 的 `pins` 段 |
+          | IO 通道 | `board.yaml` 的 `io` 段 |
+          | 引脚 | `board.yaml` 的 `pins` 段 |
 
-          @note 为什么只读：配置的真源是 JSON/DBC，任何"表单写回"都要先回答
-          "谁是唯一写者、生成物与真源冲突怎么办"。第一版先把"看清楚"解决，
-          编辑仍走 `tools/config.py generate`。
+          @note 为什么只读：配置的真源是 YAML（`can.yaml` / `board.yaml` 等），
+          任何"表单写回"都要先回答"谁是唯一写者、生成物与真源冲突怎么办"。
+          第一版先把"看清楚"解决，编辑仍走 `tools/config/config.py generate`。
 
 @note    启动：
           ```
@@ -40,7 +40,6 @@ from tools.config import config_source
 import argparse
 import html
 import io
-import json
 import os
 import re
 import sys
@@ -66,13 +65,6 @@ def read(p):
 	return io.open(p, encoding="utf-8", errors="replace").read()
 
 
-def load_json(p):
-	if not os.path.isfile(p):
-		return {}
-	with io.open(p, encoding="utf-8") as f:
-		return json.load(f)
-
-
 def esc(s):
 	return html.escape(str(s), quote=True)
 
@@ -80,7 +72,7 @@ def esc(s):
 # ============================ [ 解析 ] ============================
 
 def parse_rte_ports():
-	"""Board.json 的端口名 + GEN 头里的索引/类型。"""
+	"""board.yaml 的端口名 + GEN 头里的索引/类型。"""
 	board = config_source.load(os.path.join(CFG, "board.yaml"))
 	ports = board.get("rte", {}).get("ports", [])
 	hdr = read(os.path.join(GEN, "Rte_Ports.h"))
@@ -117,18 +109,22 @@ def parse_schedule():
 
 
 def parse_can_mailboxes():
-	can = load_json(os.path.join(CFG, "Can", "Can.json"))
+	can = config_source.load(os.path.join(CFG, "can.yaml"))
 	out = []
 	for ch in can.get("channels", []):
 		for mb in ch.get("mailboxes", []):
+			ext = bool(mb.get("ext"))
+			can_id = mb.get("id", 0)
+			if isinstance(can_id, str):
+				can_id = int(can_id, 0)
 			out.append({
 				"ch": ch.get("index", "?"),
 				"mb": mb.get("mb", "?"),
 				"name": mb.get("name", ""),
-				"id": mb.get("id", ""),
+				"id": "0x%08X" % can_id if ext else "0x%03X" % can_id,
 				"dir": mb.get("dir", ""),
-				"ext": "扩展" if mb.get("ext") else "标准",
-				"mask": mb.get("mask", ""),
+				"ext": "扩展" if ext else "标准",
+				"mask": mb.get("mask", 0),
 				"hth": mb.get("hth", ""),
 			})
 	return out
@@ -233,8 +229,8 @@ def build_html():
 	parts.append("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>")
 	parts.append("<title>like_as 配置视图</title><style>%s</style></head><body>" % CSS)
 	parts.append("<header><h1>like_as 配置视图 <span class='dim' style='font-size:12px'>（只读）</span></h1>")
-	parts.append("<div class='sub'>真源：Board.json / Can.json / Com_Cfg.h / Rte_Ports.h / Rte_Schedule.h ｜ "
-	             "编辑后执行 <code>python tools/config.py generate</code></div>")
+	parts.append("<div class='sub'>真源：board.yaml / can.yaml / Com_Cfg.h / Rte_Ports.h / Rte_Schedule.h ｜ "
+	             "编辑后执行 <code>python -X utf8 tools/config/config.py generate</code></div>")
 	parts.append("<div style='margin-top:10px'><input id='q' placeholder='过滤任意表格…（端口/信号/ID/函数）'>")
 	parts.append("<nav style='margin-top:8px'><a href='#ov'>总览</a><a href='#rte'>RTE 端口</a>"
 	             "<a href='#sched'>调度表</a><a href='#can'>CAN 邮箱</a><a href='#sig'>信号矩阵</a>"
@@ -265,7 +261,7 @@ def build_html():
 			"<code>%s</code>" % esc(p["ref"]),
 			"<span class='dim'>%s</span>" % esc(p["note"]),
 		])
-	parts.append("<section id='rte'><h2>RTE 端口（Board.json → Rte_Ports.h）</h2>")
+	parts.append("<section id='rte'><h2>RTE 端口（board.yaml → Rte_Ports.h）</h2>")
 	parts.append(table(["#", "端口名", "方向", "类型", "绑定 ref", "后端含义"], rows))
 	parts.append("<p class='note'>业务只允许出现左三列；<code>ref</code> 是绑定层/IO 层的事，换项目只改这里。</p></section>")
 
@@ -273,7 +269,7 @@ def build_html():
 	rows = [["<code>%d</code>" % i, "<code>%s</code>" % esc(s["fn"]), "%d ms" % s["ms"],
 	         "<span class='dim'>reload=%d 拍</span>" % s["ticks"]]
 	        for i, s in enumerate(sched)]
-	parts.append("<section id='sched'><h2>Runnable 调度表（Board.json → Rte_Schedule.h）</h2>")
+	parts.append("<section id='sched'><h2>Runnable 调度表（board.yaml → Rte_Schedule.h）</h2>")
 	parts.append(table(["执行序", "runnable", "周期", "分频"], rows))
 	parts.append("<p class='note'>表序 = 同一拍内的执行顺序；跨周期依赖不允许。</p></section>")
 
@@ -285,7 +281,7 @@ def build_html():
 			"<code>%s</code>" % esc(m["id"]), m["dir"], m["ext"],
 			"<code>%s</code>" % esc(m["mask"]), "<code>%s</code>" % esc(m["hth"]),
 		])
-	parts.append("<section id='can'><h2>CAN 邮箱（Can.json）</h2>")
+	parts.append("<section id='can'><h2>CAN 邮箱（can.yaml）</h2>")
 	parts.append(table(["通道", "邮箱", "名称", "ID", "方向", "帧型", "掩码", "HTH"], rows))
 	parts.append("</section>")
 
@@ -304,7 +300,7 @@ def build_html():
 	parts.append("</section>")
 
 	# IO 通道
-	parts.append("<section id='io'><h2>IO 通道（Board.json io 段）</h2>")
+	parts.append("<section id='io'><h2>IO 通道（board.yaml io 段）</h2>")
 	for kind, title in (("din", "数字输入"), ("ain", "模拟输入"), ("dout", "数字输出"), ("pwm", "PWM")):
 		items = io.get(kind, [])
 		if not items:
@@ -329,9 +325,9 @@ def build_html():
 		             esc(p.get("mode", "")), esc(p.get("dir", "")),
 		             "%s%s" % (esc(p.get("port", "")), esc(p.get("pin", ""))),
 		             esc(p.get("mux", "")), esc(p.get("level", ""))])
-	parts.append("<section id='pin'><h2>引脚（Board.json pins 段）</h2>")
+	parts.append("<section id='pin'><h2>引脚（board.yaml pins 段）</h2>")
 	parts.append(table(["名称", "模式", "方向", "端口/脚", "MUX", "初始电平"], rows))
-	parts.append("<p class='note'>引脚总数 %d；PCB 网络名与这里对不上时，先改 Board.json 再生成。</p></section>" % len(pins))
+	parts.append("<p class='note'>引脚总数 %d；PCB 网络名与这里对不上时，先改 board.yaml 再生成。</p></section>" % len(pins))
 
 	parts.append("</main><script>%s</script></body></html>" % JS)
 	return "\n".join(parts)

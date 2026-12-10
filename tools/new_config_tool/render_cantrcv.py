@@ -10,6 +10,8 @@ def render_h(model):
  * @file    CanTrcv_Cfg.h
  * @brief   CAN 收发器配置：每通道 STB 引脚与正常态电平
  *
+ * @generated
+ *
  * @details 由 tools/new_config_tool 从 cantrcv.yaml 生成，不要手改。
  *          CanTrcv 驱动只认引脚与电平，不认波特率/邮箱（那些归 Can 层）。
  *
@@ -52,6 +54,8 @@ def render_c(model):
 		"/**",
 		" * @file    CanTrcv_Cfg.c",
 		" * @brief   CAN 收发器配置表：各通道 STB 引脚",
+		" *",
+		" * @generated",
 		" *",
 		" * @warning 本文件由 tools/new_config_tool 从 cantrcv.yaml 生成，不要手改。",
 		" *          改引脚请改 cantrcv.yaml，并同步核对 Dio_Cfg.h 的通道定义。",

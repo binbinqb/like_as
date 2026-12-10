@@ -18,7 +18,7 @@
 	python tools/new_config_tool/tool.py com-generate [--out DIR] [--write]
 
 设计约束：
-- 只读写本工具自己的 yaml 真源与生成物；不依赖 tools/config、tools/generator 旧代码。
+- 只读写本工具自己的 yaml 真源与生成物；不依赖 tools/config、旧生成器代码。
 - migrate/compare 只用于迁移期：从入库配置反推真源，并逐字段证明无损。
 """
 

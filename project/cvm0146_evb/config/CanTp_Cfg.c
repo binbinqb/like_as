@@ -2,6 +2,8 @@
  * @file    CanTp_Cfg.c
  * @brief   CanTp 通道表：app 版（由 tools/new_config_tool 从 cantp.yaml 生成）
  *
+ * @generated
+ *
  * @details App 与 Boot 各一份：参数与时序头文件共享，区别只在各自镜像的
  *          CanIf / PduR 编号（宏在编译时解析），避免两边参数分叉。
  *          改参数请改 cantp.yaml，然后跑 tool.py cantp-generate --write。

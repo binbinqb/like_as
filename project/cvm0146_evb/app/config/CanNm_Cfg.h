@@ -9,7 +9,7 @@
  *
  *          但配置表里的时间字段**不是毫秒，是"主函数周期数"**。这层换算由
  *          `CANNM_CONVERT_MS_TO_MAIN_CYCLES()` 完成，和 as-master 的代码生成器
- *          （`tools/generator/CanNm.py:95`）逐字一致。
+ *          （旧 AS 生成器 CanNm.py，已随 P4-3 删除）逐字一致。
  *
  *          @code
  *          MsgCycleTime = 200 ms

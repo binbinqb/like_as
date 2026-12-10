@@ -2,6 +2,8 @@
  * @file    CanTp_Cfg.h
  * @brief   CAN Transport Layer 的通道编号与时序参数
  *
+ * @generated
+ *
  * @details 由 tools/new_config_tool 从 cantp.yaml 生成，不要手改。
  *          时间常量的单位是"主函数周期数"，不是毫秒：
  *          `CANTP_CONVERT_MS_TO_MAIN_CYCLES(1000)` = 100 个 10 ms 周期。

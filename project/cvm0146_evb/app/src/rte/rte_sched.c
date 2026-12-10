@@ -2,7 +2,7 @@
  * @file    rte_sched.c
  * @brief   RTE runnable 调度表（10.5）：按 Board.json 生成的顺序与周期执行应用 runnable
  *
- * @details 表内容由 `tools/generator/BcmRte.py` 从 `Board.json` 的 `rte.schedule`
+ * @details 表内容由 `tools/new_config_tool/boardgen/bcm_rte.py` 从 `board.yaml` 的 `rte.schedule`
  *          生成到 `Rte_Schedule.h`，本文件只负责展开与执行：
  *
  *          | 要改什么                       | 改哪里                        |

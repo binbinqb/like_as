@@ -55,7 +55,7 @@ def to_macro(text):
 	"""复刻旧生成器的 `toMacro()`。
 
 	旧产物里的宏名（`COM_CAN1_BCM_LCSF_TX`、`COM_CANTEST_TX_TEST`）是这条
-	规则生成的；这里单独实现一份，避免依赖 `tools.generator`。
+	规则生成的；这里单独实现一份，避免依赖已删除的旧生成器。
 
 	规则：按大小写/数字边界拆词，再用 `_` 连接并转大写；随后做几处固定
 	缩写替换（CAN_TP→CANTP 等）。

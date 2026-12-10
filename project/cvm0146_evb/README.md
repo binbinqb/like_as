@@ -32,4 +32,4 @@
 - 每个固件工程只有一个 `CMakeLists.txt`：工具链、Kconfig 解析、板级 / Shell / 通信生成、源码与模块装配、链接与产物都在同一个文件里，App 与 Boot 各一份，互不 include。模块目录各自维护 `Kconfig`、`CMakeLists.txt`、公共头和源码，CVM0146 平台维护适配及 SDK 的源码清单。`tools/generate_app_config.py` 是两个工程共用的板级生成器。
 - 业务源码、模块参数和链接脚本在本目录的 `app/`、`boot/` 下。默认 App 的初始化和调度顺序由 `app/src/runtime/EcuM_Cfg.c` 维护。模块配置源可显式使用所属模块的私有类型。Board、Shell 和 Kconfig 的生成物位于构建目录。
 - Boot 使用 `boot.conf`、自有的诊断配置和链接脚本，沿用 `-Os` 与最小平台初始化。可用 `BOOT_FORCE_UDS=1` 构建停留在 UDS 的开发镜像。追加 `--prod` 可关闭开发启动回退。
-- 通信参数沿用 `tools/config/config.py sync` 的校验和生成流程。缺客户 DBC 时，按该流程的规则使用已入库的配置产物。要重新生成实际通信表，需要提供项目对应的 DBC。
+- 通信参数沿用 `tools/config/config.py sync` 的生成流程：真源是本目录 `config/*.yaml` 与 `app/config/Shell/Shell.json`，产物直接写回入库路径。生成不需要客户 DBC；DBC 只是历史迁移输入，客户资料由项目方单独管理。

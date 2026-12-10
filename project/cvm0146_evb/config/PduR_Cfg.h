@@ -2,6 +2,8 @@
  * @file    PduR_Cfg.h
  * @brief   PDU Router 的路由路径编号
  *
+ * @generated
+ *
  * @details 由 tools/new_config_tool 从 pduR.yaml 生成，不要手改。
  *          编号 = `PduR_Cfg.c` 的 `PduR_RoutingPaths[]` 下标 = `pathId`。
  *          前 `PDUR_MANUAL_PATHS` 条是手工段（诊断/NM/测试），其余是矩阵段。

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Board / Shell 构建期配置生成入口。
 
-旧链路：`tools/build/generate_config.py` → `tools/generator.{Board,Shell}.Gen`。
+旧链路：`tools/build/generate_config.py` → 旧 Board/Shell 生成器（AS 派生）。
 本模块是等价入口，产物路径/文件名保持不变（`generated/Board/GEN` 8 个文件、
 `generated/Shell/GEN` 2 个文件）——这些输出被 `host_build.py`、`config_view.py`、
 `perf_mon.c`、`rte_sched.c` 等消费，路径不能改。

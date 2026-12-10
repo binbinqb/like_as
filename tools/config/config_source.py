@@ -3,12 +3,15 @@
 
 ## 为什么有这一层
 
-上游 `tools/generator` 的生成器只认 JSON 文件路径（内部 `json.load`）。我们不想
-为了换格式去改上游代码，也不想让同一个配置以两种格式各自入库。所以：
+上游生成器只认 JSON 文件路径（内部 `json.load`）。我们不想为了换格式去改上游
+代码，也不想让同一个配置以两种格式各自入库。所以（迁移期）：
 
 	YAML（入库、可注释、可锚点） --load--> dict --dump--> build/.../*.json --> 上游生成器
 
 JSON 只落在构建目录，是中间产物，不提交。读者看到的真源只有一份。
+
+@note P4-3 起生成链已切到 `tools/new_config_tool`（直接读 YAML），`materialize()`
+      只剩迁移期/兼容用途；新代码请直接 `load()`。
 
 @author binbina
 """

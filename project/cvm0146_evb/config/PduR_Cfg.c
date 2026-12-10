@@ -2,6 +2,8 @@
  * @file    PduR_Cfg.c
  * @brief   PduR 路由表（由 tools/new_config_tool 从 pduR.yaml 生成）
  *
+ * @generated
+ *
  * @details 三张表一一对应：
  *          - `PduR_SrcPdu[i]` / `PduR_DstPdu[i]`：第 i 条路由的端点；
  *          - `PduR_RoutingPaths[i]`：把端点组合成一条路径，下标即 pathId。

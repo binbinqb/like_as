@@ -1,6 +1,6 @@
 # 板级配置：这块板子是什么、有哪些引脚和逻辑通道、RTE 端口怎么排。
 #
-# 这是**真源**：构建期由 tools/generator/Board.py 生成 Board_Cfg / IoHwAb_Cfg /
+# 这是**真源**：构建期由 tools/new_config_tool/boardgen/board.py 生成 Board_Cfg / IoHwAb_Cfg /
 # Mux_Cfg / Rte_Ports.h / Rte_Schedule.h。生成器只认 JSON，构建时会在构建目录里
 # 落一份 JSON 中间产物（见 tools/config/config_source.py），仓库里不放 JSON。
 #

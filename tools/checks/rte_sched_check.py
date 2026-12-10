@@ -45,7 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = _ROOT
 sys.path.insert(0, HERE)
 
-from tools.generator import BcmRte as R  # noqa: E402
+from tools.new_config_tool.boardgen import bcm_rte as R  # noqa: E402
 from tools.host.host_build import find_gcc  # noqa: E402
 
 results = []

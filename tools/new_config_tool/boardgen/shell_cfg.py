@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Shell.json → `Shell_Cfg.h` / `Shell_Cfg.c`（自研实现）。
 
-旧 `tools/generator/Shell.py` 是 AS 派生文件，不复制其代码；这里按旧产物的
+旧 Shell 生成器是 AS 派生文件，不复制其代码；这里按旧产物的
 **可观察行为**重写：Shell 的配置目前全是编译期常量（提示符/容量/特性开关/
 版本），所以只落一份宏定义头；`Shell_Cfg.c` 只提供一个配置指纹常量，便于在
 镜像里确认烧的是哪份配置。
@@ -31,7 +31,7 @@ def Gen_Shell(cfg, out_dir):
 		h.write("#ifndef SHELL_CFG_H\n")
 		h.write("#define SHELL_CFG_H\n")
 		h.write("/* ================================ [ MACROS    ] ============================================== */\n")
-		h.write("/* 本文件由 tools/generator/Shell.py 生成，勿手改；改 config/Shell/Shell.json */\n\n")
+		h.write("/* 本文件由 tools/new_config_tool/boardgen/shell_cfg.py 生成，勿手改；改 app/config/Shell/Shell.json */\n\n")
 
 		h.write('#define SH_BOARD_NAME               "%s"\n' % board_name)
 		h.write('#define SH_VERSION_STR              "%s"\n' % version)

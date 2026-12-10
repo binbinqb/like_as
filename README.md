@@ -54,7 +54,7 @@ cmake --build build/app_a
 
 [MCU 与 MCAL 接口](doc/MCU与MCAL接口.md)用 GPIO、CAN 和 ADC 说明通用接口怎样接到 CVM0146。
 
-配置维护和生成入口见[配置层约定](doc/配置层约定.md)。本仓库使用已入库的通信配置进行构建。重新生成客户通信配置需要本地 OEM DBC，客户资料由项目方单独管理。台架与静态用例见[通信回归基线](doc/设计评审/通信栈回归基线.md)。
+配置维护和生成入口见[配置层约定](doc/配置层约定.md)。本仓库使用入库的通信配置进行构建；生成器只读入库的 YAML 真源（`project/cvm0146_evb/config/*.yaml` 等），客户 OEM DBC 不再是构建/生成输入，客户资料由项目方单独管理。台架与静态用例见[通信回归基线](doc/设计评审/通信栈回归基线.md)。
 
 本项目用于工程评估和学习。上游 AS 采用 GPLv3 和商业双许可，详见 [AS 许可说明](https://github.com/autoas/as#license)。
 

@@ -3,36 +3,39 @@
 
 ## 这个脚本回答什么问题
 
-"改完 JSON / DBC 跑一遍生成器，会不会吃掉手写的东西？"
-"版本库里那份 `Com_Cfg.c` 到底是哪次生成的？"
+"改完 YAML 跑一遍生成链，会不会吃掉手写的东西？"
+"版本库里那几份 `*_Cfg.c` 到底是哪次生成的？"
 
-判据来自《框架就绪度评估》A4，四条：
+判据来自《框架就绪度评估》A4（P4-3 起按新生成链调整）：
 
 | 编号 | 判据 | 为什么必须 |
 |------|------|------------|
-| C1 | 连跑两遍，两次产物逐字节相同 | 带时间戳的产物永远对不上，没法复核 |
-| C2 | 每个生成物都有 `@generated` 标记 | 下一个人一眼能看出"别手改" |
+| C0 | 七层产物清单齐全（14 份） | 少一份就是"构建用的还是旧配置" |
+| C1 | 连跑两遍，两次产物逐字节相同（且与入库一致） | 带时间戳的产物永远对不上，没法复核 |
+| C2 | 每个生成物都有 `* @generated` 标记 | 下一个人一眼能看出"别手改" |
 | C3 | 生成物里不出现 `Generated at <星期> …` | 这是 C1 的直接死因 |
-| C4 | `GEN/` 与拷入 `config/` 的那份一致 | 拷漏或拷错，编译用的还是旧的 |
 | C5 | 注入区块 `@generated BEGIN/END` 成对且非空 | 区块断裂会把整文件改坏 |
 | C6 | 应用层文件里不出现 `@generated` | 反向断言：生成器碰不到业务代码 |
 
-## 三种产物形态（容易混淆，先分清）
+## 产物形态（P4-3 之后只有两种）
 
-1. **就地生成**：`Board` / `Shell`。产物由 CMake 的生成步骤直接写进构建目录的
-   `generated/`，没有"拷入"这一步。
-2. **生成后拷入**：`Com`。产物在 `GEN/`，人工（或脚本）拷到 `config/` 根，
-   编译用的是 `config/Com_Cfg.c`。**这份是入 git 的**，所以最容易和
-   `GEN/` 长出差异 —— C4 就是盯它。
-3. **注入区块**：`CanIf`。整文件手写（带大量注释、M1~M14 的
-   23 条 CAN0 配置），只有 `@generated BEGIN: …` 到 `END` 之间由
-   `tools/config/sync_canif.py` 改写；`PduR_Cfg.c/h` 已改整文件生成。
+1. **整文件生成**：Can / CanTrcv / CanTp / CanSM / PduR / Com 直接写
+   入库路径（`config/`、`app/config/`、`boot/config/`），没有 `GEN/` 中间目录，
+   也没有"拷入"这一步。
+2. **注入区块**：`CanIf_Cfg.c` 的手写骨架里由新工具改写三个
+   `@generated BEGIN/END` 区块。
+
+生成全部通过 `tools/new_config_tool/tool.py` 的子进程完成——本脚本不 import
+生成器内部实现，测的是"命令行这一层"真实写出的字节。
 
 ## 用法
 
-    python tools/checks/a4_gen_check.py             # 跑生成器两遍 + 注入脚本 + 全部断言
-    python tools/checks/a4_gen_check.py --static    # 不跑生成器，只做 C2~C6 静态断言
-    python tools/checks/a4_gen_check.py -v          # 打印每个被比较的文件
+    python tools/checks/a4_gen_check.py             # 跑两遍生成链 + 全部断言
+    python tools/checks/a4_gen_check.py --static    # 不跑生成器，只做 C2/C3/C5/C6
+    python tools/checks/a4_gen_check.py -v          # 打印每一步生成命令
+
+@note `--static` 不依赖任何 `GEN/` 残留：旧实现曾用未跟踪的 `GEN/` 目录判断
+      "生成物在哪"，仓库清干净后就会误报。现在产物清单是显式写死的。
 
 @author binbina
 """
@@ -51,23 +54,32 @@ import subprocess
 import sys
 
 ROOT = _ROOT
-CFG = os.path.join(ROOT, *PROJECT_REL.split("/"), "config")
-APP_SRC = os.path.join(ROOT, *PROJECT_REL.split("/"), "app", "src")
+PROJ = os.path.join(ROOT, *PROJECT_REL.split("/"))
+CFG = os.path.join(PROJ, "config")
+APP_SRC = os.path.join(PROJ, "app", "src")
 
-# ── 产物清单 ────────────────────────────────────────────────────────────
-# 生成后拷入：GEN/ → config/ 根
-GEN_COPY = ["Com"]
+sys.path.insert(0, os.path.join(ROOT, "tools", "checks"))
+
+from tools.config import gen_gate  # noqa: E402  （产物清单只维护一份）
+
+# ── 产物清单：七层生成链会重写的全部入库文件（相对项目目录）──────────
+ARTIFACTS = gen_gate.ARTIFACTS
+
+# ── 生成链：顺序 = 依赖顺序，与 config.py 的 generate 保持一致 ──────────
+TOOL = os.path.join(ROOT, "tools", "new_config_tool", "tool.py")
+GEN_STEPS = [
+	("Can", ["generate", "--out", os.path.join(CFG, "Can_Cfg.c")]),
+	("CanTrcv", ["cantrcv-generate", "--write"]),
+	("CanIf", ["canif-generate", "--write"]),
+	("PduR", ["pdur-generate", "--write"]),
+	("CanTp", ["cantp-generate", "--write"]),
+	("CanSM", ["cansm-generate", "--write"]),
+	("Com", ["com-generate", "--write"]),
+]
+
 # 注入区块：手写文件里的 @generated BEGIN/END
 INJECT_FILES = [
 	os.path.join(CFG, "CanIf_Cfg.c"),
-]
-# CanIf_Cfg.h 自 2026-12-10 起由新配置工具整文件生成，不再走注入区块。
-INJECT_SCRIPTS = ["tools/config/sync_canif.py"]
-
-# 通信矩阵生成输入。Board 和 Shell 由各固件目标生成到自己的 build。
-GEN_JSON = [
-	os.path.join(CFG, "CanIf", "CanIf.json"),
-	os.path.join(CFG, "Com", "Com.json"),
 ]
 
 # 反向断言对象：这几个文件永远不许被生成器覆盖
@@ -75,8 +87,7 @@ HANDWRITTEN_MUST_CLEAN = [
 	os.path.join(APP_SRC, "runtime", "main.c"),
 	os.path.join(APP_SRC, "runtime", "EcuM_Cfg.c"),
 	os.path.join(APP_SRC, "services", "signals", "bcm_sig_cfg.c"),
-	os.path.join(CFG, "CanTp_Cfg.c"),
-	os.path.join(ROOT, PROJECT_REL, "app", "config", "Dcm_Cfg.c"),
+	os.path.join(PROJ, "app", "config", "Dcm_Cfg.c"),
 ]
 
 TIMESTAMP_RE = re.compile(r"Generated at \w{3} ")
@@ -102,111 +113,61 @@ def read(p):
 	return io.open(p, encoding="utf-8", errors="replace").read()
 
 
-def gen_files():
-	"""返回所有生成器产物（`config/<模块>/GEN/` 下的 .c/.h）。
+def artifact_paths():
+	"""产物绝对路径（顺序与 gen_gate.ARTIFACTS 一致）。"""
+	return [gen_gate.project_path(ROOT, name) for name in ARTIFACTS]
 
-	@note 这里用**目录扫描**而不是写死模块名：`CanIf` / `PduR` 的 GEN 产物
-	      本身不参与编译（只有被注入的那几行进 `CanIf_Cfg.c`），但它仍然是
-	      生成物，照样要受 C2/C3 约束 —— 漏掉它们等于给"生成器只是没写好
-	      注释"留了口子。
-	"""
-	out = []
-	for name in sorted(os.listdir(CFG)):
-		d = os.path.join(CFG, name, "GEN")
-		if not os.path.isdir(d):
-			continue
-		for f in sorted(os.listdir(d)):
-			if f.endswith((".c", ".h")):
-				out.append(os.path.join(d, f))
-	return out
+
+def gen_files():
+	"""返回全部**存在**的生成物。"""
+	return [p for p in artifact_paths() if os.path.isfile(p)]
+
+
+def missing_artifacts():
+	return [name for name in ARTIFACTS
+	        if not os.path.isfile(gen_gate.project_path(ROOT, name))]
 
 
 def snapshot():
-	"""对"生成链会碰到的全部文件"取哈希。
-
-	范围必须包含注入目标（CanIf_Cfg.c 等）—— 它们不在 GEN/ 下，
-	但 sync_*.py 会改写它们，只盯 GEN/ 会漏掉最危险的那类改动。
-	"""
+	"""对全部产物取哈希（缺失记 None，让 C1 能看出"丢了"）。"""
 	s = {}
-	for p in gen_files() + INJECT_FILES:
-		if os.path.isfile(p):
-			s[rel(p)] = sha(p)
+	for name in ARTIFACTS:
+		p = gen_gate.project_path(ROOT, name)
+		s[name] = sha(p) if os.path.isfile(p) else None
 	return s
 
 
-def missing_inputs():
-	"""检查生成器的外部输入（DBC / xlsx / py）是否齐全。
-
-	@note 为什么要这一层：通信矩阵导出的 `*.dbc` 属于**客户资料，不入库**
-	      （见 `.gitignore` 的说明）。公开仓库里克隆下来是没有 DBC 的，
-	      这时强行跑生成器会抛异常，看起来像"框架坏了"。
-	      实际上缺的是**输入**，不是代码 —— 所以这里明确报 SKIP。
-	"""
-	import json
-	missing = []
-	for cfg in GEN_JSON:
-		if not os.path.isfile(cfg):
-			missing.append(cfg)
-			continue
-		with io.open(cfg, encoding="utf-8") as f:
-			con = json.load(f)
-		for net in con.get("networks", []) or []:
-			for key in ("dbc", "ldf"):
-				p = net.get(key)
-				if p is None:
-					continue
-				full = p if os.path.isfile(p) else os.path.join(os.path.dirname(cfg), p)
-				if not os.path.isfile(full):
-					missing.append(full)
-	return sorted(set(missing))
-
-
-def run_generate():
-	"""按顺序重新生成通信配置。"""
-	sys.path.insert(0, os.path.join(ROOT, "tools"))
-	from tools.generator import Generate
-
-	buf = io.StringIO()
-	old = sys.stdout
-	sys.stdout = buf
-	try:
-		Generate(GEN_JSON, force=True)
-	finally:
-		sys.stdout = old
-	txt = buf.getvalue()
-	if "Traceback" in txt or "Error" in txt:
-		msg = [ln for ln in txt.splitlines() if "Error" in ln or "Traceback" in ln]
-		results.append(("C0", False, "生成器报错：" + " | ".join(msg[:3])))
-
-
-def run_inject():
-	for script in INJECT_SCRIPTS:
-		p = os.path.join(ROOT, script)
-		if not os.path.isfile(p):
-			results.append(("C0", False, "缺少注入脚本 %s" % script))
-			continue
-		r = subprocess.run([sys.executable, p], cwd=ROOT,
-						   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+def run_generate(verbose=False):
+	"""按依赖顺序子进程调用新工具的七层 generate。"""
+	for label, argv in GEN_STEPS:
+		cmd = [sys.executable, "-X", "utf8", TOOL] + argv
+		if verbose:
+			print("  $ %s" % " ".join(cmd))
+		r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE,
+		                   stderr=subprocess.STDOUT)
 		if r.returncode != 0:
-			results.append(("C0", False, "%s 失败：%s" % (
-				script, r.stdout.decode("utf-8", "replace").strip()[-200:])))
+			out = r.stdout.decode("utf-8", "replace").strip().splitlines()
+			results.append(("C0", False, "%s 层生成失败：%s"
+			                % (label, " | ".join(out[-3:]) if out else "rc=%d" % r.returncode)))
+			return False
+	return True
 
 
 def check_c1(s0, s1, s2, verbose):
-	"""连跑两遍：第一遍相对原始状态的变化是"重生成带来的"，第二遍必须为零。"""
+	"""连跑两遍：第一遍必须与入库一致，第二遍必须与第一遍一致。"""
 	changed_1 = sorted([k for k in set(s1) | set(s0) if s0.get(k) != s1.get(k)])
 	if changed_1:
-		results.append(("C1a", True,
-						"首次重生成改动了 %d 个文件（GEN/ 不入库，属正常）：%s"
-						% (len(changed_1), ", ".join(changed_1[:4]))))
+		results.append(("C1a", False,
+		                "首次重生成改动了 %d 个入库文件（产物落后于真源，请提交）：%s"
+		                % (len(changed_1), ", ".join(changed_1[:4]))))
 	else:
-		results.append(("C1a", True, "首次重生成零改动（入库副本与产物已同步）"))
+		results.append(("C1a", True, "首次重生成零改动（入库产物与真源已同步）"))
 
 	changed_2 = sorted([k for k in set(s2) | set(s1) if s1.get(k) != s2.get(k)])
 	if changed_2:
 		results.append(("C1b", False,
-						"第二遍又改了 %d 个文件，不幂等：%s"
-						% (len(changed_2), ", ".join(changed_2[:6]))))
+		                "第二遍又改了 %d 个文件，不幂等：%s"
+		                % (len(changed_2), ", ".join(changed_2[:6]))))
 	else:
 		results.append(("C1b", True, "连跑两遍逐字节相同（%d 个文件）" % len(s2)))
 
@@ -227,64 +188,6 @@ def check_c2_c3(files):
 		results.append(("C3", False, "仍带生成时间戳：%s" % ", ".join(has_ts)))
 	else:
 		results.append(("C3", True, "无 wall-clock 时间戳"))
-
-
-def check_c4(can_generate=True):
-	"""C4：`GEN/` 与拷入 `config/` 的那份逐字节一致。
-
-	`GEN/` 是生成器的中间目录，只有真正跑过生成才存在。缺 DBC（客户资料
-	不入库）或 `--static` 时不生成，这里应判**跳过**而不是失败——否则公开
-	仓库的每次回归都会挂一条永远修不好的红。
-	"""
-	bad = []
-	skipped = []
-	compared = 0
-	for m in GEN_COPY:
-		d = os.path.join(CFG, m, "GEN")
-		if not os.path.isdir(d):
-			if can_generate:
-				bad.append("%s/GEN 不存在" % m)
-			else:
-				skipped.append(m)
-			continue
-		for name in sorted(os.listdir(d)):
-			if not name.endswith((".c", ".h")):
-				continue
-			src = os.path.join(d, name)
-			dst = os.path.join(CFG, name)
-			compared += 1
-			if not os.path.isfile(dst):
-				bad.append("%s 未拷入 config/" % name)
-			elif sha(src) != sha(dst):
-				bad.append("%s 与 GEN 版不一致" % name)
-	if bad:
-		results.append(("C4", False, "；".join(bad) +
-						" → 重新生成后请把 GEN/ 的产物拷到 config/（或加 --sync）"))
-	elif compared == 0:
-		results.append(("C4", True, "跳过（%s 未生成，本次未运行生成器）"
-						% "、".join(m + "/GEN" for m in skipped)))
-	else:
-		results.append(("C4", True, "config/ 副本与 GEN/ 产物逐字节一致（%d 个文件）" % compared))
-
-
-def sync_copy():
-	"""把 GEN_COPY 模块的产物拷进 `config/` 根（C4 的修复动作）。
-
-	不放进生成器里做：`tools/generator` 是上游 SSAS 的代码，
-	"拷到哪"是本工程自己的约定（见 `doc/配置层约定.md` §3），
-	混进去会让下次同步上游时冲突。
-	"""
-	for m in GEN_COPY:
-		d = os.path.join(CFG, m, "GEN")
-		for name in sorted(os.listdir(d)):
-			if not name.endswith((".c", ".h")):
-				continue
-			src = os.path.join(d, name)
-			dst = os.path.join(CFG, name)
-			if os.path.isfile(dst) and sha(src) == sha(dst):
-				continue
-			io.open(dst, "wb").write(io.open(src, "rb").read())
-			print("  sync %s" % rel(dst))
 
 
 def check_c5():
@@ -330,36 +233,31 @@ def check_c6():
 def main():
 	static = "--static" in sys.argv
 	verbose = "-v" in sys.argv
+
+	missing = missing_artifacts()
+	if missing:
+		results.append(("C0", False, "缺少产物：%s" % ", ".join(missing)))
 	files = gen_files()
 	if not files:
-		print("没有找到任何生成物，检查 CFG 路径：%s" % CFG)
+		print("没有找到任何生成物，检查路径：%s" % CFG)
 		return 1
 
 	if static:
 		results.append(("C1", True, "跳过（--static）"))
-		lack = missing_inputs()
 	else:
-		lack = missing_inputs()
-		if lack:
-			results.append(("C1a", True, "跳过生成（缺少外部输入：%s）"
-							% ", ".join(sorted(set(rel(p) for p in lack)))))
-			results.append(("C1b", True, "跳过幂等检查（无 DBC 无法重生成）"))
+		if missing:
+			results.append(("C1", True, "跳过生成（产物清单不齐，先修 C0）"))
 		else:
 			s0 = snapshot()
-			run_generate()
-			run_inject()
-			s1 = snapshot()
-			run_generate()
-			run_inject()
-			s2 = snapshot()
-			check_c1(s0, s1, s2, verbose)
-
-	if "--sync" in sys.argv:
-		print("== 把 GEN/ 产物拷入 config/ ==")
-		sync_copy()
-
-	check_c2_c3(files)
-	check_c4(not static and not lack)
+			if run_generate(verbose):
+				s1 = snapshot()
+				if run_generate(verbose):
+					s2 = snapshot()
+					check_c1(s0, s1, s2, verbose)
+	# C2/C3 只针对整文件生成物：CanIf_Cfg.c 是"手写骨架 + 注入区块"，
+	# 它的生成区块由 C5 单独断言（要求它带 @generated 会把注入模型判死）。
+	whole = [p for p in files if p not in INJECT_FILES]
+	check_c2_c3(whole)
 	check_c5()
 	check_c6()
 

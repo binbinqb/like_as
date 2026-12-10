@@ -4,9 +4,13 @@
 mat_report.py —— 输出真实矩阵的「网络/帧类型/ID/方向/协议/PDU/路由/邮箱」清单。
 
 《推进指南》第一轮任务单第 6 条。数据来自三处，交叉对账：
-  1. DBC（报文与信号事实源）—— 客户文件不入库，本地缺失时明确 SKIP
+  1. DBC（报文与信号事实源）—— 客户文件不入库，解析器已随旧生成器删除
   2. Can_Cfg.c 的邮箱表（CanHw_MsgCfgs0/1，硬件覆盖集合）
   3. CanIf_Cfg.c 的 RX 软件过滤表（软件需要集合）+ Hoh 表（TX 路径）
+
+@note P4-3 起 `load_dbc()` 无解析器、恒返回 None，所以 main() 的两个通道都
+      只会打印 SKIP。需要恢复 DBC 对账时，先补客户 DBC 导入器（后续可选），
+      再实现 `load_dbc()`；`analyze_channel()` 等判据逻辑保持不动。
 
 对账重点不是"列出来"，而是三类差异：
   - DBC 里有、CanIf 软件过滤表没覆盖的 RX 报文（业务收不到）
@@ -69,23 +73,13 @@ def resolve(tok, defines):
 
 
 def load_dbc(path):
-    """DBC → [{id, name, dlc, tx, ext(gen), cycle, nSigs}]。文件缺失返回 None。"""
-    if not os.path.isfile(path):
-        return None
-    from tools.generator.dbc import dbc
-    msgs = []
-    for m in dbc(path):
-        raw = m["id"]
-        msgs.append({
-            "id": raw & 0x1FFFFFFF,
-            "name": m["name"],
-            "dlc": m.get("dlc", 8),
-            "tx": m.get("node", m.get("transmitter", "")),
-            "ext_gen": bool(raw & 0x80000000),
-            "cycle": m.get("CycleTime"),
-            "nSigs": len(m["signals"]),
-        })
-    return msgs
+    """DBC → [{id, name, dlc, tx, ext(gen), cycle, nSigs}]。
+
+    @note P4-3 起客户 DBC 解析器随旧生成器（已删除）移除；本函数保留为占位，
+          永远返回 None（= 无法取得 DBC 事实）。`config.py validate` /
+          `import-dbc` 已同步停用，需要矩阵对账时须先补客户 DBC 导入器。
+    """
+    return None
 
 
 def parse_hw_id_defines(path):

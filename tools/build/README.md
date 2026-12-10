@@ -12,7 +12,10 @@
 | 类型 | 脚本 | 产物 |
 |---|---|---|
 | ① 配置求值 | `kconfig_bridge.py` | `build/<树>/kconfig/` 下的 `autoconf.h`、`modules.env` |
-| ② 入库 JSON → 代码 | `generate_config.py`（调 `tools/generator/`） | `build/<树>/generated/` 下的 `.c/.h` |
+| ② 入库 YAML → 代码 | `generate_config.py`（调 `tools/new_config_tool/boardgen/`） | `build/<树>/generated/` 下的 `.c/.h` |
+
+> 通信配置（`config/*_Cfg.c/h`）是**入库源码**，构建期只读、不在这里生成或同步；
+> 漂移由 `tools/config/config.py sync --check` 守门。
 
 **禁止**：
 

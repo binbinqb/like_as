@@ -2,6 +2,8 @@
  * @file    CanTrcv_Cfg.c
  * @brief   CAN 收发器配置表：各通道 STB 引脚
  *
+ * @generated
+ *
  * @warning 本文件由 tools/new_config_tool 从 cantrcv.yaml 生成，不要手改。
  *          改引脚请改 cantrcv.yaml，并同步核对 Dio_Cfg.h 的通道定义。
  *

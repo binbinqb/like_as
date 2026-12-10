@@ -1,6 +1,6 @@
 # 工具索引
 
-`tools/` 按职责分六层，每层一个目录、一条边界、一份 README。不设平铺杂货铺。
+`tools/` 按职责分层，每层一个目录、一条边界、一份 README。不设平铺杂货铺。
 
 ## 五条工具边界
 
@@ -27,8 +27,8 @@
 | 检查工具链是否就绪 | `build/` | `python tools/build/toolchain_check.py` |
 | 改功能开关 | `build/` | `python tools/build/kconfig_bridge.py menuconfig` |
 | 看当前启用了什么 | `build/` | `python tools/build/kconfig_bridge.py list` |
-| 更新通信配置（入库） | `config/` | `python tools/config/config.py sync` |
-| 校验配置一致性 | `config/` | `python tools/config/config.py check-pdu` |
+| 更新通信配置（入库） | `config/` | `python -X utf8 tools/config/config.py sync` |
+| 校验配置一致性 | `config/` | `python -X utf8 tools/config/config.py check-pdu` |
 | 跑静态回归 | `checks/` | `python tools/checks/regress_comm.py` |
 | 许可边界（禁止新增 AS 依赖） | `checks/` | `python tools/checks/license_check.py` |
 | 烧录固件 | `flash/` | `python tools/flash/flash.py --image App --run` |
@@ -41,11 +41,25 @@
 `host → config`。**禁止反向依赖**（`config` 不得 import `build` / `checks`）。
 跨层一律写全路径（`from tools.common.project import ...`），依赖关系一眼可见。
 
-## 关于 `generator/`
+## 配置生成（P4-3 之后）
 
-`tools/generator/` 是从上游 autoas 收编的生成器目录，**只读、不改**：文件头带 SSAS
-版权，适配一律写在 `tools/config/` 与 `tools/build/` 侧，这样以后重新收编只需覆盖
-该目录。
+`tools/new_config_tool/` 是唯一的配置生成器：**一层配置 = 一份 YAML 真源 =
+一个渲染器 = 一份入库 C 文件**。`tools/config/` 只负责编排（按依赖顺序调
+`tool.py`）、门禁与对账；旧生成器目录（上游 autoas 收编，AS 派生）已在 P4-3
+整体删除，许可账本归零。
+
+| 层 | 真源 | 生成物 |
+|---|---|---|
+| Can | `config/can.yaml` | `config/Can_Cfg.c` |
+| CanTrcv | `config/cantrcv.yaml` | `config/CanTrcv_Cfg.c/h` |
+| CanIf | `config/canif.yaml` | `config/CanIf_Cfg.c/h`（.h 整文件，.c 注入区块） |
+| PduR | `config/pduR.yaml` | `config/PduR_Cfg.c/h` |
+| CanTp | `config/cantp.yaml` | `config/CanTp_Cfg.h` + app/boot 两份 `CanTp_Cfg.c` |
+| CanSM | `config/cansm.yaml` | `app/config/CanSM_Cfg.c/h` |
+| Com | `config/com.yaml` | `config/Com_Cfg.c/h` |
+
+改了真源要重跑 `python -X utf8 tools/config/config.py sync` 并把产物一起提交；
+漂移由 `config.py sync --check` 守门。客户 DBC 不是构建/生成输入，也不需要入库。
 
 ## 历史说明
 

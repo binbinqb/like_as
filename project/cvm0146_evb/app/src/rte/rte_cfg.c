@@ -7,7 +7,7 @@
  *          静默读越界，而是让编号越界的端口统一返回错误。
  *
  * @note    V0.2.0 起，端口名与表内容都来自 `Board.json` 的 `rte.ports`，
- *          由 `tools/generator/BcmRte.py` 生成到 `Rte_Ports.h`。
+ *          由 `tools/new_config_tool/boardgen/bcm_rte.py` 生成到 `Rte_Ports.h`。
  *          **不要**在这里手工改表 —— 改了会在下次构建被覆盖。
  *
  * @author  binbina

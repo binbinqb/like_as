@@ -6,53 +6,49 @@
 
 @details @section GATE_WHY 为什么需要门禁
 
-         `config.py generate` 五步实测 **7.2 s**（三次 DBC 解析各约 1.8 s、
-         `Com_Cfg.c` 527 KB 拷贝、67 项对账）。每次构建都跑一遍是给构建加
-         固定税；完全不跑则是"改了 JSON 不生效"——后者更糟，而且没有任何提示。
+         完整生成链要跑七个渲染器（Can / CanTrcv / CanIf / PduR / CanTp /
+         CanSM / Com），每次构建都跑一遍是给构建加固定税；完全不跑则是
+         "改了 YAML 不生效"——后者更糟，而且没有任何提示。
 
-         门禁把"要不要跑"压成一次哈希（`compute()` 实测 36 ms；整条
-         `config.py sync` 端到端 500 ms，其中大头是解释器启动与 `config.py`
-         的模块导入）：输入没变、产物也没被手改，就跳过；否则照旧跑完整五步。
+         门禁把"要不要跑"压成一次哈希（`compute()` 只读文件、算 md5；
+         整条 `config.py sync --check` 端到端约 0.2 s，大头是解释器启动与
+         `config.py` 的模块导入）：输入没变、产物也没被手改，就跳过；
+         否则照旧跑完整条生成链。
 
          @section GATE_INPUTS 指纹覆盖哪些输入
 
          | 类别 | 文件 | 算进去的理由 |
          |------|------|--------------|
-         | 配置源 | `Can/Can.json`、`CanIf/CanIf.json`、`PduR/PduR.json`、`Com/Com.json` | 直接决定产物 |
-         | 矩阵 | `dbc/can0.dbc`、`dbc/can1.dbc` | 换一版矩阵，报文与信号全变 |
-         | 生成器 | `tools/generator/**/*.py` | 改生成器等于改产物 |
-         | 注入器 | `tools/sync_can.py`、`sync_canif.py`、`sync_pdur.py`、`config.py` | 只改 `@generated` 之间，但它变了也得重跑 |
+         | 配置真源 | `config/*.yaml`（board/can/cantrcv/canif/cantp/cansm/pduR/com） | 直接决定产物 |
+         | Shell 真源 | `app/config/Shell/Shell.json` | Board/Shell 生成物随它变 |
+         | 生成器 | `tools/new_config_tool/**/*.py` | 改生成器等于改产物 |
+         | 入口 | `tools/config/config.py` | 它决定生成顺序与收尾复核，变了也得重跑 |
+
+         @note 客户 DBC **不再进构建门禁**：DBC 是客户资料、不入库，且旧生成器
+         （含 DBC 解析器）已随 P4-3 删除。配置真源全部入库，所以"新克隆首跑"
+         就是正常 `run`，不再有"缺 DBC → 降级"这条路径。
 
          @section GATE_ARTIFACT 为什么还要比对产物
 
-         手工改 `@generated` 区块**之外**的内容是允许的（那些是人工设计说明），
+         手工改生成物**之外**的文件是允许的（那些是人工设计说明），
          所以判据不能是"产物变了就重生成"——那会把人工内容冲掉。
-         这里只检测一件事：产物是否仍是上一次生成的**那一份**。
+         这里只检测一件事：产物是否仍是上一次生成的那一份。
          不是 → 有人改过生成物、或者产物丢了 → 必须重新生成，否则
-         "仓库里的配置"与"JSON 说的配置"从此不是一回事。
+         "仓库里的配置"与"YAML 说的配置"从此不是一回事。
 
-         @warning 比对前一律做 **LF 归一**：`Com_Cfg.c` 由生成器以文本模式写，
-         Windows 下 `\\n` 被翻成 CRLF（实测工作区 527,384 B vs 仓库 510,550 B，
-         差值 16,834 B 正好等于行数）。`.gitattributes` 的 `text eol=lf` 会让
-         git 看不见这个差异，所以"重新生成无 diff"只在 git 层成立。
+         @warning 比对前一律做 **LF 归一**：生成器以文本模式写文件，
+         Windows 下 `\\n` 可能被翻成 CRLF。`.gitattributes` 的 `text eol=lf`
+         会让 git 看不见这个差异，所以"重新生成无 diff"只在 git 层成立。
          若按原始字节比对，CRLF 的产物会永远被判成漂移。
 
-@warning 客户 DBC 不入库（见 `.gitignore`）。缺 DBC 时的判定：
-
-         | 情况 | 结论 | 为什么 |
-         |------|------|--------|
-         | 无状态文件 | `degrade` | 新克隆的正常路径：直接用已入库产物构建 |
-         | 有状态、输入未变 | `skip` | 没有需要重做的事 |
-         | 有状态、输入变了 | `blocked` | 配置改了却没有 DBC，生成不出来；继续构建等于拿旧配置冒充新配置 |
-         | 有状态、产物漂移 | `skip` + 告警 | 没有 DBC 无法把它拉回来，只能让人知道 |
-
 @author  binbina
-@version V1.0.0
+@version V2.0.0
 
 @par 修改记录
 | 版本   | 日期       | 作者    | 变更说明 |
 |--------|------------|---------|----------|
 | V1.0.0 | 2026-11-17 | binbina | 首版：输入/产物指纹、四种判定、并发锁 |
+| V2.0.0 | 2026-12-10 | binbina | P4-3：输入切 YAML 真源 + 新工具源码；去掉 DBC 降级分支；产物清单补全七层 |
 """
 
 import os as _os, sys as _sys
@@ -66,7 +62,7 @@ import json
 import os
 import time
 
-from tools.common.project import CFG_REL, PROJECT_REL
+from tools.common.project import PROJECT_REL
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = _ROOT
@@ -77,57 +73,60 @@ STATE_REL = PROJECT_REL + "/build/.genstate.json"
 LOCK_REL = PROJECT_REL + "/build/.genlock"
 
 # 状态文件格式版本：改了 compute() 的算法/字段就 +1，旧状态自动作废。
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 # 拿不到锁时最多等多久（秒）；也是判定"锁是残留"的阈值。
 LOCK_STALE_SEC = 600
 
-# 输入：配置源（任何一份变了都要重生成）
-INPUT_JSON = [
-	"Can/Can.json",
-	"CanIf/CanIf.json",
-	"PduR/PduR.json",
-	"Com/Com.json",
+# 输入：配置真源（相对项目目录；任何一份变了都要重生成）
+INPUT_SRC = [
+	"config/board.yaml",
+	"config/can.yaml",
+	"config/cantrcv.yaml",
+	"config/canif.yaml",
+	"config/cantp.yaml",
+	"config/cansm.yaml",
+	"config/pduR.yaml",
+	"config/com.yaml",
+	"app/config/Shell/Shell.json",
 ]
 
-# 输入：通信矩阵（不入库，缺了走降级路径）
-INPUT_DBC = [
-	"dbc/can0.dbc",
-	"dbc/can1.dbc",
-]
+# 输入：生成器源码目录（整个目录的 .py 都算，含 boardgen 子目录）
+INPUT_GEN_DIR = "tools/new_config_tool"
 
-# 输入：生成器源码目录（整个目录的 .py 都算）
-INPUT_GEN_DIR = "tools/generator"
-
-# 输入：注入脚本 + 入口本身
+# 输入：生成链入口本身
 #
 # 为什么**不**把自己（gen_gate.py）算进去：它只决定"跑不跑"，不产出产物。
-# 算进去的后果是"改一次门禁 → 下次构建白跑 7 秒重生成"，而产物一个字节都不会变。
+# 算进去的后果是"改一次门禁 → 下次构建白跑一遍生成"，而产物一个字节都不会变。
 # 门禁算法本身变了、需要作废旧指纹时，改 STATE_VERSION 更直接。
 INPUT_TOOLS = [
-	"tools/config/sync_can.py",
-	"tools/config/sync_canif.py",
-	"tools/config/sync_pdur.py",
 	"tools/config/config.py",
 ]
 
-# 产物：生成链会重写的入库文件。
-# 这份清单是**实测**出来的（`generate --force` 前后比对 config/ 全部 59 个
-# 文件的 mtime），不是从脚本里读出来的 —— 读代码容易漏掉"拷入"这一步。
+# 产物：七层生成链会重写的入库文件（相对项目目录）。
+# 这份清单是**实测**出来的：逐一跑各层 generate 前后比对 mtime，
+# 不是从脚本里读出来的 —— 读代码容易漏掉"boot 也有自己的一份 CanTp_Cfg.c"。
 ARTIFACTS = [
-	"Can_Cfg.c",
-	"CanIf_Cfg.c",
-	"CanIf_Cfg.h",
-	"PduR_Cfg.c",
-	"PduR_Cfg.h",
-	"Com_Cfg.c",
-	"Com_Cfg.h",
+	"config/Can_Cfg.c",
+	"config/CanIf_Cfg.c",
+	"config/CanIf_Cfg.h",
+	"config/CanTrcv_Cfg.c",
+	"config/CanTrcv_Cfg.h",
+	"config/CanTp_Cfg.h",
+	"config/CanTp_Cfg.c",
+	"boot/config/CanTp_Cfg.c",
+	"app/config/CanSM_Cfg.c",
+	"app/config/CanSM_Cfg.h",
+	"config/PduR_Cfg.c",
+	"config/PduR_Cfg.h",
+	"config/Com_Cfg.c",
+	"config/Com_Cfg.h",
 ]
 
 
-def cfg_dir(root=None):
-	"""配置目录（root 可换，自测脚本用临时目录造缺陷树）。"""
-	return os.path.join(root or ROOT, *CFG_REL.split("/"))
+def project_path(root, rel):
+	"""项目内相对路径 → 绝对路径。"""
+	return os.path.join(root, *PROJECT_REL.split("/"), *rel.split("/"))
 
 
 def _digest(path):
@@ -160,8 +159,8 @@ def compute(root=None):
 	@return dict
 	        - `inputs`      {相对标签: md5}，缺失的输入不出现在表里
 	        - `missing`     [缺失的输入标签]
-	        - `artifacts`   {文件名: md5 或 None}
-	        - `fingerprint` 输入整体指纹（缺失项也参与，这样 DBC 一出现就会变）
+	        - `artifacts`   {相对标签: md5 或 None}
+	        - `fingerprint` 输入整体指纹（缺失项也参与，这样补回输入就会变）
 	"""
 	root = root or ROOT
 	inputs = {}
@@ -174,14 +173,15 @@ def compute(root=None):
 		else:
 			inputs[label] = h
 
-	cd = cfg_dir(root)
-	for rel in INPUT_JSON:
-		add(rel, os.path.join(cd, *rel.split("/")))
-	for rel in INPUT_DBC:
-		add(rel, os.path.join(cd, *rel.split("/")))
+	for rel in INPUT_SRC:
+		add(rel, project_path(root, rel))
 	for rel in INPUT_TOOLS:
 		add(rel, os.path.join(root, *rel.split("/")))
-	for p in _gen_py(root):
+	gen_py = _gen_py(root)
+	if not gen_py:
+		# 生成器源码目录缺失/为空 = 无法生成，必须明确 blocked，不能当成"没变化"。
+		missing.append(INPUT_GEN_DIR + "/**/*.py")
+	for p in gen_py:
 		add(os.path.relpath(p, root).replace(os.sep, "/"), p)
 
 	h = hashlib.md5()
@@ -191,8 +191,8 @@ def compute(root=None):
 		h.update(("MISSING:%s\n" % k).encode("utf-8"))
 
 	artifacts = {}
-	for name in ARTIFACTS:
-		artifacts[name] = _digest(os.path.join(cd, name))
+	for rel in ARTIFACTS:
+		artifacts[rel] = _digest(project_path(root, rel))
 
 	return {
 		"inputs": inputs,
@@ -242,8 +242,8 @@ def save_state(root=None):
 def _changed_inputs(now, prev):
 	"""列出"变了"的输入，用于把人指到具体文件。
 
-	@note 只比**现在存在**的输入：DBC 被删掉不算"配置改了"（没法重生成，
-	      也不该因此拦住构建）；JSON / 工具脚本缺失另有 `blocked` 分支兜住。
+	@note 只比**现在存在**的输入：输入被删掉不算"配置改了"，由 `blocked`
+	      分支单独兜住（缺失的真源无法生成，也不该被当成"跳过=通过"）。
 	"""
 	old = prev.get("inputs", {})
 	out = []
@@ -260,24 +260,20 @@ def check(root=None, force=False):
 	@param[in] force 忽略指纹强制生成（`--force` / `--gen`）
 
 	@return (action, reason, detail)
-	        - `action` ∈ `{"run", "skip", "degrade", "blocked"}`
+	        - `action` ∈ `{"run", "skip", "blocked"}`
 	        - `reason` 一行中文说明
 	        - `detail` 涉及的文件标签列表（可为空）
 	"""
 	root = root or ROOT
 	now = compute(root)
 	prev = load_state(root)
-	missing_dbc = [m for m in now["missing"] if m in INPUT_DBC]
-	missing_src = [m for m in now["missing"] if m not in INPUT_DBC]
 
 	if force:
 		return "run", "显式要求重新生成（--force / --gen）", []
-	if missing_src:
-		return "blocked", "配置源缺失：%s" % "、".join(missing_src), missing_src
+	if now["missing"]:
+		return "blocked", "配置真源或工具源码缺失：%s" % "、".join(now["missing"]), now["missing"]
 
 	if prev is None:
-		if missing_dbc:
-			return "degrade", "缺客户 DBC 且无生成记录：用已入库产物构建", missing_dbc
 		return "run", "首次生成（无 %s）" % STATE_REL, []
 
 	changed = _changed_inputs(now, prev)
@@ -289,8 +285,6 @@ def check(root=None, force=False):
 	fp_same = prev.get("fingerprint") == now["fingerprint"]
 
 	if fp_same and not drift:
-		if missing_dbc:
-			return "skip", "配置未变化（缺 DBC，用已入库产物）", missing_dbc
 		return "skip", "配置与产物均未变化", []
 
 	if not fp_same:
@@ -300,22 +294,14 @@ def check(root=None, force=False):
 		else:
 			reason = "指纹变化（输入集或指纹算法变更，旧记录作废）"
 			detail = []
-		if missing_dbc:
-			return ("blocked",
-			        "配置源已改动（%s），但客户 DBC 缺失，无法重新生成" % (changed[0] if changed else "输入集"),
-			        detail or missing_dbc)
 		return "run", reason, detail
 
 	# 走到这里 = 输入没变，只有产物漂移
-	if missing_dbc:
-		return ("skip",
-		        "告警：产物被改动或丢失（%s），缺 DBC 无法重新生成" % "、".join(drift[:3]),
-		        drift)
 	return "run", "产物被改动或丢失：%s" % "、".join(drift[:3]), drift
 
 
 def drift(root=None):
-	"""只读判定：入库产物是否与配置源、与上次同步记录一致。
+	"""只读判定：入库产物是否与配置真源、与上次同步记录一致。
 
 	@details 这是 `sync` 移出构建图之后唯一的漂移守门。它**不生成、不写文件**，
 	           所以可以放进 checks / pre-commit，也可以被任何人在任何时候跑。
@@ -323,7 +309,7 @@ def drift(root=None):
 	           三种结论：
 	           - `ok`      输入指纹与产物哈希都与上次同步记录相同
 	           - `unknown` 没有同步记录（新克隆），无法判定 —— 不假绿，也不拦人
-	           - `drift`   配置源变了（忘跑 sync），或入库产物被手改/未重新生成
+	           - `drift`   配置真源/生成器变了（忘跑 sync），或入库产物被手改/未重新生成
 
 	@return (status, reason, detail)
 	"""
@@ -333,21 +319,17 @@ def drift(root=None):
 	if prev is None:
 		return "unknown", "无同步记录（新克隆或从未运行过 sync），无法判定", []
 
-	missing_dbc = [m for m in now["missing"] if m in INPUT_DBC]
 	changed = _changed_inputs(now, prev)
 	if prev.get("fingerprint") != now["fingerprint"]:
 		detail = changed or ["（输入集变化）"]
-		reason = "配置源自上次同步后已变化：%s" % "、".join(detail[:4])
-		if missing_dbc:
-			reason += "；且缺客户 DBC，无法重新生成"
-		return "drift", reason, detail
+		return "drift", "配置真源/生成器自上次同步后已变化：%s" % "、".join(detail[:4]), detail
 
 	artifacts = [n for n in ARTIFACTS
 	             if prev.get("artifacts", {}).get(n) != now["artifacts"].get(n)]
 	if artifacts:
 		return "drift", "入库产物被改动或与生成结果不符：%s" % "、".join(artifacts[:4]), artifacts
 
-	return "ok", "配置源与入库产物均与上次同步一致", []
+	return "ok", "配置真源与入库产物均与上次同步一致", []
 
 
 def acquire_lock(root=None, timeout=LOCK_STALE_SEC):

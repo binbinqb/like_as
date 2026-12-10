@@ -162,7 +162,7 @@ extern const IoHwAb_PwmOpsType IoHwAb_HostPwmOps;   /**< Host 模拟 PWM */
 
 /* ============================ [ 配置表类型 ] ============================ */
 /*
- * 由 `tools/generator/IoHwAb.py` 生成的静态 const 表使用。
+ * 由 `tools/new_config_tool/boardgen/iohwab.py` 生成的静态 const 表使用。
  * `activeLevel` 用 0/1 而不是枚举，是为了让生成物与 Board.json 的
  * "HIGH"/"LOW" 字符串一眼对得上。
  */

@@ -11,7 +11,7 @@
 **禁止**：
 
 - 不产出构建需要的任何文件（否则它属于 `build/`）；
-- 不改写仓库（`a4_gen_check` 跑生成器时只在临时目录比对）；
+- 不改写仓库（`a4_gen_check` 只在断言需要时重跑生成链，产物应逐字节不变）；
 - 不依赖硬件——需要板子的用例属于 `flash/`。
 
 ## 入口命令
@@ -20,8 +20,9 @@
 python tools/checks/regress_comm.py                       # 静态回归基线（全部用例）
 python tools/checks/regress_comm.py --only can_table,hardcode
 python tools/checks/hardcode_check.py                     # 项目参数不许写回通用脚本
-python tools/checks/gen_gate_check.py                     # 门禁自测
-python tools/checks/a4_gen_check.py --static              # 生成物幂等（静态段）
+python tools/checks/gen_gate_check.py                     # 门禁自测（15 场景）
+python tools/checks/a4_gen_check.py --static              # 生成物一致性（静态段）
+python tools/checks/a4_gen_check.py                       # 连跑两遍七层生成链（幂等）
 python tools/checks/a6_budget.py                          # Flash / RAM / 栈预算
 python tools/checks/tool_boundary_check.py                # 工具边界 B1~B5（--root 可指向另一份仓库做负例）
 ```
@@ -30,15 +31,15 @@ python tools/checks/tool_boundary_check.py                # 工具边界 B1~B5�
 
 | 脚本 | 回答的问题 |
 |---|---|
-| `can_table_check`（在 `config/`） | 邮箱表 / HTH 表与 `Can.json` 是否逐字段等价 |
+| `can_table_check`（在 `config/`） | 邮箱表 / HTH 表 / CanIf TX 表与 `can.yaml` 是否逐字段等价 |
 | `pdu_route_check.py` | PduR 50 条路由的模块 / 句柄 / API / 索引是否正确 |
 | `hardcode_check.py` | 项目参数有没有被写回通用脚本 |
 | `tool_boundary_check.py` | 五条工具边界 + 活文档本地链接（B1~B6）是否守住 |
-| `config.py sync --check`（在 `config/`） | 配置源改动后有没有忘跑 `sync`（只读，DRIFT 非零退出） |
-| `gen_gate_check.py` | 门禁在 15 个场景下是否逐条证伪 |
-| `a4_gen_check.py` | 重新生成是否逐字节不变 |
-| `mux_cfg_check.py` / `rte_cfg_check.py` | MUX、RTE 端口的生成规则是否"合法能过、非法必拒" |
-| `rte_portmap_check.py` | 换项目是否真的只改 `Board.json` |
+| `config.py sync --check`（在 `config/`） | 配置真源改动后有没有忘跑 `sync`（只读，DRIFT 非零退出） |
+| `gen_gate_check.py` | 门禁在 15 个场景下是否逐条证伪（YAML 真源 / 产物漂移 / 缺输入 / 锁） |
+| `a4_gen_check.py` | 七层重新生成是否逐字节不变（C0~C3、C5、C6） |
+| `mux_cfg_check.py` / `rte_cfg_check.py` | MUX、RTE 端口的生成规则是否"合法能过、非法必拒"（直接喂新工具 `boardgen`） |
+| `rte_portmap_check.py` | 换项目是否真的只改 `board.yaml` |
 | `rte_sched_check.py` | 调度表规则与变体运行是否正确 |
 | `a6_budget.py` | 资源是否还有余量 |
 

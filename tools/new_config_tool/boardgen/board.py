@@ -22,7 +22,7 @@ def Gen_Board(cfg, dir):
 	H.write("/* ================================ [ INCLUDES  ] ============================================== */\n")
 	H.write("#include <stdint.h>\n")
 	H.write("/* ================================ [ MACROS    ] ============================================== */\n")
-	H.write('/* 本文件由 tools/generator/Board.py 生成；改 config/Board/Board.json */\n')
+	H.write('/* 本文件由 tools/new_config_tool/boardgen/board.py 从 board.yaml 生成；改 config/board.yaml */\n')
 	H.write("#define BOARD_NAME                  \"%s\"\n" % cfg.get("boardName", "unknown"))
 	H.write("#define BOARD_MCU                   \"%s\"\n" % cfg.get("mcu", "unknown"))
 	H.write("#define BOARD_CORE_CLOCK_HZ         (%uU)\n" % cfg.get("coreClockHz", 120000000))

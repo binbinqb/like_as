@@ -2,6 +2,8 @@
  * @file    CanSM_Cfg.c
  * @brief   CanSM 的网络配置（bus-off 两级恢复）
  *
+ * @generated
+ *
  * @details 由 tools/new_config_tool 从 cansm.yaml 生成，不要手改。
  *          两级恢复：L1 快速重试，连续失败超过 BorCounterL1ToL2 次后升级到 L2。
  *

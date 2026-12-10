@@ -35,7 +35,7 @@
 
 #include "sh.h"
 
-/* 由 config/Shell/Shell.json 生成（tools/generator/Shell.py）。
+/* 由 config/Shell/Shell.json 生成（tools/new_config_tool/boardgen/shell_cfg.py）。
  * 生成头里定义的值覆盖下面的默认值 —— 每项都有 #ifndef 守卫。 */
 #include "Shell_Cfg.h"
 

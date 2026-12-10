@@ -2,6 +2,8 @@
  * @file    CanSM_Cfg.h
  * @brief   CanSM 的时基换算
  *
+ * @generated
+ *
  * @details 由 tools/new_config_tool 从 cansm.yaml 生成，不要手改。
  *          所有 Bor* 时间在配置里写毫秒，这里换算成主函数拍数。
  *

@@ -36,7 +36,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from tools.generator import BcmRte as R  # noqa: E402
+from tools.new_config_tool.boardgen import bcm_rte as R  # noqa: E402
 
 results = []
 

@@ -114,7 +114,7 @@ def _gen_schedule(board_cfg, dir):
 	h = open(os.path.join(dir, "Rte_Schedule.h"), "w", encoding="utf-8", newline="\n")
 	GenHeader(h)
 	h.write("#ifndef RTE_SCHEDULE_H\n#define RTE_SCHEDULE_H\n\n")
-	h.write("/* 由 tools/generator/BcmRte.py 从 Board.json 的 rte.schedule 生成，勿手改 */\n")
+	h.write("/* 由 tools/new_config_tool/boardgen/bcm_rte.py 从 board.yaml 的 rte.schedule 生成，勿手改 */\n")
 	h.write("/* 展开处（rte_sched.c）必须先 include rte_cfg.h（Rte_SchedFunc 类型） */\n\n")
 	h.write("#define RTE_SCHED_BASE_MS  (%du)\n\n" % SCHED_BASE_MS)
 	h.write("#define RTE_SCHED_NUM      (%du)\n\n" % max(len(entries), 1))
@@ -208,7 +208,7 @@ def Gen_Rte(board_cfg, dir):
 	h = open(os.path.join(dir, "Rte_Ports.h"), "w", encoding="utf-8", newline="\n")
 	GenHeader(h)
 	h.write("#ifndef RTE_PORTS_H\n#define RTE_PORTS_H\n\n")
-	h.write("/* 由 tools/generator/BcmRte.py 从 Board.json 的 rte 段生成，勿手改 */\n\n")
+	h.write("/* 由 tools/new_config_tool/boardgen/bcm_rte.py 从 board.yaml 的 rte 段生成，勿手改 */\n\n")
 	h.write("enum {\n")
 	if not out:
 		h.write("\tRTE_PORT_NONE = 0,   /**< 本板无端口 */\n")

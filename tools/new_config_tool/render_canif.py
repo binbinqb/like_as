@@ -34,6 +34,8 @@ def render_header_full(model, tx_names, channel_count):
 		" * @file    CanIf_Cfg.h",
 		" * @brief   CAN Interface 的 PDU 编号、编译期开关与配置自检声明",
 		" *",
+		" * @generated",
+		" *",
 		" * @details 由 tools/new_config_tool 从 canif.yaml 生成，不要手改。",
 		" *          改编号/开关/包池请改 canif.yaml，然后执行",
 		" *          python tools/new_config_tool/tool.py canif-generate --write",

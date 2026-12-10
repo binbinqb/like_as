@@ -3,11 +3,11 @@
 ## 为什么另起一套
 
 旧链路是"JSON 真源 + 注入式生成 + 多脚本拼接"，能跑，但读起来要先弄清
-`sync_*`、`generator/`、`tools/config` 三者的分工。这套工具换一个前提：
+各层脚本、旧生成器目录与 `tools/config` 的分工。这套工具换一个前提：
 
 > **一层配置 = 一份 YAML 真源 = 一个渲染器 = 一份 C 文件。**
 
-数据与约束在 `model.py`，代码形态在 `render_*.py`，入口只有 `tool.py`。
+数据与约束在 `model*.py`，代码形态在 `render_*.py`，入口只有 `tool.py`。
 不引用旧工具的任何代码，迁移靠"逐字段比对 + 台架复验"而不是靠兼容层。
 
 ## 第一纵切：CAN 层
@@ -34,12 +34,19 @@ python tools/new_config_tool/tool.py migrate
 # 迁移期：逐字段确认 yaml 与旧 JSON 一致
 python tools/new_config_tool/tool.py compare
 
-# 渲染（默认打印；--write 才落盘）
-python tools/new_config_tool/tool.py generate --write
+# 渲染（打印到 stdout）
+python tools/new_config_tool/tool.py generate
+
+# 写回入库生成物
+python tools/new_config_tool/tool.py generate --out project/cvm0146_evb/config/Can_Cfg.c
 
 # 漂移断言：生成物必须等于"从真源重渲染"的结果（回归用例已接）
 python tools/new_config_tool/tool.py drift
 ```
+
+七层生成链由 `tools/config/config.py generate` 按依赖顺序统一编排：
+Can → CanTrcv → CanIf → PduR → CanTp → CanSM → Com（各层调用本工具的
+`generate --out` / `*-generate --write`）。单独生成某一层也可以直接调上面的命令。
 
 ## 第二纵切：CanIf 层
 
@@ -50,7 +57,7 @@ python tools/new_config_tool/tool.py drift
 | 特殊点 | CAN1 的 RX 原本由 `can1.dbc` 生成，DBC 不在库；`canif-migrate` 从**入库配置反向提取**成 yaml |
 | 手写壳 | `CanIf_Cfg.c` 只保留 extern 声明、控制器配置结构、`CanIfCfg_CheckRxOrder()`；头文件已无手写部分 |
 | 跨层断言 | `canif-check` 校验 TX 的 `hoh/canid/controller` 必须与 `can.yaml` 的 HTH 表一致 |
-| 切换 | `tools/config/sync_canif.py` 改为薄桥（校验 + 转调），不再依赖 GEN/ 与 DBC |
+| 切换 | 由 `config.py generate` 直接按序调用 `canif-generate --write`；`sync_canif.py` 只保留单独调用入口 |
 
 ```powershell
 python tools/new_config_tool/tool.py canif-migrate   # 入库配置 -> canif.yaml
@@ -129,6 +136,11 @@ python tools/new_config_tool/tool.py com-generate --write                   # �
 - [x] CAN0 的 RX 表与 6 个 PduR shim 收进 canif.yaml（生成块接管，手写壳只剩配置结构）
 - [x] 生成物漂移断言（`tool.py drift`）接进回归：手改生成物会立刻红
 - [x] `com` 层：com.yaml + 反向提取 + 渲染/回读 + drift；新产物与旧产物除文件头外逐字节一致，m10/m23/com_retry 台架通过
+- [x] **P4-3（2026-12-10）**：七层生成链统一由 `config.py generate` 调本工具；
+      删除 `GEN/` 中间目录与"拷入 config/"步骤；`a4_gen_check` / `gen_gate` /
+      `can_table_check` 全部切到本工具 API；旧生成器目录（73 文件）删除，
+      许可账本归零；Board/Shell 构建期生成迁入 `boardgen/`
+- [x] 生成物头部统一带 `@generated`，`a4_gen_check --static` 不再依赖任何 `GEN/` 残留
 
 ## 约束
 

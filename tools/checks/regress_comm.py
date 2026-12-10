@@ -55,7 +55,7 @@ CASES = [
 	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/checks/hardcode_check.py"], 120),
 	("tool_boundary", "工具边界 B1~B5",               [PY, "tools/checks/tool_boundary_check.py"], 120),
 	("gen_gate",      "生成门禁自测（15 场景）",      [PY, "tools/checks/gen_gate_check.py"], 300),
-	("a4_gen",        "生成物幂等（7 项）",           [PY, "tools/checks/a4_gen_check.py"], 300),
+	("a4_gen",        "生成物一致性（6 项）",         [PY, "tools/checks/a4_gen_check.py"], 300),
 	("mux_cfg",       "MUX/ADC 配置规则（26 项）",    [PY, "tools/checks/mux_cfg_check.py"], 120),
 	("rte_cfg",       "RTE 端口规则（14 项）",        [PY, "tools/checks/rte_cfg_check.py"], 120),
 	("rte_portmap",   "换项目：业务不含下层符号 + 变体可编译", [PY, "tools/checks/rte_portmap_check.py"], 180),

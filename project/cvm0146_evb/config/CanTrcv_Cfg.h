@@ -2,6 +2,8 @@
  * @file    CanTrcv_Cfg.h
  * @brief   CAN 收发器配置：每通道 STB 引脚与正常态电平
  *
+ * @generated
+ *
  * @details 由 tools/new_config_tool 从 cantrcv.yaml 生成，不要手改。
  *          CanTrcv 驱动只认引脚与电平，不认波特率/邮箱（那些归 Can 层）。
  *
