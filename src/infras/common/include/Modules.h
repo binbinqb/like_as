@@ -1,61 +1,57 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2024 Parai Wang <parai@foxmail.com>
+ * @file    Modules.h
+ * @brief   AUTOSAR BSW 模块 ID（DET 上报使用）
  *
- * ref: https://www.autosar.org/fileadmin/standards/R21-11/CP/AUTOSAR_TR_BSWModuleList.pdf
+ * @details 数值按 AUTOSAR 模块列表分配，**不要改**：DET 日志/台架按这些
+ *          数值对账。项目未使用的模块 ID 保留，便于后续移植。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
+
 #ifndef MODULES_H
 #define MODULES_H
-/* ================================ [ INCLUDES  ] ============================================== */
-/* ================================ [ MACROS    ] ============================================== */
-#define MODULE_ID_CAN ((uint16_t)80)
-#define MODULE_ID_CANIF ((uint16_t)60)
-#define MODULE_ID_CANNM ((uint16_t)31)
-#define MODULE_ID_CANSM ((uint16_t)140)
-#define MODULE_ID_CANTRCV ((uint16_t)70)
-#define MODULE_ID_CANTP ((uint16_t)35)
-#define MODULE_ID_COM ((uint16_t)50)
-#define MODULE_ID_COMM ((uint16_t)12)
-#define MODULE_ID_DET ((uint16_t)15)
-#define MODULE_ID_DCM ((uint16_t)53)
-#define MODULE_ID_DEM ((uint16_t)54)
-#define MODULE_ID_DOIP ((uint16_t)173)
-#define MODULE_ID_DIO ((uint16_t)120)
-/* ADC 驱动。AUTOSAR 标准模块号 123（DIO=120、PORT=124，它正好夹在中间）。
- * as-master 未移植 ADC，所以这里没有现成值可抄，按标准补。 */
-#define MODULE_ID_ADC ((uint16_t)123)
-/* PWM 驱动。AUTOSAR 标准模块号 121（DIO=120、ICU=122、ADC=123、PORT=124）。
- * 与 ADC 同理，as-master 没有这个模块，按标准补。 */
-#define MODULE_ID_PWM ((uint16_t)121)
-#define MODULE_ID_ECUM ((uint16_t)10)
-#define MODULE_ID_EA ((uint16_t)40)
-#define MODULE_ID_EEP ((uint16_t)90)
-#define MODULE_ID_FLS ((uint16_t)92)
-#define MODULE_ID_FEE ((uint16_t)21)
-#define MODULE_ID_LIN ((uint16_t)82)
-#define MODULE_ID_LINIF ((uint16_t)62)
-#define MODULE_ID_NM ((uint16_t)29)
-#define MODULE_ID_NVM ((uint16_t)20)
-#define MODULE_ID_PDUR ((uint16_t)51)
-#define MODULE_ID_XCP ((uint16_t)212)
-#define MODULE_ID_TCPIP ((uint16_t)170)
-#define MODULE_ID_PORT ((uint16_t)124)
-#define MODULE_ID_LINTP ((uint16_t)1001)
-#define MODULE_ID_CSM ((uint16_t)110)
-#define MODULE_ID_CRYPTO ((uint16_t)114)
-#define MODULE_ID_SECOC ((uint16_t)150)
-#define MODULE_ID_J1939TP ((uint16_t)37)
-#define MODULE_ID_E2E ((uint16_t)207)
-#define MODULE_ID_MIRROR ((uint16_t)48)
-#define MODULE_ID_CANTSYN ((uint16_t)161)
-#define MODULE_ID_SD ((uint16_t)171)
-#define MODULE_ID_SOAD ((uint16_t)56)
-#define MODULE_ID_SOMEIPTP ((uint16_t)177)
-#define MODULE_ID_SOMEIPXF ((uint16_t)174)
-#define MODULE_ID_UDPNM ((uint16_t)33)
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
+
+#define MODULE_ID_CAN          ((uint16_t)80u)
+#define MODULE_ID_CANIF        ((uint16_t)60u)
+#define MODULE_ID_CANNM        ((uint16_t)31u)
+#define MODULE_ID_CANSM        ((uint16_t)140u)
+#define MODULE_ID_CANTRCV      ((uint16_t)70u)
+#define MODULE_ID_CANTP        ((uint16_t)35u)
+#define MODULE_ID_COM          ((uint16_t)50u)
+#define MODULE_ID_COMM         ((uint16_t)12u)
+#define MODULE_ID_DET          ((uint16_t)15u)
+#define MODULE_ID_DCM          ((uint16_t)53u)
+#define MODULE_ID_DEM          ((uint16_t)54u)
+#define MODULE_ID_DOIP         ((uint16_t)173u)
+#define MODULE_ID_DIO          ((uint16_t)120u)
+#define MODULE_ID_PWM          ((uint16_t)121u)
+#define MODULE_ID_ADC          ((uint16_t)123u)
+#define MODULE_ID_ECUM         ((uint16_t)10u)
+#define MODULE_ID_EA           ((uint16_t)40u)
+#define MODULE_ID_EEP          ((uint16_t)90u)
+#define MODULE_ID_FLS          ((uint16_t)92u)
+#define MODULE_ID_FEE          ((uint16_t)21u)
+#define MODULE_ID_LIN          ((uint16_t)82u)
+#define MODULE_ID_LINIF        ((uint16_t)62u)
+#define MODULE_ID_NM           ((uint16_t)29u)
+#define MODULE_ID_NVM          ((uint16_t)20u)
+#define MODULE_ID_PDUR         ((uint16_t)51u)
+#define MODULE_ID_XCP          ((uint16_t)212u)
+#define MODULE_ID_TCPIP        ((uint16_t)170u)
+#define MODULE_ID_PORT         ((uint16_t)124u)
+#define MODULE_ID_LINTP        ((uint16_t)1001u)
+#define MODULE_ID_CSM          ((uint16_t)110u)
+#define MODULE_ID_CRYPTO       ((uint16_t)114u)
+#define MODULE_ID_SECOC        ((uint16_t)150u)
+#define MODULE_ID_J1939TP      ((uint16_t)37u)
+#define MODULE_ID_E2E          ((uint16_t)207u)
+#define MODULE_ID_MIRROR       ((uint16_t)48u)
+#define MODULE_ID_CANTSYN      ((uint16_t)161u)
+#define MODULE_ID_SD           ((uint16_t)171u)
+#define MODULE_ID_SOAD         ((uint16_t)56u)
+#define MODULE_ID_SOMEIPTP     ((uint16_t)177u)
+#define MODULE_ID_SOMEIPXF     ((uint16_t)174u)
+#define MODULE_ID_UDPNM        ((uint16_t)33u)
+
 #endif /* MODULES_H */
