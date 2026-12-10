@@ -1,18 +1,166 @@
 # CanIf 层配置（真源）。
 #
-# 由 tools/new_config_tool 生成 CanIf_Cfg.c/h 的 @generated 区块。
+# 由 tools/new_config_tool 生成 CanIf_Cfg.c 的 @generated 区块。
 # 注意：CAN1 的 RX 表原本由 can1.dbc 生成，DBC 不在库；这里是从入库配置反向
 #       提取后的等价数据。后续接矩阵更新时，改这里即可。
 #
 # 字段：
 #   macro        CanIf RX PDU 宏名 / TX PDU 宏名
-#   pduId        编号（RX 从 rxPduIdBase 起；TX 必须 0..N-1 连续）
+#   pduId        编号（RX 全局唯一；TX 必须 0..N-1 连续）
 #   canid/mask   RX 软件过滤；mask 是 29 位或 11 位原值（不是硬件移位值）
-#   hoh          RX：来源邮箱号（Mirror/诊断用）；TX：HTH 编号（与 Can 层同号）
-#   rxInd/txConfirm  上层回调函数名
-#   pdurMacro    该条走 PduR 时的路由宏（同时决定是否生成 shim）
+#   hoh          RX：来源邮箱号；TX：HTH 编号（与 Can 层同号）
+#   rxInd/txConfirm  上层回调或本文件内的 shim 名
+#   pdurMacro    该条走 PduR 时的路由宏
 #   dbc/short    仅 TX：注释里的 DBC 名与 shim 后缀
 rxPduNum: 58
+
+callbacks:
+  - name: CanIfCfg_DiagRxIndication
+    kind: rx
+    pdurMacro: PDUR_CANIF_TO_CANTP_RX
+  - name: CanIfCfg_DiagTxConfirmation
+    kind: tx
+    pdurMacro: PDUR_CANTP_TX_CONFIRM
+  - name: CanIfCfg_ComRxIndication
+    kind: rx
+    pdurMacro: PDUR_CANIF_TO_COM_RX
+  - name: CanIfCfg_ComTxConfirmation
+    kind: tx
+    pdurMacro: PDUR_COM_TX_CONFIRM
+  - name: CanIfCfg_NmRxIndication
+    kind: rx
+    pdurMacro: PDUR_CANIF_TO_CANNM_RX
+  - name: CanIfCfg_NmTxConfirmation
+    kind: tx
+    pdurMacro: PDUR_CANNM_TX_CONFIRM
+
+rxCan0:
+  - macro: CANIF_RX_STD_FAST
+    pduId: 12
+    canid: 0x000000A0
+    mask: 0x000007F8
+    hoh: 7
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_STD_LIGHT
+    pduId: 13
+    canid: 0x00000100
+    mask: 0x000007F8
+    hoh: 8
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_STD_BODY
+    pduId: 14
+    canid: 0x00000110
+    mask: 0x1FFFFFFF
+    hoh: 9
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_COM_TEST
+    pduId: 11
+    canid: 0x00000201
+    mask: 0x1FFFFFFF
+    hoh: 14
+    rxInd: CanIfCfg_ComRxIndication
+  - macro: CANIF_RX_TEST
+    pduId: 0
+    canid: 0x00000321
+    mask: 0x1FFFFFFF
+    hoh: 1
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_NM
+    pduId: 10
+    canid: 0x00000500
+    mask: 0x1FFFFFFF
+    hoh: 12
+    rxInd: CanIfCfg_NmRxIndication
+  - macro: CANIF_RX_LED_CONTROL
+    pduId: 57
+    canid: 0x00000771
+    mask: 0x1FFFFFFF
+    hoh: 10
+    rxInd: LedBench_RxIndication
+  - macro: CANIF_RX_DIAG_REQ
+    pduId: 4
+    canid: 0x000007E0
+    mask: 0x1FFFFFFF
+    hoh: 5
+    rxInd: CanIfCfg_DiagRxIndication
+  - macro: CANIF_RX_J1939_D
+    pduId: 9
+    canid: 0x18FEA100
+    mask: 0x1FFFFF00
+    hoh: 6
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_C
+    pduId: 8
+    canid: 0x18FEB100
+    mask: 0x1FFFFF00
+    hoh: 6
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_B
+    pduId: 7
+    canid: 0x18FEC100
+    mask: 0x1FFFFF00
+    hoh: 6
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_ODO
+    pduId: 21
+    canid: 0x18FEE000
+    mask: 0x1FFFFF00
+    hoh: 6
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_A
+    pduId: 6
+    canid: 0x18FEF100
+    mask: 0x1FFFFF00
+    hoh: 6
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_EXT_TEST
+    pduId: 1
+    canid: 0x18FF0001
+    mask: 0x1FFFFFFF
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_PGN
+    pduId: 5
+    canid: 0x18FF0100
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_DOOR
+    pduId: 16
+    canid: 0x18FF0200
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_WIPER
+    pduId: 17
+    canid: 0x18FF0300
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_MULTI
+    pduId: 18
+    canid: 0x18FF0400
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_ALARM
+    pduId: 19
+    canid: 0x18FF0500
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_FAST
+    pduId: 20
+    canid: 0x18FF0600
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
+  - macro: CANIF_RX_J1939_MAXID
+    pduId: 22
+    canid: 0x18FFFF00
+    mask: 0x1FFFFF00
+    hoh: 2
+    rxInd: App_CanIfRxIndication
 
 rxCan1:
   - macro: CANIF_RX_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1

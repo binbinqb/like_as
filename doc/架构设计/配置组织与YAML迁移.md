@@ -111,7 +111,8 @@ project/cvm0146_evb/
 | 2026-12-10 | 第二纵切：`canif.yaml` 接管 CanIf 层（CAN1 RX 34 + TX 13）；因 can1.dbc 不在库，`canif-migrate` 从入库配置反向提取；`canif-check` 增加跨层 HTH 断言；旧 `sync_canif.py` 改为薄桥；修复注入不幂等（每次多一空行） | 完成（构建 + m2/m10/m19/m14 通过） |
 | 2026-12-10 | 生成物漂移断言：`tool.py drift` 校验 Can_Cfg.c 与 CanIf_Cfg 三个区块等于真源重渲染结果；已接进回归（15 例）；反向验证过手改生成物会报红 | 完成 |
 | 2026-12-10 | 第三纵切：`cantrcv.yaml` 接管 CanTrcv 层，`CanTrcv_Cfg.c/h` 整文件生成；跨层断言（通道数=Can 通道数、STB 宏必须在 Dio_Cfg.h 定义）；drift 覆盖该层 | 完成（构建 + m2/m12 通过） |
-| 待办 | CAN0 RX 表与手写 shim 收进 canif.yaml | 未开始 |
+| 2026-12-10 | CanIf 收口：CAN0 的 21 条 RX 表与 6 个 PduR shim 迁入 canif.yaml（canid 宏按 Can_HwCfg.h 解析成数值）；CanIf_Cfg.c 只剩 extern 声明、控制器配置结构、RX 顺序自检函数是手写；drift 覆盖 CAN0 区块 | 完成（构建 + m2/m8/m14/m19 通过） |
+| 待办 | 通信合并 comm.yaml（受 OEM DBC 缺失约束） | 未开始 |
 
 ## 7 回滚
 

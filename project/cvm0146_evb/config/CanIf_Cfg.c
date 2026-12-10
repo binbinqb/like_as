@@ -59,280 +59,197 @@ void App_CanIfTxConfirmation(PduIdType TxPduId, Std_ReturnType result);
 /** @brief Latch an LED bench command from the CAN receive interrupt. */
 void LedBench_RxIndication(PduIdType rxPduId, const PduInfoType *pdu);
 
-/* ============================ [ PduR 适配 shim（M3） ] ============================ */
-
-/**
- * @brief 诊断请求 0x7E0 → PduR 的 RX 路径
- *
- * @details 为什么需要这个 3 行函数：CanIf 的 `rxPduId` 与 PduR 的 `pathId`
- *          是**两套独立编号**。CanIf 只负责把 `rxPduId` 原样交给它的 `rxInd`；
- *          而 PduR 要求传入的 id 必须落在 `0..numOfRoutingPaths-1`，
- *          越界时（USE_DET 关闭）会**越界读路由表** → 调用垃圾函数指针。
- *
- *          所以这里显式做换算：CanIf 侧用 `CANIF_RX_DIAG_REQ`(4) 做唯一编号，
- *          PduR 侧用 `PDUR_CANTP_TO_DCM_RX`(0)。两套编号各自独立演化，互不牵连。
+/* @generated BEGIN: CAN0 rx table */
+/* ---- PduR 转发 shim（CAN0）----
+ * 诊断 / Com / NM 是协议报文，交给 PduR；应用只看信号与统计。
+ * CanIf 的 pduId 与 PduR 的 pathId 是两套编号，这里显式换算。
  */
 static void CanIfCfg_DiagRxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr)
 {
-	(void)RxPduId;   /* 本平台只有一条诊断链路，不需要区分 */
+	(void)RxPduId;   /* 每条链路只有一个 PDU，不需要区分 */
 	PduR_CanIfRxIndication((PduIdType)PDUR_CANIF_TO_CANTP_RX, PduInfoPtr);
 }
-
-/**
- * @brief 诊断响应 0x7E8 发送完成 → PduR 的 TX 路径
- * @note  CanTp 靠这个确认推进分段发送：没有它，多帧响应的第二帧永远不会发出去。
- */
 static void CanIfCfg_DiagTxConfirmation(PduIdType TxPduId, Std_ReturnType result)
 {
 	(void)TxPduId;
 	PduR_CanIfTxConfirmation((PduIdType)PDUR_CANTP_TX_CONFIRM, result);
 }
-
-/**
- * @brief Com 信号报文 0x200 上行 → PduR → Com（M10）
- * @note  与 NM 同为"协议报文不交给应用"：应用只该看到
- *        `Com_ReceiveSignal()` 解出来的物理值，不该自己拆字节。
- */
 static void CanIfCfg_ComRxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr)
 {
-	(void)RxPduId;
+	(void)RxPduId;   /* 每条链路只有一个 PDU，不需要区分 */
 	PduR_CanIfRxIndication((PduIdType)PDUR_CANIF_TO_COM_RX, PduInfoPtr);
 }
-
-/**
- * @brief Com 信号报文 0x200 发送完成 → PduR → Com（M10）
- *
- * @details @section CANIFCFG_COMTXCFM 没有它会发生什么
- *
- *          `Com_TxConfirmation()` 是 Com 内部"发送成功"的唯一证据：
- *          它负责通知信号级 TxNotification、清 update bit、
- *          以及（开了 `COM_USE_TX_IPDU_CALLOUT` 时）做发送后处理。
- *
- *          本工程这两个可选通知都没开，所以**当前不接也不影响报文发送** ——
- *          但会留下一个隐患：将来打开 `COM_USE_TX_NOTIFICATION` 时，
- *          回调不会来，症状是"信号发出去了但应用永远收不到确认"。
- *          现在接上，成本是一条路由。
- */
 static void CanIfCfg_ComTxConfirmation(PduIdType TxPduId, Std_ReturnType result)
 {
 	(void)TxPduId;
 	PduR_CanIfTxConfirmation((PduIdType)PDUR_COM_TX_CONFIRM, result);
 }
-
-/**
- * @brief 网络管理报文 0x500 上行 → PduR → CanNm（M9）
- *
- * @details @section CANIFCFG_NMRX 为什么 NM 报文不交给应用
- *
- *          NM 报文是**协议报文**，不是信号：`
- *          它的内容（NID / CBV）由 CanNm 状态机维护，应用只应当知道
- *          "网络醒了/睡了"这个结论，而不是自己去解析 8 个字节。
- *
- *          所以这里转给 PduR → CanNm，和应用层完全隔离。
- *          这样将来换 NM 参数（节点号、CBV 位置）应用一行都不用改。
- */
 static void CanIfCfg_NmRxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr)
 {
-	(void)RxPduId;
+	(void)RxPduId;   /* 每条链路只有一个 PDU，不需要区分 */
 	PduR_CanIfRxIndication((PduIdType)PDUR_CANIF_TO_CANNM_RX, PduInfoPtr);
 }
-
-/**
- * @brief 网络管理报文 0x500 发送完成 → PduR → CanNm（M9）
- *
- * @details @section CANIFCFG_NMTXCFM 这个确认不是"可选优化"，是功能依赖
- *
- *          `CanNm_TxConfirmation()` 在成功时做两件事（`CanNm.c:815`）：
- *          1. `TxCounter++` —— 立即发送模式下靠它判断"连发够了没有"；
- *          2. **取消 `TxTimeout` 定时器、重启 `NMTimeout`**。
- *
- *          少了这个确认，`TxTimeout` 会一直跑到超时（`MsgTimeoutTime`），
- *          然后 `Nm_TxTimeoutException()` 被调用 —— NM 会认为"总线发不出去"，
- *          在 `NormalOperation` 里反复报发送异常。**报文其实一直在正常发出**，
- *          只是状态机以为没发成。
- */
 static void CanIfCfg_NmTxConfirmation(PduIdType TxPduId, Std_ReturnType result)
 {
 	(void)TxPduId;
 	PduR_CanIfTxConfirmation((PduIdType)PDUR_CANNM_TX_CONFIRM, result);
 }
 
-/* ============================ [ RX 过滤表 ] ============================ */
-
 /**
- * @brief CAN0 接收过滤表
- * @warning **必须按 canid 升序**，否则 `CanIf_RxDispatch()` 的二分查找会漏。
- * @note  `rxPduId` 用 `CANIF_RX_*` 宏，不要写裸数字 —— M3 接 PduR 后
- *        这个值就是 PduR 的 `pathId`，改一处即可。
+ * @brief CAN0 接收过滤表（按 canid 升序，二分查找依赖它）
+ * @warning 掩码项覆盖的区间之间不能重叠；重叠时命中哪一项取决于二分走向。
+ *          软件掩码是 11/29 位原值，不是硬件移位值（硬件掩码在 Can_Cfg.c）。
  */
 static const CanIf_RxPduType CanIf_RxPdus_CAN0[] = {
-	/* ------------------------------------------------------------------
-	 * 标准帧段（M14）：BCM 私有报文，用区间掩码合并成一两个表项
-	 *
-	 * `canid & mask == canid` 是硬要求（见 CAN1 表末尾的说明），
-	 * 所以段基址必须是"区间下界"：0x0A0 配 0x7F8 覆盖 0x0A0~0x0A7。
-	 * ------------------------------------------------------------------ */
 	{
-		App_CanIfRxIndication,          /* rxInd */
-		CANIF_RX_STD_FAST,              /* rxPduId */
-		CAN_HW_ID_STD_FAST,             /* canid：0x0A0 */
-		/* 软件掩码用 **11 位原值**，不是 `CAN_HW_MASK_STD_FAST`。
-		 * 那个宏是硬件值（左移 18 位），只给邮箱 RXIMR 用。
-		 * 这里直接与未移位的 canid 比对，写 0x1FE00000 会一条都匹配不上。 */
-		0x7F8u,                         /* mask：覆盖 0x0A0~0x0A7 */
-		7u,                             /* hoh：CAN0 邮箱 7 */
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_STD_FAST,
+		0x000000A0u,			/* canid */
+		0x000007F8u,	/* mask：区间 */
+		7u,			/* hoh：mb7（STD_FAST） */
 	},
 	{
-		App_CanIfRxIndication,
+		App_CanIfRxIndication,	/* rxInd */
 		CANIF_RX_STD_LIGHT,
-		CAN_HW_ID_STD_LIGHT,            /* 0x100 */
-		0x7F8u,                         /* 软件掩码：覆盖 0x100~0x107（理由同上） */
-		8u,                             /* hoh：CAN0 邮箱 8 */
+		0x00000100u,			/* canid */
+		0x000007F8u,	/* mask：区间 */
+		8u,			/* hoh：mb8（STD_LIGHT） */
 	},
 	{
-		App_CanIfRxIndication,
+		App_CanIfRxIndication,	/* rxInd */
 		CANIF_RX_STD_BODY,
-		CAN_HW_ID_STD_BODY,             /* 0x110，单条精确 */
-		0x1FFFFFFFu,
-		9u,                             /* hoh：CAN0 邮箱 9 */
-	},
-
-	/* ------------------------------------------------------------------
-	 * 核心报文（M1~M10 的回归项，编号与语义一律不动）
-	 * ------------------------------------------------------------------ */
-	{
-		CanIfCfg_ComRxIndication,       /* rxInd */
-		CANIF_RX_COM_TEST,              /* rxPduId */
-		CAN_HW_ID_COM_RX,               /* canid：0x201 */
-		0x1FFFFFFFu,                    /* mask */
-		14u,                            /* hoh：CAN0 邮箱 14 */
+		0x00000110u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		9u,			/* hoh：mb9（STD_BODY） */
 	},
 	{
-		App_CanIfRxIndication,          /* rxInd */
-		CANIF_RX_TEST,                  /* rxPduId */
-		0x321u,                         /* canid */
-		0x1FFFFFFFu,                    /* mask */
-		1u,                             /* hoh：CAN0 邮箱 1 */
+		CanIfCfg_ComRxIndication,	/* rxInd */
+		CANIF_RX_COM_TEST,
+		0x00000201u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		14u,			/* hoh：mb14（COM_RX） */
 	},
 	{
-		CanIfCfg_NmRxIndication,        /* rxInd */
-		CANIF_RX_NM,                    /* rxPduId */
-		CAN_HW_ID_NM,                   /* canid：0x500 */
-		0x1FFFFFFFu,                    /* mask */
-		12u,                            /* hoh：CAN0 邮箱 12 */
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_TEST,
+		0x00000321u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		1u,			/* hoh：mb1（TESTRX） */
 	},
 	{
-		LedBench_RxIndication, CANIF_RX_LED_CONTROL, 0x771u, 0x1FFFFFFFu, 10u,
+		CanIfCfg_NmRxIndication,	/* rxInd */
+		CANIF_RX_NM,
+		0x00000500u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		12u,			/* hoh：mb12（NM_RX） */
 	},
 	{
-		CanIfCfg_DiagRxIndication,      /* rxInd */
-		CANIF_RX_DIAG_REQ,              /* rxPduId */
-		0x7E0u,                         /* canid */
-		0x1FFFFFFFu,                    /* mask */
-		5u,                             /* hoh：CAN0 邮箱 5 */
-	},
-
-	/**
-	 * @section CANIFCFG_J1939 J1939 段（M8 / M14）
-	 *
-	 * @warning **顺序是硬约束，不是习惯。** `CanIf_RxDispatch()` 用的是
-	 *          **二分查找**（`CanIf.c:104` 的 `l/h/m` 三指针），靠
-	 *          `var->canid` 与来帧 ID 比较来收缩区间。所以：
-	 *
-	 *          1. 全表**严格按 `canid` 升序**；
-	 *          2. **掩码项覆盖的区间之间不能重叠**，也不能与精确项重叠 ——
-	 *             重叠时"命中哪一个"取决于二分走到哪一项，是未定义行为。
-	 *
-	 *          本工程在这一条上真的踩过：加 J1939 报文时把 0x18FF0001
-	 *          留在了原位（排在 0x18FExxxx 之前），结果它自己收不到了。
-	 *          为此 `CanIfCfg_CheckRxOrder()` 在初始化时自检，见文件末尾。
-	 *
-	 * @note M14 的段化设计：PGN 0xFExx 全部由邮箱 6（段掩码 0x1FFF0000）收进来，
-	 *       这里再按 PGN 精确到 0x1FFFFF00 —— **硬件宽、软件窄**，
-	 *       两层串联。硬件不放行的帧连中断都不会有，软件层再对也没用。
-	 */
-
-	/* PGN 0xFEA1 / FEB1 / FEC1（M8 的四个"不同 PGN"回归项，改走段邮箱） */
-	{
-		App_CanIfRxIndication, CANIF_RX_J1939_D, 0x18FEA100u, 0x1FFFFF00u, 6u,
+		LedBench_RxIndication,	/* rxInd */
+		CANIF_RX_LED_CONTROL,
+		0x00000771u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		10u,			/* hoh：mb10（LED_CONTROL） */
 	},
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_C, 0x18FEB100u, 0x1FFFFF00u, 6u,
+		CanIfCfg_DiagRxIndication,	/* rxInd */
+		CANIF_RX_DIAG_REQ,
+		0x000007E0u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		5u,			/* hoh：mb5（DIAG_REQ） */
 	},
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_B, 0x18FEC100u, 0x1FFFFF00u, 6u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_D,
+		0x18FEA100u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		6u,			/* hoh：mb6（J1939_SEG_FE） */
 	},
-
-	/** PGN 0xFEE0 里程（M14 新增，1000 ms 慢变） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_ODO, 0x18FEE000u, 0x1FFFFF00u, 6u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_C,
+		0x18FEB100u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		6u,			/* hoh：mb6（J1939_SEG_FE） */
 	},
-
-	/** PGN 0xFEF1 车速（M8 回归项，改走段邮箱） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_A, 0x18FEF100u, 0x1FFFFF00u, 6u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_B,
+		0x18FEC100u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		6u,			/* hoh：mb6（J1939_SEG_FE） */
 	},
-
-	/**
-	 * 0x18FF0001 —— **PGN 0xFF00 段内的精确项**（M2 的扩展帧回归）。
-	 *
-	 * @warning 它必须**排在 0x18FF0100 段项之前**：0x18FF0001 数值更小，
-	 *          且精确项只占一个 ID，不与 [0x18FF0100, 0x18FF01FF] 重叠。
-	 *          如果先写段项，二分在收缩区间时会跳过这一条。
-	 */
 	{
-		App_CanIfRxIndication,          /* rxInd */
-		CANIF_RX_EXT_TEST,              /* rxPduId */
-		0x18FF0001u,                    /* canid */
-		0x1FFFFFFFu,                    /* mask：精确匹配 */
-		2u,                             /* hoh：CAN0 邮箱 2（FF 段） */
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_ODO,
+		0x18FEE000u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		6u,			/* hoh：mb6（J1939_SEG_FE） */
 	},
-
-	/** PGN 0xFF01 灯光状态（同 PGN 任意源地址 —— M8 的掩码分组回归项） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_PGN, 0x18FF0100u, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_A,
+		0x18FEF100u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		6u,			/* hoh：mb6（J1939_SEG_FE） */
 	},
-
-	/** PGN 0xFF02 门锁状态（M14） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_DOOR, 0x18FF0200u, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_EXT_TEST,
+		0x18FF0001u,			/* canid */
+		0x1FFFFFFFu,	/* mask：精确匹配 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
 	},
-
-	/** PGN 0xFF03 雨刮状态（M14） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_WIPER, 0x18FF0300u, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_PGN,
+		0x18FF0100u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
 	},
-
-	/**
-	 * PGN 0xFF04 **同一 PGN、三个不同源地址**（M14 的核心压测项）
-	 * @note 这一条覆盖 0x18FF0401 / 0402 / 0405，验"一个表项收一组 SA"。
-	 */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_MULTI, 0x18FF0400u, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_DOOR,
+		0x18FF0200u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
 	},
-
-	/** PGN 0xFF05 报警（M14） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_ALARM, 0x18FF0500u, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_WIPER,
+		0x18FF0300u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
 	},
-
-	/** PGN 0xFF06 高频扩展帧（M14，20 ms，压扩展帧中断） */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_FAST, 0x18FF0600u, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_MULTI,
+		0x18FF0400u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
 	},
-
-	/**
-	 * 最后一条：**段内最大 PGN** `0x18FFFF00`（PGN 0xFFFF、SA 0x00）。
-	 * @note 二分查找最容易在两端出错，两端出错的表现是"只有最小/最大的那条收不到"。
-	 *       0x0A0 验左端，这一条验右端。
-	 * @warning 这里**不能用 29 位 ID 极值 `0x1FFFFF00`**：它的 bit[28:16] 是
-	 *          `0x1FFFF`，不满足硬件段掩码 `0x1FFF0000` 要求的 `0x18FF0`，
-	 *          压根不会进邮箱。M14 第一次跑就是这一条报 FAIL。
-	 */
 	{
-		App_CanIfRxIndication, CANIF_RX_J1939_MAXID, CAN_HW_ID_J1939_MAXPGN, 0x1FFFFF00u, 2u,
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_ALARM,
+		0x18FF0500u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
+	},
+	{
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_FAST,
+		0x18FF0600u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
+	},
+	{
+		App_CanIfRxIndication,	/* rxInd */
+		CANIF_RX_J1939_MAXID,
+		0x18FFFF00u,			/* canid */
+		0x1FFFFF00u,	/* mask：区间 */
+		2u,			/* hoh：mb2（J1939_SEG_FF） */
 	},
 };
+/* @generated END: CAN0 rx table */
 
 /**
  * @brief CAN1 接收过滤表

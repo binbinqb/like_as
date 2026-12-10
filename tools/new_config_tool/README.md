@@ -46,8 +46,9 @@ python tools/new_config_tool/tool.py drift
 | 项 | 内容 |
 |---|---|
 | 真源 | `project/cvm0146_evb/config/canif.yaml` |
-| 生成物 | `CanIf_Cfg.c/h` 的两个 `@generated` 区块（CAN1 RX 34 条 + TX 13 条） |
+| 生成物 | `CanIf_Cfg.c/h` 的四个 `@generated` 区块（CAN0 RX 21 条 + 6 个 shim、CAN1 RX 34 条、TX 13 条、头文件 RX 宏） |
 | 特殊点 | CAN1 的 RX 原本由 `can1.dbc` 生成，DBC 不在库；`canif-migrate` 从**入库配置反向提取**成 yaml |
+| 手写壳 | `CanIf_Cfg.c` 只保留 extern 声明、控制器配置结构、`CanIfCfg_CheckRxOrder()`；表格与 shim 全在生成块里 |
 | 跨层断言 | `canif-check` 校验 TX 的 `hoh/canid/controller` 必须与 `can.yaml` 的 HTH 表一致 |
 | 切换 | `tools/config/sync_canif.py` 改为薄桥（校验 + 转调），不再依赖 GEN/ 与 DBC |
 
@@ -82,7 +83,7 @@ python tools/new_config_tool/tool.py cantrcv-generate --write
 - [x] 旧 `tools/config/sync_can.py` 改为薄桥（校验 + 转调本工具），`config.py sync` 不再走旧注入路径
 - [x] `canif` 层（第二纵切）：canif.yaml + 渲染/注入 + 薄桥；生成幂等
 - [x] `cantrcv` 层（第三纵切）：cantrcv.yaml + 整文件生成，已进 drift 断言
-- [ ] CAN0 的 RX 表与手写 shim 收进 canif.yaml（当前仍手写）
+- [x] CAN0 的 RX 表与 6 个 PduR shim 收进 canif.yaml（生成块接管，手写壳只剩配置结构）
 - [x] 生成物漂移断言（`tool.py drift`）接进回归：手改生成物会立刻红
 
 ## 约束

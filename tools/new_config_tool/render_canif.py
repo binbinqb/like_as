@@ -126,3 +126,61 @@ def render_tx(loaded, names_by_hoh):
 	lines.append("};")
 	lines.append(TX_END)
 	return "\n".join(lines) + "\n"
+
+
+CAN0_BEGIN = canif.CAN0_BEGIN
+CAN0_END = canif.CAN0_END
+
+
+def render_can0(loaded, mailbox_names):
+	"""CAN0 区块：PduR 转发 shim + RX 过滤表。"""
+	lines = [
+		CAN0_BEGIN,
+		"/* ---- PduR 转发 shim（CAN0）----",
+		" * 诊断 / Com / NM 是协议报文，交给 PduR；应用只看信号与统计。",
+		" * CanIf 的 pduId 与 PduR 的 pathId 是两套编号，这里显式换算。",
+		" */",
+	]
+	for cb in loaded.callbacks:
+		if "rx" == cb.kind:
+			lines.append("static void %s(PduIdType RxPduId, const PduInfoType *PduInfoPtr)"
+			             % cb.name)
+			lines.append("{")
+			lines.append("\t(void)RxPduId;   /* 每条链路只有一个 PDU，不需要区分 */")
+			lines.append("\tPduR_CanIfRxIndication((PduIdType)%s, PduInfoPtr);"
+			             % cb.pdur_macro)
+			lines.append("}")
+		else:
+			lines.append("static void %s(PduIdType TxPduId, Std_ReturnType result)"
+			             % cb.name)
+			lines.append("{")
+			lines.append("\t(void)TxPduId;")
+			lines.append("\tPduR_CanIfTxConfirmation((PduIdType)%s, result);"
+			             % cb.pdur_macro)
+			lines.append("}")
+
+	lines.extend([
+		"",
+		"/**",
+		" * @brief CAN0 接收过滤表（按 canid 升序，二分查找依赖它）",
+		" * @warning 掩码项覆盖的区间之间不能重叠；重叠时命中哪一项取决于二分走向。",
+		" *          软件掩码是 11/29 位原值，不是硬件移位值（硬件掩码在 Can_Cfg.c）。",
+		" */",
+		"static const CanIf_RxPduType CanIf_RxPdus_CAN0[] = {",
+	])
+	for pdu in loaded.rx_can0:
+		mb_name = mailbox_names.get((0, pdu.hoh), "")
+		lines.append("\t{")
+		lines.append("\t\t%s,\t/* rxInd */" % pdu.rx_ind)
+		lines.append("\t\t%s," % pdu.macro)
+		lines.append("\t\t0x%08Xu,\t\t\t/* canid */" % pdu.can_id)
+		if 0x1FFFFFFF == pdu.mask:
+			lines.append("\t\t0x1FFFFFFFu,\t/* mask：精确匹配 */")
+		else:
+			lines.append("\t\t0x%08Xu,\t/* mask：区间 */" % pdu.mask)
+		lines.append("\t\t%du,\t\t\t/* hoh：mb%d%s */"
+		             % (pdu.hoh, pdu.hoh, ("（%s）" % mb_name) if mb_name else ""))
+		lines.append("\t},")
+	lines.append("};")
+	lines.append(CAN0_END)
+	return "\n".join(lines) + "\n"
