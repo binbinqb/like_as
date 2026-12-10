@@ -1,0 +1,310 @@
+# PduR 层配置（真源）。
+#
+# 由 tools/new_config_tool 生成 PduR_Cfg.c/h；不要手改生成物。
+# 路由编号 = C 数组下标 = pathId，必须连续。
+# 端点字段：
+#   module  CANIF / CANTP / CANNM / COM / DCM
+#   pdu     模块侧 PDU 号（数字 0 = 该模块通道 0；或宏名，如 CANIF_TX_COM_TEST）
+# 确认方向永远往上游（txConfirmation 用 src 端点），无需单独配置。
+manualPaths: 8
+routes:
+  - id: 0
+    macro: PDUR_CANTP_TO_DCM_RX
+    doc: "SDU 上行：CanTp（重组完）→ Dcm"
+    src: {module: CANTP, pdu: 0}
+    dests:
+      - {module: DCM, pdu: 0}
+  - id: 1
+    macro: PDUR_DCM_TO_CANTP_TX
+    doc: "SDU 下行：Dcm → CanTp（开始分段发送）"
+    src: {module: DCM, pdu: 0}
+    dests:
+      - {module: CANTP, pdu: 0}
+  - id: 2
+    macro: PDUR_CANIF_TO_CANTP_RX
+    doc: "N-PDU 上行：CanIf（收到一帧 0x7E0）→ CanTp"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: CANTP, pdu: 0}
+  - id: 3
+    macro: PDUR_CANTP_TX_CONFIRM
+    doc: "N-PDU 发送确认：CanTp ← CanIf（0x7E8 那帧发出去了）"
+    src: {module: CANTP, pdu: 0}
+    dests:
+      - {module: CANIF, pdu: 0}
+  - id: 4
+    macro: PDUR_CANIF_TO_CANNM_RX
+    doc: "N-PDU 上行：CanIf（收到一帧 0x500）→ CanNm（M9）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: CANNM, pdu: 0}
+  - id: 5
+    macro: PDUR_CANNM_TX_CONFIRM
+    doc: "N-PDU 发送确认：CanNm ← CanIf（0x500 那帧发出去了，M9）"
+    src: {module: CANNM, pdu: 0}
+    dests:
+      - {module: CANIF, pdu: 0}
+  - id: 6
+    macro: PDUR_CANIF_TO_COM_RX
+    doc: "信号上行：CanIf → Com（M10）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CANTEST_RX_TEST}
+  - id: 7
+    macro: PDUR_COM_TX_CONFIRM
+    doc: "信号发送确认：Com ← CanIf（M10）"
+    src: {module: COM, pdu: COM_CANTEST_TX_TEST}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_COM_TEST}
+  - id: 8
+    macro: PDUR_CAN1_BCM_LCSF_TX
+    doc: "0x18FE4021 BCM_LCSF（发送）"
+    src: {module: COM, pdu: COM_CAN1_BCM_LCSF_TX}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_CAN1_LCSF}
+  - id: 9
+    macro: PDUR_CAN1_BCM_CTRL_TX
+    doc: "0x18FF0C21 BCM_Ctrl（发送）"
+    src: {module: COM, pdu: COM_CAN1_BCM_CTRL_TX}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_CAN1_CTRL}
+  - id: 10
+    macro: PDUR_CAN1_BCM_OEL_TX
+    doc: "0x0CFDCC21 BCM_OEL（发送）"
+    src: {module: COM, pdu: COM_CAN1_BCM_OEL_TX}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_CAN1_OEL}
+  - id: 11
+    macro: PDUR_CAN1_BCM_OWW_TX
+    doc: "0x18FDCD21 BCM_OWW（发送）"
+    src: {module: COM, pdu: COM_CAN1_BCM_OWW_TX}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_CAN1_OWW}
+  - id: 12
+    macro: PDUR_CAN1_BCM_DOOR_CTRL_TX
+    doc: "0x18FE4E21 BCM_DoorCtrl（发送）"
+    src: {module: COM, pdu: COM_CAN1_BCM_DOOR_CTRL_TX}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_CAN1_DOOR}
+  - id: 13
+    macro: PDUR_CAN1_BCM_DM1_TX
+    doc: "0x18FECA21 BCM_DM1（发送）"
+    src: {module: COM, pdu: COM_CAN1_BCM_DM1_TX}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_CAN1_DM1}
+  - id: 14
+    macro: PDUR_CAN1_CRASH_NOTIFICATION_RX
+    doc: "0x14F02B54 Crash_Notification（接收，来自 NODE_54）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_CRASH_NOTIFICATION_RX}
+  - id: 15
+    macro: PDUR_CAN1_AMB_AMBIENT_CONDITIONS_RX
+    doc: "0x18FEF500 AMB_Ambient_Conditions（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_AMB_AMBIENT_CONDITIONS_RX}
+  - id: 16
+    macro: PDUR_CAN1_PEPS1_RX
+    doc: "0x18FF0534 PEPS1（接收，来自 NODE_34）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_PEPS1_RX}
+  - id: 17
+    macro: PDUR_CAN1_PEPS2_RX
+    doc: "0x18FF7534 PEPS2（接收，来自 NODE_34）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_PEPS2_RX}
+  - id: 18
+    macro: PDUR_CAN1_PEPS_ESCLM_RX
+    doc: "0x10FFB634 PEPS_ESCLM（接收，来自 NODE_34）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_PEPS_ESCLM_RX}
+  - id: 19
+    macro: PDUR_CAN1_ACL_RX
+    doc: "0x18EEFF00 ACL（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ACL_RX}
+  - id: 20
+    macro: PDUR_CAN1_EOI_RX
+    doc: "0x0CFD9200 EOI（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_EOI_RX}
+  - id: 21
+    macro: PDUR_CAN1_ETC2_RX
+    doc: "0x18F00503 ETC2（接收，来自 NODE_03）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ETC2_RX}
+  - id: 22
+    macro: PDUR_CAN1_ESCL1_RX
+    doc: "0x10FFB04D ESCL1（接收，来自 NODE_4D）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ESCL1_RX}
+  - id: 23
+    macro: PDUR_CAN1_ESCLM_PEPS_RX
+    doc: "0x10FFB24D ESCLM_PEPS（接收，来自 NODE_4D）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ESCLM_PEPS_RX}
+  - id: 24
+    macro: PDUR_CAN1_ESCL_NM_RX
+    doc: "0x18FF904D ESCL_NM（接收，来自 NODE_4D）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ESCL_NM_RX}
+  - id: 25
+    macro: PDUR_CAN1_DW_STATE_RX
+    doc: "0x18FF0CEC DW_State（接收，来自 NODE_EC）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_DW_STATE_RX}
+  - id: 26
+    macro: PDUR_CAN1_IC_MSG_RX
+    doc: "0x18FF0917 IC_MSG（接收，来自 NODE_17）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_IC_MSG_RX}
+  - id: 27
+    macro: PDUR_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1_RX
+    doc: "0x0CF00400 EEC1_Electronic_Engine_Controller_1（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_EEC1_ELECTRONIC_ENGINE_CONTROLLER_1_RX}
+  - id: 28
+    macro: PDUR_CAN1_CCVS_RX
+    doc: "0x18FEF121 CCVS（接收，来自 NODE_21）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_CCVS_RX}
+  - id: 29
+    macro: PDUR_CAN1_VCU_4_RX
+    doc: "0x18FF12EF VCU_4（接收，来自 NODE_EF）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_VCU_4_RX}
+  - id: 30
+    macro: PDUR_CAN1_TCO1_RX
+    doc: "0x0CFE6CEE TCO1（接收，来自 NODE_EE）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_TCO1_RX}
+  - id: 31
+    macro: PDUR_CAN1_TIRE_CONDITION_RX
+    doc: "0x18FEF433 TireCondition（接收，来自 NODE_33）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_TIRE_CONDITION_RX}
+  - id: 32
+    macro: PDUR_CAN1_DM1_TPMS_RX
+    doc: "0x18FECA33 DM1_TPMS（接收，来自 NODE_33）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_DM1_TPMS_RX}
+  - id: 33
+    macro: PDUR_CAN1_EBC1_ELECTRONIC_BRAKE_CONTROLLER_1_RX
+    doc: "0x18F0010B EBC1_Electronic_Brake_Controller_1（接收，来自 NODE_0B）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_EBC1_ELECTRONIC_BRAKE_CONTROLLER_1_RX}
+  - id: 34
+    macro: PDUR_CAN1_EBC5_ELECTRONIC_BRAKE_CONTROLLER_5_RX
+    doc: "0x18FDC40B EBC5_Electronic_Brake_Controller_5（接收，来自 NODE_0B）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_EBC5_ELECTRONIC_BRAKE_CONTROLLER_5_RX}
+  - id: 35
+    macro: PDUR_CAN1_DLCC1_DIRECT_LAMP_CONTROL_COMMAND_1_RX
+    doc: "0x18FD0700 DLCC1_Direct_Lamp_Control_Command_1（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_DLCC1_DIRECT_LAMP_CONTROL_COMMAND_1_RX}
+  - id: 36
+    macro: PDUR_CAN1_CCVS1_CRUISE_CONTROL_VEHICLE_SPEED_1_RX
+    doc: "0x18FEF100 CCVS1_Cruise_Control_Vehicle_Speed_1（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_CCVS1_CRUISE_CONTROL_VEHICLE_SPEED_1_RX}
+  - id: 37
+    macro: PDUR_CAN1_VDC1_VEHICLE_DYNAMIC_STABILITY_CONTROL_1_RX
+    doc: "0x18FE4F0B VDC1_Vehicle_Dynamic_Stability_Control_1（接收，来自 NODE_0B）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_VDC1_VEHICLE_DYNAMIC_STABILITY_CONTROL_1_RX}
+  - id: 38
+    macro: PDUR_CAN1_ERC1_RX
+    doc: "0x18F0000F ERC1（接收，来自 NODE_0F）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ERC1_RX}
+  - id: 39
+    macro: PDUR_CAN1_ERC3_RX
+    doc: "0x18F00000 ERC3（接收，来自 NODE_00）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ERC3_RX}
+  - id: 40
+    macro: PDUR_CAN1_ETC5_RX
+    doc: "0x1CFEC321 ETC5（接收，来自 NODE_21）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ETC5_RX}
+  - id: 41
+    macro: PDUR_CAN1_EEC3_RX
+    doc: "0x18FFBA19 EEC3（接收，来自 NODE_19）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_EEC3_RX}
+  - id: 42
+    macro: PDUR_CAN1_ECC2_RX
+    doc: "0x18FFBC19 ECC2（接收，来自 NODE_19）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ECC2_RX}
+  - id: 43
+    macro: PDUR_CAN1_ID1_RX
+    doc: "0x18FF4C56 ID1（接收，来自 NODE_56）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ID1_RX}
+  - id: 44
+    macro: PDUR_CAN1_ID2_RX
+    doc: "0x18FF4D56 ID2（接收，来自 NODE_56）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ID2_RX}
+  - id: 45
+    macro: PDUR_CAN1_ID3_RX
+    doc: "0x18FF4E56 ID3（接收，来自 NODE_56）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_ID3_RX}
+  - id: 46
+    macro: PDUR_CAN1_TP_CM_RX
+    doc: "0x1CECFF21 TP_CM（接收，来自 NODE_21）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_TP_CM_RX}
+  - id: 47
+    macro: PDUR_CAN1_TP_DT_RX
+    doc: "0x1CEBFF21 TP_DT（接收，来自 NODE_21）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CAN1_TP_DT_RX}
+  - id: 48
+    macro: PDUR_CANTEST_TX_TEST
+    doc: "0x200 信号测试帧（M10）"
+    src: {module: COM, pdu: COM_CANTEST_TX_TEST}
+    dests:
+      - {module: CANIF, pdu: CANIF_TX_COM_TEST}
+  - id: 49
+    macro: PDUR_CANTEST_RX_TEST
+    doc: "0x201 信号测试帧（M10）"
+    src: {module: CANIF, pdu: 0}
+    dests:
+      - {module: COM, pdu: COM_CANTEST_RX_TEST}

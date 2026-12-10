@@ -24,9 +24,9 @@
 2. **生成后拷入**：`Com`。产物在 `GEN/`，人工（或脚本）拷到 `config/` 根，
    编译用的是 `config/Com_Cfg.c`。**这份是入 git 的**，所以最容易和
    `GEN/` 长出差异 —— C4 就是盯它。
-3. **注入区块**：`CanIf` / `PduR`。整文件手写（带大量注释、M1~M14 的
+3. **注入区块**：`CanIf`。整文件手写（带大量注释、M1~M14 的
    23 条 CAN0 配置），只有 `@generated BEGIN: …` 到 `END` 之间由
-   `tools/config/sync_canif.py` / `sync_pdur.py` 改写。
+   `tools/config/sync_canif.py` 改写；`PduR_Cfg.c/h` 已改整文件生成。
 
 ## 用法
 
@@ -60,16 +60,13 @@ GEN_COPY = ["Com"]
 # 注入区块：手写文件里的 @generated BEGIN/END
 INJECT_FILES = [
 	os.path.join(CFG, "CanIf_Cfg.c"),
-	os.path.join(CFG, "PduR_Cfg.c"),
-	os.path.join(CFG, "PduR_Cfg.h"),
 ]
 # CanIf_Cfg.h 自 2026-12-10 起由新配置工具整文件生成，不再走注入区块。
-INJECT_SCRIPTS = ["tools/config/sync_canif.py", "tools/config/sync_pdur.py"]
+INJECT_SCRIPTS = ["tools/config/sync_canif.py"]
 
 # 通信矩阵生成输入。Board 和 Shell 由各固件目标生成到自己的 build。
 GEN_JSON = [
 	os.path.join(CFG, "CanIf", "CanIf.json"),
-	os.path.join(CFG, "PduR", "PduR.json"),
 	os.path.join(CFG, "Com", "Com.json"),
 ]
 

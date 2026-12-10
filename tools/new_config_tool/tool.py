@@ -33,6 +33,7 @@ if ROOT not in sys.path:
 import canif_legacy  # noqa: E402
 import model_cansm  # noqa: E402
 import model_cantp  # noqa: E402
+import model_pdur  # noqa: E402
 import model_cantrcv  # noqa: E402
 import model  # noqa: E402
 import model_canif  # noqa: E402
@@ -40,6 +41,7 @@ import render_can  # noqa: E402
 import render_canif  # noqa: E402
 import render_cansm  # noqa: E402
 import render_cantp  # noqa: E402
+import render_pdur  # noqa: E402
 import render_cantrcv  # noqa: E402
 from tools.common.project import project_dir  # noqa: E402
 
@@ -67,6 +69,9 @@ CANSM_YAML = os.path.join(PROJECT, "config", "cansm.yaml")
 CANSM_C = os.path.join(PROJECT, "app", "config", "CanSM_Cfg.c")
 CANSM_H = os.path.join(PROJECT, "app", "config", "CanSM_Cfg.h")
 PDUR_CFG_H = os.path.join(PROJECT, "config", "PduR_Cfg.h")
+PDUR_YAML = os.path.join(PROJECT, "config", "pduR.yaml")
+PDUR_C = os.path.join(PROJECT, "config", "PduR_Cfg.c")
+PDUR_H = os.path.join(PROJECT, "config", "PduR_Cfg.h")
 DIO_CFG_H = os.path.join(PROJECT, "config", "Dio_Cfg.h")
 CAN_HW_CFG = os.path.join(PROJECT, "config", "Can_HwCfg.h")
 
@@ -499,6 +504,64 @@ def cmd_cansm_generate(args):
 	return 0
 
 
+# ============================ [ PduR 层 ] ============================
+
+def cmd_pdur_migrate(args):
+	with open(PDUR_C, encoding="utf-8") as stream:
+		cfg_c = stream.read()
+	with open(PDUR_H, encoding="utf-8") as stream:
+		cfg_h = stream.read()
+	loaded = model_pdur.from_extracted(model_pdur.extract(cfg_c, cfg_h))
+	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(model_pdur.to_yaml(loaded))
+	print("pdur-migrate: %d 条路由（手工 %d / 矩阵 %d）-> %s"
+	      % (len(loaded.routes), loaded.manual_paths,
+	         len(loaded.routes) - loaded.manual_paths, args.yaml))
+	return 0
+
+
+def cmd_pdur_check(args):
+	loaded = model_pdur.load(args.yaml)
+	loaded.validate()
+	print("pdur-check: OK（%d 条路由，模块：%s）"
+	      % (len(loaded.routes), "/".join(sorted(loaded.modules()))))
+	return 0
+
+
+def cmd_pdur_compare(args):
+	loaded = model_pdur.load(args.yaml)
+	loaded.validate()
+	rendered = model_pdur.from_extracted(
+		model_pdur.extract(render_pdur.render_c(loaded), render_pdur.render_h(loaded)))
+	checks = []
+	for want, got in zip(loaded.routes, rendered.routes):
+		checks.append((want.id, want.macro, want.doc,
+		               want.src.module, want.src.pdu,
+		               tuple((d.module, d.pdu) for d in want.dests)) ==
+		              (got.id, got.macro, got.doc,
+		               got.src.module, got.src.pdu,
+		               tuple((d.module, d.pdu) for d in got.dests)))
+	failures = 0 if all(checks) and len(checks) == len(loaded.routes) else 1
+	print("pdur-compare: %s" % ("OK（渲染回读与模型一致）" if failures == 0
+	                            else "不一致"))
+	return failures
+
+
+def cmd_pdur_generate(args):
+	loaded = model_pdur.load(args.yaml)
+	loaded.validate()
+	texts = [(PDUR_H, render_pdur.render_h(loaded)),
+	         (PDUR_C, render_pdur.render_c(loaded))]
+	if not args.write:
+		print("pdur-generate: 预览（%d 条路由）；加 --write 才落盘" % len(loaded.routes))
+		return 0
+	for path, text in texts:
+		with open(path, "w", encoding="utf-8", newline="\n") as stream:
+			stream.write(text)
+	print("pdur-generate: 已写入 PduR_Cfg.c/h（%d 条路由）" % len(loaded.routes))
+	return 0
+
+
 # ============================ [ 生成物漂移 ] ============================
 
 def _first_diff(got, want):
@@ -633,6 +696,23 @@ def cmd_drift(args):
 		else:
 			print("[ OK ] %s" % label)
 
+	# PduR 层：整文件生成
+	pdur = model_pdur.load(PDUR_YAML)
+	pdur.validate()
+	for path, expected_text, label in [
+		(PDUR_H, render_pdur.render_h(pdur), "PduR_Cfg.h"),
+		(PDUR_C, render_pdur.render_c(pdur), "PduR_Cfg.c"),
+	]:
+		with open(path, encoding="utf-8") as stream:
+			actual = stream.read()
+		diff = _first_diff(actual, expected_text)
+		if diff:
+			failures += 1
+			print("[DRIFT] %s 与 pduR.yaml 重渲染结果不一致" % label)
+			print(diff)
+		else:
+			print("[ OK ] %s" % label)
+
 	print("drift: %s" % ("OK（生成物与真源一致）" if failures == 0
 	                     else "%d 处漂移" % failures))
 	return 0 if failures == 0 else 1
@@ -670,6 +750,23 @@ def main(argv=None):
 	canif_compare = sub.add_parser("canif-compare", help="渲染回读与模型比对")
 	canif_compare.add_argument("--yaml", default=CANIF_YAML)
 	canif_compare.set_defaults(func=cmd_canif_compare)
+
+	pdur_migrate = sub.add_parser("pdur-migrate", help="从入库 PduR_Cfg 反推 pduR.yaml")
+	pdur_migrate.add_argument("--yaml", default=PDUR_YAML)
+	pdur_migrate.set_defaults(func=cmd_pdur_migrate)
+
+	pdur_check = sub.add_parser("pdur-check", help="校验 pduR.yaml")
+	pdur_check.add_argument("--yaml", default=PDUR_YAML)
+	pdur_check.set_defaults(func=cmd_pdur_check)
+
+	pdur_compare = sub.add_parser("pdur-compare", help="渲染回读与模型比对")
+	pdur_compare.add_argument("--yaml", default=PDUR_YAML)
+	pdur_compare.set_defaults(func=cmd_pdur_compare)
+
+	pdur_generate = sub.add_parser("pdur-generate", help="渲染 PduR_Cfg.c/h")
+	pdur_generate.add_argument("--yaml", default=PDUR_YAML)
+	pdur_generate.add_argument("--write", action="store_true")
+	pdur_generate.set_defaults(func=cmd_pdur_generate)
 
 	cansm_migrate = sub.add_parser("cansm-migrate", help="从入库 CanSM_Cfg 反推 cansm.yaml")
 	cansm_migrate.add_argument("--yaml", default=CANSM_YAML)

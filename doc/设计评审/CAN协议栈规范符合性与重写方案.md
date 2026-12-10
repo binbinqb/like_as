@@ -408,7 +408,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 |---|---|---|---|
 | **P0** | 许可止血（无功能改动） | ✅ MIT `LICENSE` + `THIRD_PARTY_NOTICES.md` + README 过渡期声明；✅ `license_check.py`（141 个 AS 文件账本，禁止新增）；✅ 删除 44 个未使用模块文件 + ara 残留；构建/回归/台架不变 | **完成**（三镜像、回归 15/15、m2/m14 通过） |
 | **P1a-1** | PduR 实现自研 | 自研路由引擎（PduR.c 191 行）+ 4 个适配入口 + 6 个头；配置表沿用现有 `PduR_Cfg.c/h`（未改结构）；删除 17 个 AS 文件 | **完成**：m2 39/39、m3 18/18、m6/m7 通过、m10 22/22、m19 34/34 |
-| **P1a-2** | PduR 配置生成 | `pduR.yaml` 接管 50 条路由（端点/模块 PDU 号/确认拓扑），生成 `PduR_Cfg.c/h`；退役 `sync_pdur.py` 注入 | 路由表 compare 无损；`drift`；m10/m19/诊断台架 | 待启动 |
+| **P1a-2** | PduR 配置生成 | `pduR.yaml` 接管 50 条路由（手工 8 + 矩阵 42），生成 `PduR_Cfg.c/h`；`sync_pdur` 改薄桥；`config.py`/a4 移除 PduR.json 生成与注入 | **完成**：compare/drift/pdu_route 8 项、回归 15/15、台架全过 |
 | **P1b** | CanTp 自研 | 自写分段/重组/流控/STmin/超时；替换 3 文件/1428 行 | m3、m6、m7 |
 | **P1c** | CanSM/CanNm/ComM/Nm 自研 | 按 CanSM → CanNm → ComM → Nm 顺序；配置沿用 `cansm.yaml`/`cannm.yaml` | m12（bus-off）、m9（NM）、m2 |
 | **P1d** | Com 自研（最大） | 自写 Com 运行期（收发/打包/超时/通知）；同时把 AS Com 生成器换成 `com.yaml` → 自有渲染器；替换 1509 + 16534 行 | m10、m19、回归全量 |
@@ -530,6 +530,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | 阶段 1b-2：`cansm.yaml` 生成 `app/config/CanSM_Cfg.c/h`（两级 bus-off 参数、模式请求重发）；跨层断言 ControllerId/TransceiverId | 完成，构建 + m12 15/15、m2 39/39 |
 | 2026-12-10 | **目标升级**：上游 AS 为 GPLv3+商业双许可，决定全栈自研、移除 AS 派生代码；许可盘点了 134 个 AS 头文件、42 个 AS 生成器；方案改为"先删、再换、最后清账" | 完成（本文件第二版） |
 | 2026-12-10 | **P0 执行**：MIT LICENSE + 第三方声明 + `license_check`（141 个 AS 文件账本，进回归）；删除 44 个未链接模块文件与 ara 残留；三镜像构建、回归 15/15、m2/m14 台架不变 | 完成 |
+| 2026-12-10 | **P1a-2 PduR 配置生成**：`pduR.yaml` 接管 50 条路由；渲染器固定 5 个模块 API 表；`sync_pdur` 薄桥；config.py/a4 去掉 PduR.json 生成与注入 | 完成，compare/drift 一致、pdu_route 8/8、回归 15/15、m2/m3/m10/m19 通过 |
 | 2026-12-10 | **P1a-1 PduR 自研**：路由引擎重写（191 行，IF/TP 两类路由、确认往上游、DET 校验）+ 4 个适配入口 + 公共/私有头；删除 17 个 AS 文件、5 个未用适配头；配置表暂沿用既有 `PduR_Cfg.c/h` | 完成，三镜像 + m2/m3/m6/m7/m10/m19 全过；许可账本 141→122 |
 | 待办 | P1a：PduR 自研（17 文件/1103 行，`pduR.yaml` 配置与实现同批） | 未开始 |
 | 2026-12-10 | GUI 收敛：删除 `tools/config/tool.py`；回归去掉旧 GUI 自检用例（15→14）；文档统一指向 `tools/new_config_tool/` | 完成 |

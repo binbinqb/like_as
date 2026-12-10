@@ -73,7 +73,6 @@ DBC0 = os.path.join(CFG, "dbc", "can0.dbc")
 # 生成链固定顺序：Com 是唯一"生成后拷入 config"的模块（A4 结论）
 GEN_JSON = [
 	os.path.join(CFG, "CanIf", "CanIf.json"),
-	os.path.join(CFG, "PduR", "PduR.json"),
 	os.path.join(CFG, "Com", "Com.json"),
 ]
 GEN_COPY = [  # (GEN 目录, 目标目录)
