@@ -174,3 +174,13 @@ python tools/bench/busoff_recover_check.py --port COM4 --cycles 3 --ack-off-seco
 4. **稳态核对每 10 ms 调一次 `CanIf_GetPduMode`**：当前实现是简单 RAM 读，开销
    可忽略；若未来 CanIf 的查询变成非平凡实现，需要评估。
 5. 未提交（按任务要求不 commit）；工作区里同期其他改动不属于本任务。
+
+
+## 7. 后续修正（2026-12-10，fe7c60c）
+
+首版修复在 FULLCOM/SILENTCOM 稳态每拍核对并强制回请求模式，台架 m2 发现
+它会覆盖手动 `can pdu offline`（OFFLINE 后 0x123 又被恢复）。收敛方案：
+上下文新增 `pduModeRepairTimer`，只在 bus-off 恢复开始/控制器重启
+（`CanSM_ControllerModeIndication(STARTED)`）后的 `BorTimeTxEnsured` 窗口内
+核对并纠回；窗口外尊重外部 PDU 模式控制。`busoff_recover_check` B3 注入补上
+`bBusOff`（真实 bus-off 触发链）后仍 3 循环 12/12；m2 恢复 39/39。

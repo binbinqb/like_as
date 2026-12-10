@@ -9,9 +9,9 @@
   "clean": true,
   "jobs": null,
   "git": {
-    "head": "aaa05d4",
+    "head": "fe7c60c",
     "branch": "main",
-    "subject": "fix: CanTp 忙重试缓存帧——不再重复向上取数/推进 SN",
+    "subject": "fix: CanSM PDU 模式修复收敛到恢复窗口，避免覆盖手动 pdu offline",
     "dirty": false
   },
   "environment": {
@@ -44,26 +44,26 @@
       "image": "App",
       "profile": null,
       "path": "project/cvm0146_evb/app/build/app_a/firmware/App.s19",
-      "sha256": "e6c82ca3591758be13c13da5720979681a5f3d1594370706c90dd4537e4525d2",
-      "payload_bytes": 251224,
-      "records": 7853
+      "sha256": "b67d35392e9369c90a425c5b2fd5c24bbc05cffbc0f6e69fc191408f3f533a84",
+      "payload_bytes": 251248,
+      "records": 7854
     },
     {
       "name": "AppB",
       "image": "AppB",
       "profile": null,
       "path": "project/cvm0146_evb/app/build/app_b/firmware/AppB.s19",
-      "sha256": "7e290009b9f583a0091610c5607ee8dda6d15388ab95164c9678dcb38c0e5788",
-      "payload_bytes": 251224,
-      "records": 7853
+      "sha256": "c0f5d00e17656cd4b31ec331482f083d392afe98cb48deb7b08081c350114ee2",
+      "payload_bytes": 251248,
+      "records": 7854
     },
     {
       "name": "App-no-shell",
       "image": "App",
       "profile": "no-shell",
       "path": "project/cvm0146_evb/app/build/app_a-no-shell/firmware/App.s19",
-      "sha256": "8915775a6d1d7c22d20a238586e2409d815c3c1857f034a01334faa802f3a36e",
-      "payload_bytes": 204928,
+      "sha256": "4d4e30bb1d6d0eb6e21027c8bda4374dd4bf90d814cf9977a872cd61f909a557",
+      "payload_bytes": 204912,
       "records": 6405
     },
     {
@@ -84,26 +84,26 @@
         "image": "App",
         "profile": null,
         "path": "project/cvm0146_evb/app/build/app_a/firmware/App.s19",
-        "sha256": "e6c82ca3591758be13c13da5720979681a5f3d1594370706c90dd4537e4525d2",
-        "payload_bytes": 251224,
-        "records": 7853
+        "sha256": "b67d35392e9369c90a425c5b2fd5c24bbc05cffbc0f6e69fc191408f3f533a84",
+        "payload_bytes": 251248,
+        "records": 7854
       },
       {
         "name": "AppB",
         "image": "AppB",
         "profile": null,
         "path": "project/cvm0146_evb/app/build/app_b/firmware/AppB.s19",
-        "sha256": "7e290009b9f583a0091610c5607ee8dda6d15388ab95164c9678dcb38c0e5788",
-        "payload_bytes": 251224,
-        "records": 7853
+        "sha256": "c0f5d00e17656cd4b31ec331482f083d392afe98cb48deb7b08081c350114ee2",
+        "payload_bytes": 251248,
+        "records": 7854
       },
       {
         "name": "App-no-shell",
         "image": "App",
         "profile": "no-shell",
         "path": "project/cvm0146_evb/app/build/app_a-no-shell/firmware/App.s19",
-        "sha256": "8915775a6d1d7c22d20a238586e2409d815c3c1857f034a01334faa802f3a36e",
-        "payload_bytes": 204928,
+        "sha256": "4d4e30bb1d6d0eb6e21027c8bda4374dd4bf90d814cf9977a872cd61f909a557",
+        "payload_bytes": 204912,
         "records": 6405
       },
       {
@@ -121,36 +121,36 @@
         "name": "App",
         "status": "SAME",
         "same": true,
-        "sha256": "e6c82ca3591758be13c13da5720979681a5f3d1594370706c90dd4537e4525d2",
-        "reference_sha256": "e6c82ca3591758be13c13da5720979681a5f3d1594370706c90dd4537e4525d2",
-        "payload_bytes": 251224,
-        "reference_payload_bytes": 251224,
+        "sha256": "b67d35392e9369c90a425c5b2fd5c24bbc05cffbc0f6e69fc191408f3f533a84",
+        "reference_sha256": "b67d35392e9369c90a425c5b2fd5c24bbc05cffbc0f6e69fc191408f3f533a84",
+        "payload_bytes": 251248,
+        "reference_payload_bytes": 251248,
         "payload_bytes_same": true,
-        "records": 7853,
-        "reference_records": 7853,
+        "records": 7854,
+        "reference_records": 7854,
         "records_same": true
       },
       {
         "name": "AppB",
         "status": "SAME",
         "same": true,
-        "sha256": "7e290009b9f583a0091610c5607ee8dda6d15388ab95164c9678dcb38c0e5788",
-        "reference_sha256": "7e290009b9f583a0091610c5607ee8dda6d15388ab95164c9678dcb38c0e5788",
-        "payload_bytes": 251224,
-        "reference_payload_bytes": 251224,
+        "sha256": "c0f5d00e17656cd4b31ec331482f083d392afe98cb48deb7b08081c350114ee2",
+        "reference_sha256": "c0f5d00e17656cd4b31ec331482f083d392afe98cb48deb7b08081c350114ee2",
+        "payload_bytes": 251248,
+        "reference_payload_bytes": 251248,
         "payload_bytes_same": true,
-        "records": 7853,
-        "reference_records": 7853,
+        "records": 7854,
+        "reference_records": 7854,
         "records_same": true
       },
       {
         "name": "App-no-shell",
         "status": "SAME",
         "same": true,
-        "sha256": "8915775a6d1d7c22d20a238586e2409d815c3c1857f034a01334faa802f3a36e",
-        "reference_sha256": "8915775a6d1d7c22d20a238586e2409d815c3c1857f034a01334faa802f3a36e",
-        "payload_bytes": 204928,
-        "reference_payload_bytes": 204928,
+        "sha256": "4d4e30bb1d6d0eb6e21027c8bda4374dd4bf90d814cf9977a872cd61f909a557",
+        "reference_sha256": "4d4e30bb1d6d0eb6e21027c8bda4374dd4bf90d814cf9977a872cd61f909a557",
+        "payload_bytes": 204912,
+        "reference_payload_bytes": 204912,
         "payload_bytes_same": true,
         "records": 6405,
         "reference_records": 6405,
@@ -176,5 +176,5 @@
     "compared": true,
     "mismatches": []
   },
-  "note": "P6 收尾四镜像两轮清理重建报告归档（2026-12-10）；对应提交 aaa05d4。"
+  "note": "P6 最终验收四镜像两轮清理重建报告归档（2026-12-10）；对应提交 fe7c60c。"
 }
