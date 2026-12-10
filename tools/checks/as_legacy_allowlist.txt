@@ -11,10 +11,6 @@ src/infras/libraries/mempool/include/mempool.h
 src/infras/libraries/mempool/mempool.c
 src/infras/libraries/stdbit/include/Std_Bit.h
 src/infras/libraries/stdbit/src/std_bit.c
-src/infras/memory/Ea/include/Ea.h
-src/infras/memory/Fee/include/Fee.h
-src/infras/memory/MemIf/include/MemIf.h
-src/infras/memory/NvM/include/NvM.h
 src/infras/shell/include/shell.h
 tools/generator/BL.py
 tools/generator/CanIf.py
