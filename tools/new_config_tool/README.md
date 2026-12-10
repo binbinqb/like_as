@@ -100,6 +100,24 @@ python tools/new_config_tool/tool.py cantrcv-compare
 python tools/new_config_tool/tool.py cantrcv-generate --write
 ```
 
+## Com 层
+
+| 项 | 内容 |
+|---|---|
+| 真源 | `project/cvm0146_evb/config/com.yaml` |
+| 生成物 | `project/cvm0146_evb/config/Com_Cfg.c/h` 整文件生成 |
+| 特殊点 | 客户 DBC 不在库，CAN1 的 40 条报文只能从入库 `Com_Cfg.c/h` 反向提取；CANTEST 内联 `Com.json` 只做交叉核对 |
+| 跨层断言 | TX 的 `PDUR_*` 必须在 `PduR_Cfg.h`；每条 `COM_*` 必须在 `PduR_Cfg.c` 有路由；组号必须在 `ComM_Cfg.c` 被引用 |
+| 对拍 | 除 8 行文件头外，新渲染与旧产物逐字节一致；CANTEST 内联 JSON 与 C 提取逐字段一致 |
+
+```powershell
+python tools/new_config_tool/tool.py com-migrate   # 入库 Com_Cfg.c/h -> com.yaml
+python tools/new_config_tool/tool.py com-check     # 编号/位布局/类型 + PduR/ComM 跨层断言
+python tools/new_config_tool/tool.py com-compare   # 渲染回读与 com.yaml 逐字段比对
+python tools/new_config_tool/tool.py com-generate --out build/tmp_com_gen   # 临时目录对拍
+python tools/new_config_tool/tool.py com-generate --write                   # 写回 config/
+```
+
 ## 迁移状态（2026-12-10）
 
 - [x] 工具骨架、数据模型、校验、渲染器
@@ -110,6 +128,7 @@ python tools/new_config_tool/tool.py cantrcv-generate --write
 - [x] `cantrcv` 层（第三纵切）：cantrcv.yaml + 整文件生成，已进 drift 断言
 - [x] CAN0 的 RX 表与 6 个 PduR shim 收进 canif.yaml（生成块接管，手写壳只剩配置结构）
 - [x] 生成物漂移断言（`tool.py drift`）接进回归：手改生成物会立刻红
+- [x] `com` 层：com.yaml + 反向提取 + 渲染/回读 + drift；新产物与旧产物除文件头外逐字节一致，m10/m23/com_retry 台架通过
 
 ## 约束
 

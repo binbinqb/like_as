@@ -104,8 +104,11 @@ function(likeas_configuration project_dir)
 	cmake_parse_arguments(C "" "SHELL_JSON" "" ${ARGN})
 
 	set(generator "${REPO_ROOT}/tools/build/generate_config.py")
+	# 生成器实现已从 tools/generator 迁到自研 tools/new_config_tool/boardgen；
+	# 改生成器（或入口脚本）等于改产物，都要触发重新生成。
 	file(GLOB_RECURSE generator_inputs CONFIGURE_DEPENDS
-		"${REPO_ROOT}/tools/generator/*.py" "${REPO_ROOT}/tools/generator/templates/*")
+		"${REPO_ROOT}/tools/new_config_tool/boardgen/*.py"
+		"${REPO_ROOT}/tools/build/generate_config.py")
 
 	set(board_json "${project_dir}/config/board.yaml")
 	set(board_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/Board/GEN")

@@ -1,0 +1,627 @@
+# Com 层配置（真源）。
+#
+# 由 tools/new_config_tool 生成 Com_Cfg.c/h；不要手改生成物。
+#
+# 编号规则：报文/信号编号、COM_SID_、PDU 编号、组号都由本文件的顺序
+# 派生（网络 -> 报文 -> 信号），不单独落盘，避免编号与数组下标不一致。
+# 宏名规则：报文宏 = COM_<网络>_<报文>（报文名已带网络前缀时不重复加）；
+# C 侧对象名保留原始报文名/信号名。
+#
+# 字段默认值：initial=0、timeout=0、firstTimeout=0、sign="+"、
+# timeoutAction=NONE、dataInvalidAction=NOTIFY；非默认值才写出来。
+#   网络：type=CAN、index=Can_Write 网络下标、groupId=Com I-PDU 组号
+#   报文：TX 用 cycleTime/firstTime；RX 用 timeout/firstTimeout（毫秒）
+#   信号：start=起始位、size=位宽、endian=little/big
+mainFunctionPeriod: 10
+usePbConfig: false
+networks:
+  - name: CAN1
+    type: CAN
+    index: 0
+    groupId: 0
+    messages:
+      - name: BCM_LCSF_TX
+        id: 0x98FE4021
+        dlc: 8
+        direction: TX
+        cycleTime: 50
+        signals:
+          - {name: BCM_LowBeamSts, start: 4, size: 2, endian: little}
+          - {name: BCM_HighBeamSts, start: 6, size: 2, endian: little}
+          - {name: BCM_FrontFogSts, start: 8, size: 2, endian: little}
+          - {name: BCM_TurnRLightSts, start: 12, size: 2, endian: little}
+          - {name: BCM_TurnLLightSts, start: 14, size: 2, endian: little}
+          - {name: BCM_DRLSts, start: 24, size: 2, endian: little}
+          - {name: BCM_PositionLightSts, start: 30, size: 2, endian: little}
+          - {name: BCM_RearFogSts, start: 32, size: 2, endian: little}
+          - {name: BackUpLightSt, start: 44, size: 2, endian: little}
+          - {name: BrakelightST, start: 46, size: 2, endian: little}
+          - {name: InteriorLampSt, start: 48, size: 2, endian: little}
+      - name: BCM_Ctrl_TX
+        id: 0x98FF0C21
+        dlc: 8
+        direction: TX
+        cycleTime: 100
+        signals:
+          - {name: BCM_PassWindowLcokSw, start: 0, size: 2, endian: little}
+          - {name: CentralLockSw, start: 2, size: 2, endian: little}
+          - {name: MRightFrontWinSw, start: 4, size: 2, endian: little}
+          - {name: MLeftFrontWinSw, start: 6, size: 2, endian: little}
+          - {name: RightFrontWinSw, start: 10, size: 2, endian: little}
+          - {name: MRightRearWinSw, start: 12, size: 2, endian: little}
+          - {name: MLeftRearWinSw, start: 14, size: 2, endian: little}
+          - {name: RightRearWinSw, start: 16, size: 2, endian: little}
+          - {name: LeftRearWinSw, start: 18, size: 2, endian: little}
+          - {name: BCM_Ctrl_TX_MechKeySt, start: 20, size: 2, endian: little}
+          - {name: LeftFrontWinSt, start: 22, size: 2, endian: little}
+          - {name: RightFrontWinSt, start: 24, size: 2, endian: little}
+          - {name: LeftRearWinSt, start: 26, size: 2, endian: little}
+          - {name: RightRearWinSt, start: 28, size: 2, endian: little}
+          - {name: DoorLockMotorState, start: 30, size: 2, endian: little}
+          - {name: RemoteDoorState, start: 32, size: 2, endian: little}
+          - {name: LeftFrontWinErrorSt, start: 48, size: 2, endian: little}
+          - {name: RightFrontWinErrorSt, start: 50, size: 2, endian: little}
+          - {name: LeftRearWinErrorSt, start: 52, size: 2, endian: little}
+          - {name: RightRearWinErrorSt, start: 54, size: 2, endian: little}
+      - name: BCM_OEL_TX
+        id: 0x8CFDCC21
+        dlc: 8
+        direction: TX
+        cycleTime: 100
+        signals:
+          - {name: HazardSw, start: 12, size: 2, endian: little}
+          - {name: HazardSt, start: 40, size: 2, endian: little}
+      - name: BCM_OWW_TX
+        id: 0x98FDCD21
+        dlc: 8
+        direction: TX
+        cycleTime: 200
+        signals:
+          - {name: WiperSt, start: 8, size: 2, endian: little}
+      - name: BCM_DoorCtrl_TX
+        id: 0x98FE4E21
+        dlc: 8
+        direction: TX
+        cycleTime: 100
+        signals:
+          - {name: SKC_u8PEPSICUIndCnt_WF, start: 0, size: 2, endian: little}
+          - {name: PRM_u8PEPSICUIndCnt_WF, start: 2, size: 2, endian: little}
+          - {name: ATP_u8DrvLockRotor_WF, start: 4, size: 2, endian: little}
+          - {name: ESCL_u8AuthReqCnt_WF, start: 6, size: 2, endian: little}
+          - {name: BCM_OpenStatusofDdoor, start: 8, size: 2, endian: little}
+          - {name: BCM_OpenStatusofPdoor, start: 10, size: 2, endian: little}
+          - {name: BCM_OpenStatusofLeftReardoor, start: 12, size: 2, endian: little}
+          - {name: BCM_OpenStatusofRightReardoor, start: 14, size: 2, endian: little}
+          - {name: BASE_u8AuthResultCnt_WF, start: 16, size: 3, endian: little}
+          - {name: BSW_TPMS_FrameCnt_WF, start: 19, size: 4, endian: little}
+          - {name: PAM_u8SleepFlag_WF, start: 23, size: 1, endian: little}
+          - {name: ATP_u8PasLockRotor_WF, start: 24, size: 2, endian: little}
+          - {name: FEE_APPWriteIdleFlag_WF, start: 28, size: 2, endian: little}
+          - {name: FEE_BOOTWriteIdleFlag_WF, start: 30, size: 2, endian: little}
+          - {name: WIN_u8DrvWinCmdCAN_WF, start: 32, size: 4, endian: little}
+          - {name: WIN_u8PasWinCmdCAN_WF, start: 36, size: 4, endian: little}
+          - {name: TUL_u8HonkingStyle_WF, start: 40, size: 4, endian: little}
+          - {name: DLC_u8LockSource_WF, start: 44, size: 4, endian: little}
+          - {name: HornRelaySt, start: 48, size: 2, endian: little}
+          - {name: BrakeLightWarning, start: 50, size: 2, endian: little}
+          - {name: LF_SendCounter_WF, start: 56, size: 4, endian: little}
+          - {name: LF_Commond_WF, start: 60, size: 4, endian: little}
+      - name: BCM_DM1_TX
+        id: 0x98FECA21
+        dlc: 8
+        direction: TX
+        cycleTime: 1000
+        signals:
+          - {name: DM1_MalfunctionIndicatorLampStatus, start: 2, size: 2, endian: little}
+          - {name: DM1_RedStopLampState, start: 4, size: 2, endian: little}
+          - {name: BCM_LeastByteofSPN, start: 16, size: 8, endian: little}
+          - {name: BCM_SecondByteofSPN, start: 24, size: 8, endian: little}
+          - {name: BCM_FMI, start: 32, size: 5, endian: little}
+          - {name: BCM_3MostBitofSPN, start: 37, size: 3, endian: little}
+          - {name: BCM_OC, start: 40, size: 7, endian: little}
+          - {name: BCM_CM, start: 47, size: 1, endian: little}
+      - name: Crash_Notification_RX
+        id: 0x94F02B54
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: SRS_Crash_Type, start: 0, size: 5, endian: little}
+      - name: AMB_Ambient_Conditions_RX
+        id: 0x98FEF500
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: AMB_BarometricPress, start: 0, size: 8, endian: little}
+          - {name: LFE1_AmbientAirTemp, start: 24, size: 16, endian: little}
+          - {name: LFE1_EngAirIntakeTemp, start: 40, size: 8, endian: little}
+      - name: PEPS1_RX
+        id: 0x98FF0534
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: PEPsKeyInState, start: 2, size: 2, endian: little}
+          - {name: PEPS_PkeLockCmd, start: 8, size: 4, endian: little}
+          - {name: PEPS_PowerMode, start: 21, size: 3, endian: little}
+          - {name: PEPS_ESCLInhabitSt, start: 24, size: 2, endian: little}
+          - {name: PEPS_EmergencyST, start: 28, size: 2, endian: little}
+          - {name: PEPS_KeyAuthenticationSt_PEPS, start: 30, size: 2, endian: little}
+          - {name: ESCL_failure, start: 32, size: 1, endian: little}
+          - {name: PEPS_failure, start: 33, size: 1, endian: little}
+          - {name: Key_Not_Found, start: 34, size: 1, endian: little}
+          - {name: Key_Battery_Low, start: 35, size: 1, endian: little}
+          - {name: PEPS_PEPSICUInd, start: 36, size: 4, endian: little}
+          - {name: PEPsKeyInFeedback, start: 40, size: 2, endian: little}
+          - {name: ACC_FB, start: 42, size: 1, endian: little}
+          - {name: IGN1_FB, start: 43, size: 1, endian: little}
+          - {name: PEPsKeyOutFeedback, start: 46, size: 2, endian: little}
+          - {name: Alive_counter, start: 48, size: 8, endian: little}
+          - {name: PEPS1_RX_CRC, start: 56, size: 8, endian: little}
+      - name: PEPS2_RX
+        id: 0x98FF7534
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: Key1_Inside_St, start: 0, size: 1, endian: little}
+          - {name: Key2_Inside_St, start: 1, size: 1, endian: little}
+          - {name: Key3_Inside_St, start: 2, size: 1, endian: little}
+          - {name: Key4_Inside_St, start: 3, size: 1, endian: little}
+          - {name: Key1_Inhibit_St, start: 4, size: 1, endian: little}
+          - {name: Key2_Inhibit_St, start: 5, size: 1, endian: little}
+          - {name: Key3_Inhibit_St, start: 6, size: 1, endian: little}
+          - {name: Key4_Inhibit_St, start: 7, size: 1, endian: little}
+          - {name: RKE_u8UnlockCounter_WF, start: 8, size: 4, endian: little}
+          - {name: RKE_u8SearchCounter_WF, start: 12, size: 4, endian: little}
+          - {name: KE_u8LockCounter_WF, start: 16, size: 4, endian: little}
+          - {name: PKE_Count_WF, start: 20, size: 4, endian: little}
+          - {name: WKUPFALG_WF, start: 24, size: 30, endian: little}
+          - {name: DLC_u8DrvPESts_WF, start: 54, size: 1, endian: little}
+          - {name: SSB_u8SWSts_WF, start: 55, size: 1, endian: little}
+          - {name: PKE_AuthResult_WF, start: 56, size: 2, endian: little}
+          - {name: FEE_DTCWriteIdleFlag_WF, start: 58, size: 2, endian: little}
+          - {name: PMM_u8PwrStsLoad_WF, start: 60, size: 2, endian: little}
+          - {name: SWK_u8NmSleepSt_WF, start: 62, size: 1, endian: little}
+          - {name: DLC_u8PasPESts_WF, start: 63, size: 1, endian: little}
+      - name: PEPS_ESCLM_RX
+        id: 0x90FFB634
+        dlc: 5
+        direction: RX
+        signals:
+          - {name: PEPS_SUB_ID, start: 0, size: 2, endian: little}
+          - {name: PEPS_AuthResp, start: 8, size: 32, endian: little}
+      - name: ACL_RX
+        id: 0x98EEFF00
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ManufacturerCode, start: 21, size: 11, endian: little}
+      - name: EOI_RX
+        id: 0x8CFD9200
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: EngOperatingState, start: 0, size: 4, endian: little}
+      - name: ETC2_RX
+        id: 0x98F00503
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: TransCurrentGear, start: 24, size: 8, endian: little}
+      - name: ESCL1_RX
+        id: 0x90FFB04D
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ESCL_St, start: 0, size: 2, endian: little}
+          - {name: ESCL_WarnSafety, start: 2, size: 2, endian: little}
+          - {name: ESCL_PromptRotateSteerWheel, start: 4, size: 2, endian: little}
+          - {name: AliveCounter, start: 48, size: 8, endian: little}
+          - {name: ESCL1_RX_CRC, start: 56, size: 8, endian: little}
+      - name: ESCLM_PEPS_RX
+        id: 0x90FFB24D
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ESCL_SUB_ID, start: 0, size: 2, endian: little}
+          - {name: ESCL_AuthChallenge, start: 8, size: 32, endian: little}
+          - {name: ESCL_AuthResult, start: 40, size: 2, endian: little}
+      - name: ESCL_NM_RX
+        id: 0x98FF904D
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: Destination_Address, start: 0, size: 8, endian: little}
+      - name: DW_State_RX
+        id: 0x98FF0CEC
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: SecAlarm, start: 0, size: 2, endian: little}
+          - {name: ESCL_u8SleepFlag_NM_WF, start: 2, size: 1, endian: little}
+          - {name: WIN_u8SleepFlag_NM_WF, start: 3, size: 1, endian: little}
+          - {name: ACC_u8SleepFlag_NM_WF, start: 4, size: 1, endian: little}
+          - {name: RMH_u8SleepFlag_NM_WF, start: 5, size: 1, endian: little}
+          - {name: DLC_u8SleepFlag_NM_WF, start: 6, size: 1, endian: little}
+          - {name: SAC_u8SleepFlag_NM_WF, start: 7, size: 1, endian: little}
+          - {name: HORN_u8SleepFlag_NM_WF, start: 8, size: 1, endian: little}
+          - {name: TUL_u8SleepFlag_NM_WF, start: 9, size: 1, endian: little}
+          - {name: FMHL_u8SleepFlag_NM_WF, start: 10, size: 1, endian: little}
+          - {name: AHL_u8SleepFlag_NM_WF, start: 11, size: 1, endian: little}
+          - {name: POL_u8SleepFlag_NM_WF, start: 12, size: 1, endian: little}
+          - {name: LBL_u8SleepFlag_NM_WF, start: 13, size: 1, endian: little}
+          - {name: HBL_u8SleepFlag_NM_WF, start: 14, size: 1, endian: little}
+          - {name: FFL_u8SleepFlag_NM_WF, start: 15, size: 1, endian: little}
+          - {name: DW_State_RX_MechKeySt, start: 20, size: 2, endian: little}
+          - {name: RFL_u8SleepFlag_NM_WF, start: 24, size: 1, endian: little}
+          - {name: DRL_u8SleepFlag_NM_WF, start: 25, size: 1, endian: little}
+          - {name: BRL_u8SleepFlag_NM_WF, start: 26, size: 1, endian: little}
+          - {name: SLED_u8SleepFlag_WF, start: 27, size: 1, endian: little}
+          - {name: DML_u8LampSleepFlag_NM_WF, start: 28, size: 1, endian: little}
+          - {name: LOL_u8SleepFlag_NM_WF, start: 29, size: 1, endian: little}
+          - {name: WDIL_u8SleepFlag_NM_WF, start: 30, size: 1, endian: little}
+          - {name: SKC_u8SleepFlag_WF, start: 31, size: 1, endian: little}
+          - {name: DLC_u8UnlockSource_WF, start: 32, size: 4, endian: little}
+          - {name: ON_SW_WF, start: 36, size: 1, endian: little}
+          - {name: ST_SW_WF, start: 37, size: 1, endian: little}
+          - {name: ACC_SW_WF, start: 38, size: 1, endian: little}
+          - {name: Lighting_Sensor_WF, start: 39, size: 1, endian: little}
+          - {name: VehicleVoltage, start: 46, size: 2, endian: little}
+          - {name: Mirror_Heat_SW_WF, start: 48, size: 1, endian: little}
+          - {name: LOGO_SW_WF, start: 49, size: 1, endian: little}
+          - {name: Window_Inhibite_SW_WF, start: 50, size: 1, endian: little}
+          - {name: Key_IN_WF, start: 51, size: 1, endian: little}
+          - {name: Reserve1_SW_WF, start: 52, size: 1, endian: little}
+          - {name: Reserve5_SW_WF, start: 53, size: 1, endian: little}
+          - {name: FL_TL_LED_Fb_WF, start: 54, size: 1, endian: little}
+          - {name: FR_TL_LED_Fb_WF, start: 55, size: 1, endian: little}
+          - {name: Reserve2_SW_WF, start: 56, size: 1, endian: little}
+          - {name: Reserve3_SW_WF, start: 57, size: 1, endian: little}
+          - {name: Reserve4_SW_WF, start: 58, size: 1, endian: little}
+          - {name: DIL_Brake_WF, start: 59, size: 1, endian: little}
+          - {name: SSB_SW1_WF, start: 60, size: 1, endian: little}
+          - {name: DIH_SSB_SW2_WF, start: 61, size: 1, endian: little}
+          - {name: RDoor_SW_WF, start: 62, size: 1, endian: little}
+          - {name: LDoor_SW_WF, start: 63, size: 1, endian: little}
+      - name: IC_MSG_RX
+        id: 0x98FF0917
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: DoorOpenSw, start: 12, size: 2, endian: little}
+      - name: EEC1_Electronic_Engine_Controller_1_RX
+        id: 0x8CF00400
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: EEC1_EngTorqueMode, start: 0, size: 4, endian: little}
+          - {name: EEC1_ActlEngPrcntTrqueHighResolution, start: 4, size: 4, endian: little}
+          - {name: EEC1_DriversDemandPercentTorque, start: 8, size: 8, endian: little}
+          - {name: EEC1_ActualEngPercentTorque, start: 16, size: 8, endian: little}
+          - {name: EEC1_EngSpeed, start: 24, size: 16, endian: little}
+          - {name: EEC1_ECU_SA, start: 40, size: 8, endian: little}
+          - {name: EEC1_EngDemandPercentTorque, start: 56, size: 8, endian: little}
+      - name: CCVS_RX
+        id: 0x98FEF121
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ParkingBrakeSwitch, start: 2, size: 2, endian: little}
+      - name: VCU_4_RX
+        id: 0x98FF12EF
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: VBUS_VCU4_N_VehicleSpeed, start: 0, size: 16, endian: little}
+          - {name: VBUS_VCU4_St_Gears, start: 32, size: 2, endian: little}
+          - {name: VBUS_VCU4_St_Ready, start: 34, size: 1, endian: little}
+          - {name: VBUS_VCU4_St_BrakeSta, start: 58, size: 1, endian: little}
+      - name: TCO1_RX
+        id: 0x8CFE6CEE
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: TachographVehicleSpeed, start: 48, size: 16, endian: little}
+      - name: TireCondition_RX
+        id: 0x98FEF433
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: TireLocation, start: 0, size: 8, endian: little}
+          - {name: TirePressure, start: 8, size: 8, endian: little}
+          - {name: TireTemperature, start: 16, size: 16, endian: little}
+          - {name: WheelSensorStatus, start: 32, size: 2, endian: little}
+          - {name: TireStatus, start: 34, size: 2, endian: little}
+          - {name: Tire_Sensor_Electrical_Fault, start: 36, size: 2, endian: little}
+          - {name: Tire_Air_Leakage_Rate, start: 40, size: 16, endian: little}
+          - {name: TirePressureThresholdDetection, start: 61, size: 3, endian: little}
+      - name: DM1_TPMS_RX
+        id: 0x98FECA33
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: DM1_TPMS_ProtectLampStatus, start: 0, size: 2, endian: little}
+          - {name: DM1_TPMS_AmberWarningLampStatus, start: 2, size: 2, endian: little}
+          - {name: DM1_TPMS_RedStopLampState, start: 4, size: 2, endian: little}
+          - {name: LeastByteofSPN, start: 16, size: 8, endian: little}
+          - {name: SecondByteofSPN, start: 24, size: 8, endian: little}
+          - {name: FMI, start: 32, size: 5, endian: little}
+          - {name: _3MostBitofSPN, start: 37, size: 3, endian: little}
+          - {name: OC, start: 40, size: 7, endian: little}
+          - {name: CM, start: 47, size: 1, endian: little}
+      - name: EBC1_Electronic_Brake_Controller_1_RX
+        id: 0x98F0010B
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: EBC1_ASREngCtrlActive, start: 0, size: 2, endian: little}
+          - {name: EBC1_ASRBrakeCtrlActive, start: 2, size: 2, endian: little}
+          - {name: EBC1_AntiLockBrakingActive, start: 4, size: 2, endian: little}
+          - {name: EBC1_EBSBrakeSwitch, start: 6, size: 2, endian: little}
+          - {name: EBC1_Brake_Pedal_Position, start: 8, size: 8, endian: little}
+          - {name: EBC1_ABS_OffRoad_switch, start: 16, size: 2, endian: little}
+          - {name: EBC1_ASR_OffRoad_switch, start: 18, size: 2, endian: little}
+          - {name: EBC1_ASR_HillHolder_switch, start: 20, size: 2, endian: little}
+          - {name: EBC1_Traction_ControlOverride_switch, start: 22, size: 2, endian: little}
+          - {name: ABS_Fully_Operational, start: 40, size: 2, endian: little}
+          - {name: EBC1_EBSRedWarningSignal, start: 42, size: 2, endian: little}
+          - {name: EBC1_ABS_EBSAmberWarningSignal, start: 44, size: 2, endian: little}
+          - {name: EBC1_ATC_ASRInformationSignal, start: 46, size: 2, endian: little}
+      - name: EBC5_Electronic_Brake_Controller_5_RX
+        id: 0x98FDC40B
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: Foundation_Brake_Use, start: 8, size: 2, endian: little}
+          - {name: XBR_System_State, start: 10, size: 2, endian: little}
+          - {name: XBR_Active_Control_Mode, start: 12, size: 4, endian: little}
+          - {name: XBR_Acceleration_Limit, start: 16, size: 8, endian: little}
+          - {name: Parking_Brake_Actuator_Fully_Activated, start: 24, size: 2, endian: little}
+          - {name: Emergency_Braking_Active, start: 26, size: 2, endian: little}
+      - name: DLCC1_Direct_Lamp_Control_Command_1_RX
+        id: 0x98FD0700
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: DLCC1_EngAmberWarningLampCmd, start: 2, size: 2, endian: little}
+          - {name: DLCC1_EngRedStopLampCmd, start: 4, size: 2, endian: little}
+          - {name: DLCC1_OBDMalfunctionLampCmd, start: 6, size: 2, endian: little}
+          - {name: DLCC1_EngBrakeActiveLampCmd, start: 8, size: 2, endian: little}
+          - {name: DLCC1_EngOilPressLowLampCmd, start: 12, size: 2, endian: little}
+          - {name: DLCC1_EngCoolantTempHighLampCmd, start: 14, size: 2, endian: little}
+          - {name: DLCC1_EngCoolantLevelLowLampCmd, start: 16, size: 2, endian: little}
+      - name: CCVS1_Cruise_Control_Vehicle_Speed_1_RX
+        id: 0x98FEF100
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: CCVS1_TwoSpeedAxleSwitch, start: 0, size: 2, endian: little}
+          - {name: CCVS1_ParkingBrakeSwitch, start: 2, size: 2, endian: little}
+          - {name: CCVS1_WheelBasedVehicleSpeed, start: 8, size: 16, endian: little}
+          - {name: CCVS1_CruiseCtrlActive, start: 24, size: 2, endian: little}
+          - {name: CCVS1_CruiseCtrlEnableSwitch, start: 26, size: 2, endian: little}
+          - {name: CCVS1_BrakeSwitch, start: 28, size: 2, endian: little}
+          - {name: CCVS1_ClutchSwitch, start: 30, size: 2, endian: little}
+          - {name: CCVS1_CruiseCtrlSetSwitch, start: 32, size: 2, endian: little}
+          - {name: CCVS1_CruiseCtrlCoastSwitch, start: 34, size: 2, endian: little}
+          - {name: CCVS1_CruiseCtrlResumeSwitch, start: 36, size: 2, endian: little}
+          - {name: CCVS1_CruiseCtrlAccelerateSwitch, start: 38, size: 2, endian: little}
+          - {name: CCVS1_CruiseCtrlSetSpeed, start: 40, size: 8, endian: little}
+          - {name: CCVS1_PTOGovernorState, start: 48, size: 5, endian: little}
+          - {name: CCVS1_CruiseCtrlStates, start: 53, size: 3, endian: little}
+      - name: VDC1_Vehicle_Dynamic_Stability_Control_1_RX
+        id: 0x98FE4F0B
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: VDC1_VDCInformationSignal, start: 0, size: 2, endian: little}
+          - {name: VDC1_VDCFullyOperational, start: 2, size: 2, endian: little}
+          - {name: VDC1_VDC_brake_light_request, start: 4, size: 2, endian: little}
+          - {name: VDC1_ROPEngCtrlActive, start: 8, size: 2, endian: little}
+          - {name: VDC1_ROPBrakeCtrlActive, start: 10, size: 2, endian: little}
+          - {name: VDC1_YCEngCtrlActive, start: 12, size: 2, endian: little}
+          - {name: VDC1_YCBrakeCtrlActive, start: 14, size: 2, endian: little}
+      - name: ERC1_RX
+        id: 0x98F0000F
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ERC1_RX_ERC1_ActualRetarderPercentTorque, start: 8, size: 8, endian: little}
+      - name: ERC3_RX
+        id: 0x98F00000
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ERC3_RX_ERC1_ActualRetarderPercentTorque, start: 8, size: 8, endian: little}
+      - name: ETC5_RX
+        id: 0x9CFEC321
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: TransReverseDirectionSw, start: 8, size: 2, endian: little}
+          - {name: TransNeutralSwitch, start: 10, size: 2, endian: little}
+      - name: EEC3_RX
+        id: 0x98FFBA19
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ECC_Work_Switch, start: 0, size: 1, endian: little}
+          - {name: ECC_COMP_ReqSwitch, start: 1, size: 1, endian: little}
+          - {name: ECC_WPTC_ReqSwitch, start: 2, size: 1, endian: little}
+          - {name: REC_Switch, start: 3, size: 1, endian: little}
+          - {name: Fan_Gear_Switch, start: 4, size: 4, endian: little}
+          - {name: HVAC_MODE_Switch, start: 8, size: 3, endian: little}
+          - {name: HVAC_SET_Temp_Switch, start: 11, size: 5, endian: little}
+          - {name: One_click_defrosting, start: 47, size: 1, endian: little}
+      - name: ECC2_RX
+        id: 0x98FFBC19
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ECC_Work_Status, start: 0, size: 1, endian: little}
+          - {name: ECC_COMP_ReqStatus, start: 1, size: 1, endian: little}
+          - {name: REC_Status, start: 3, size: 1, endian: little}
+          - {name: Fan_Gear, start: 4, size: 4, endian: little}
+          - {name: HVAC_MODE_Status, start: 8, size: 3, endian: little}
+          - {name: HVAC_SET_Temp, start: 11, size: 5, endian: little}
+          - {name: EVAP_Temp, start: 24, size: 8, endian: little}
+          - {name: MID_PRESS_Status, start: 42, size: 1, endian: little}
+          - {name: H_L_PRESS_Sta, start: 43, size: 2, endian: little}
+          - {name: One_click_defrosting_Status, start: 47, size: 1, endian: little}
+      - name: ID1_RX
+        id: 0x98FF4C56
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: N_Shift_WF, start: 0, size: 1, endian: little}
+          - {name: AI_Clutch_WF, start: 1, size: 1, endian: little}
+          - {name: StartupSts_Fb_WF, start: 2, size: 1, endian: little}
+          - {name: High_low_Voltage_SW_WF, start: 3, size: 1, endian: little}
+          - {name: AC_DOH_WF, start: 4, size: 1, endian: little}
+          - {name: D1_Diag_WF, start: 5, size: 1, endian: little}
+          - {name: D2_Diag_WF, start: 6, size: 1, endian: little}
+          - {name: D3_Diag_WF, start: 7, size: 1, endian: little}
+          - {name: D4_Diag_WF, start: 8, size: 1, endian: little}
+          - {name: D5_Diag_WF, start: 9, size: 1, endian: little}
+          - {name: D6_Diag_WF, start: 10, size: 1, endian: little}
+          - {name: D7_Diag_WF, start: 11, size: 1, endian: little}
+          - {name: D8_Diag_WF, start: 12, size: 1, endian: little}
+          - {name: D9_Diag_WF, start: 13, size: 1, endian: little}
+          - {name: D10_Diag_WF, start: 14, size: 1, endian: little}
+          - {name: D11_Diag_WF, start: 15, size: 1, endian: little}
+          - {name: D12_Diag_WF, start: 16, size: 1, endian: little}
+          - {name: D13_Diag_WF, start: 17, size: 1, endian: little}
+          - {name: D14_Diag_WF, start: 18, size: 1, endian: little}
+          - {name: D15_Diag_WF, start: 19, size: 1, endian: little}
+          - {name: D16_Diag_WF, start: 20, size: 1, endian: little}
+          - {name: D17_Diag_WF, start: 21, size: 1, endian: little}
+          - {name: D18_Diag_WF, start: 22, size: 1, endian: little}
+          - {name: D19_Diag_WF, start: 23, size: 1, endian: little}
+          - {name: D20_Diag_WF, start: 24, size: 1, endian: little}
+          - {name: D21_Diag_WF, start: 25, size: 1, endian: little}
+          - {name: D22_Diag_WF, start: 26, size: 1, endian: little}
+          - {name: D23_Diag_WF, start: 27, size: 1, endian: little}
+          - {name: D24_Diag_WF, start: 28, size: 1, endian: little}
+          - {name: D25_Diag_WF, start: 29, size: 1, endian: little}
+          - {name: D26_Diag_WF, start: 30, size: 1, endian: little}
+          - {name: D27_Diag_WF, start: 31, size: 1, endian: little}
+          - {name: D28_Diag_WF, start: 32, size: 1, endian: little}
+          - {name: D29_Diag_WF, start: 33, size: 1, endian: little}
+          - {name: D30_Diag_WF, start: 34, size: 1, endian: little}
+          - {name: D31_Diag_WF, start: 35, size: 1, endian: little}
+          - {name: D32_Diag_WF, start: 36, size: 1, endian: little}
+          - {name: D33_Diag_WF, start: 37, size: 1, endian: little}
+          - {name: D34_Diag_WF, start: 38, size: 1, endian: little}
+          - {name: D35_Diag_WF, start: 39, size: 1, endian: little}
+          - {name: D36_Diag_WF, start: 40, size: 1, endian: little}
+          - {name: D38_Diag_WF, start: 41, size: 1, endian: little}
+          - {name: D39_Diag_WF, start: 42, size: 1, endian: little}
+          - {name: D40_Diag_WF, start: 43, size: 1, endian: little}
+          - {name: D41_Diag_WF, start: 44, size: 1, endian: little}
+          - {name: Wiper_H_RlyCoil_Ctrl_WF, start: 45, size: 1, endian: little}
+          - {name: Blower_RlyCoil_Ctrl_WF, start: 46, size: 1, endian: little}
+          - {name: IG_Fb_WF, start: 47, size: 1, endian: little}
+          - {name: IG_RlyCoil_Ctrl_WF, start: 48, size: 1, endian: little}
+          - {name: ACC_Fb_WF, start: 49, size: 1, endian: little}
+          - {name: ACC_RlyCoil_Ctrl_WF, start: 50, size: 1, endian: little}
+          - {name: Horn_RlyCoil_Ctrl_WF, start: 51, size: 1, endian: little}
+          - {name: Wiper_Power_RlyCoil_Ctrl_WF, start: 52, size: 1, endian: little}
+          - {name: Startup_SIG_WF, start: 53, size: 1, endian: little}
+          - {name: F_LOGO_Lamp_WF, start: 54, size: 1, endian: little}
+          - {name: Washer_Motor_WF, start: 55, size: 1, endian: little}
+          - {name: HSD1_Reserve_WF, start: 56, size: 1, endian: little}
+          - {name: Battery_Saver_WF, start: 57, size: 1, endian: little}
+          - {name: Dome_Lamp_WF, start: 58, size: 1, endian: little}
+          - {name: LSD1_Reserve_WF, start: 59, size: 1, endian: little}
+          - {name: LSD2_Reserve_WF, start: 60, size: 1, endian: little}
+          - {name: Window_Indication_Lamp_WF, start: 61, size: 1, endian: little}
+          - {name: IDM_COMP_ReqStatus, start: 62, size: 1, endian: little}
+          - {name: F_FOG_RlyCoil_Ctrl_WF, start: 63, size: 1, endian: little}
+      - name: ID2_RX
+        id: 0x98FF4D56
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: POS_RlyCoil_Ctrl_WF, start: 0, size: 1, endian: little}
+          - {name: LB_RlyCoil_Ctrl_WF, start: 1, size: 1, endian: little}
+          - {name: HB_RlyCoil_Ctrl_WF, start: 2, size: 1, endian: little}
+          - {name: FL_Wind_Up_RlyCoil_Ctrl_WF, start: 3, size: 1, endian: little}
+          - {name: FL_Wind_Down_RlyCoil_Ctrl_WF, start: 4, size: 1, endian: little}
+          - {name: FR_Wind_Up_RlyCoil_Ctrl_WF, start: 5, size: 1, endian: little}
+          - {name: FR_Wind_Down_RlyCoil_Ctrl_WF, start: 6, size: 1, endian: little}
+          - {name: RL_Wind_Up_RlyCoil_Ctrl_WF, start: 7, size: 1, endian: little}
+          - {name: RL_Wind_Down_RlyCoil_Ctrl_WF, start: 8, size: 1, endian: little}
+          - {name: RR_Wind_Up_RlyCoil_Ctrl_WF, start: 9, size: 1, endian: little}
+          - {name: RR_Wind_Down_RlyCoil_Ctrl_WF, start: 10, size: 1, endian: little}
+          - {name: Center_Unlock_RlyCoil_Ctrl_WF, start: 11, size: 1, endian: little}
+          - {name: Center_Lock_RlyCoil_Ctrl_WF, start: 12, size: 1, endian: little}
+          - {name: Mirror_Heat_RlyCoil_Ctrl_WF, start: 13, size: 1, endian: little}
+          - {name: Horn_SW_WF, start: 14, size: 1, endian: little}
+          - {name: FL_Wind_Gnd_Ctrl_WF, start: 15, size: 1, endian: little}
+          - {name: FR_Wind_Gnd_Ctrl_WF, start: 16, size: 1, endian: little}
+          - {name: RL_Wind_Gnd_Ctrl_WF, start: 17, size: 1, endian: little}
+          - {name: RR_Wind_Gnd_Ctrl_WF, start: 18, size: 1, endian: little}
+          - {name: LSD_SSB_LED3_WF, start: 19, size: 1, endian: little}
+          - {name: LSD_SSB_LED2_WF, start: 20, size: 1, endian: little}
+          - {name: LSD_SSB_LED1_WF, start: 21, size: 1, endian: little}
+          - {name: Condensing_Fan_Low_Ctrl_WF, start: 22, size: 1, endian: little}
+          - {name: Condensing_Fan_High_Ctrl_WF, start: 23, size: 1, endian: little}
+          - {name: Int_Ext_Motor_Inc_WF, start: 24, size: 1, endian: little}
+          - {name: Int_Ext_Motor_Dec_WF, start: 25, size: 1, endian: little}
+          - {name: Cold_Heat_Motor_Inc_WF, start: 26, size: 1, endian: little}
+          - {name: Cold_Heat_Motor_Dec_WF, start: 27, size: 1, endian: little}
+          - {name: Mode_Motor_Inc_WF, start: 28, size: 1, endian: little}
+          - {name: Mode_MotoR_Dec_WF, start: 29, size: 1, endian: little}
+          - {name: IDM_LPOWER, start: 30, size: 2, endian: little}
+          - {name: FL_Gnd_Ctrl_WF, start: 32, size: 12, endian: little}
+          - {name: FR_Gnd_Ctrl_WF, start: 44, size: 12, endian: little}
+      - name: ID3_RX
+        id: 0x98FF4E56
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: RL_Wind_Samp_WF, start: 0, size: 12, endian: little}
+          - {name: RR_Wind_Samp_WF, start: 12, size: 12, endian: little}
+          - {name: Blower_Analog_Out_WF, start: 24, size: 12, endian: little}
+          - {name: Cold_Heat_Motor_Fb_WF, start: 36, size: 12, endian: little}
+          - {name: Mode_MotoR_WF, start: 48, size: 12, endian: little}
+      - name: TP_CM_RX
+        id: 0x9CECFF21
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: ControlByte, start: 0, size: 8, endian: little}
+          - {name: TotalNumberOfBbytes, start: 8, size: 16, endian: little}
+          - {name: TotalNumberOfPackets, start: 24, size: 8, endian: little}
+          - {name: ParameterGroupNumber, start: 40, size: 24, endian: little}
+      - name: TP_DT_RX
+        id: 0x9CEBFF21
+        dlc: 8
+        direction: RX
+        signals:
+          - {name: SequenceNumber, start: 0, size: 8, endian: little}
+  - name: CANTEST
+    type: CAN
+    index: 1
+    groupId: 1
+    messages:
+      - name: CANTEST_TX_TEST
+        id: 0x200
+        dlc: 8
+        direction: TX
+        cycleTime: 100
+        signals:
+          - {name: TX_COUNTER, start: 0, size: 8, endian: little}
+          - {name: TX_FLAG, start: 9, size: 1, endian: little, initial: 1}
+          - {name: TX_LEVEL, start: 16, size: 12, endian: little, initial: 2748}
+          - {name: LedRunMode, start: 10, size: 2, endian: little, initial: 3}
+          - {name: LedOut, start: 12, size: 1, endian: little}
+          - {name: LedBlinkPhase, start: 13, size: 1, endian: little}
+          - {name: LedFaultTimeout, start: 14, size: 1, endian: little}
+          - {name: LedFaultCmd, start: 15, size: 1, endian: little}
+      - name: CANTEST_RX_TEST
+        id: 0x201
+        dlc: 8
+        direction: RX
+        timeout: 1000
+        signals:
+          - {name: RX_COUNTER, start: 0, size: 8, endian: little, timeout: 1000, timeoutAction: SUBSTITUTE, substitution: 238}
+          - {name: RX_TEMP, start: 23, size: 16, endian: big, timeout: 1000, timeoutAction: REPLACE}

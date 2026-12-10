@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""新配置工具入口（纵切：CAN 层 + CanIf 层）。
+"""新配置工具入口（纵切：CAN / CanIf / PduR / CanSM / CanTp / CanTrcv / Com）。
 
 用法：
 	python tools/new_config_tool/tool.py check
@@ -12,12 +12,18 @@
 	python tools/new_config_tool/tool.py canif-compare
 	python tools/new_config_tool/tool.py canif-generate [--write]
 
+	python tools/new_config_tool/tool.py com-migrate
+	python tools/new_config_tool/tool.py com-check
+	python tools/new_config_tool/tool.py com-compare
+	python tools/new_config_tool/tool.py com-generate [--out DIR] [--write]
+
 设计约束：
 - 只读写本工具自己的 yaml 真源与生成物；不依赖 tools/config、tools/generator 旧代码。
 - migrate/compare 只用于迁移期：从入库配置反推真源，并逐字段证明无损。
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -31,8 +37,10 @@ if ROOT not in sys.path:
 	sys.path.insert(0, ROOT)
 
 import canif_legacy  # noqa: E402
+import com_legacy  # noqa: E402
 import model_cansm  # noqa: E402
 import model_cantp  # noqa: E402
+import model_com  # noqa: E402
 import model_pdur  # noqa: E402
 import model_cantrcv  # noqa: E402
 import model  # noqa: E402
@@ -41,6 +49,7 @@ import render_can  # noqa: E402
 import render_canif  # noqa: E402
 import render_cansm  # noqa: E402
 import render_cantp  # noqa: E402
+import render_com  # noqa: E402
 import render_pdur  # noqa: E402
 import render_cantrcv  # noqa: E402
 from tools.common.project import project_dir  # noqa: E402
@@ -74,6 +83,12 @@ PDUR_C = os.path.join(PROJECT, "config", "PduR_Cfg.c")
 PDUR_H = os.path.join(PROJECT, "config", "PduR_Cfg.h")
 DIO_CFG_H = os.path.join(PROJECT, "config", "Dio_Cfg.h")
 CAN_HW_CFG = os.path.join(PROJECT, "config", "Can_HwCfg.h")
+
+COM_YAML = os.path.join(PROJECT, "config", "com.yaml")
+COM_C = os.path.join(PROJECT, "config", "Com_Cfg.c")
+COM_H = os.path.join(PROJECT, "config", "Com_Cfg.h")
+COM_INLINE_JSON = os.path.join(PROJECT, "config", "Com", "Com.json")
+COMM_CFG_C = os.path.join(PROJECT, "app", "config", "ComM_Cfg.c")
 
 
 # ============================ [ CAN 层 ] ============================
@@ -562,6 +577,117 @@ def cmd_pdur_generate(args):
 	return 0
 
 
+# ============================ [ Com 层 ] ============================
+
+def _read_text(path):
+	with open(path, encoding="utf-8") as stream:
+		return stream.read()
+
+
+def cmd_com_migrate(args):
+	cfg_c = _read_text(args.c)
+	cfg_h = _read_text(args.h)
+	inline = None
+	if os.path.isfile(args.inline_json):
+		with open(args.inline_json, encoding="utf-8") as stream:
+			inline = json.load(stream)
+	loaded = model_com.from_extracted(
+		com_legacy.extract(cfg_c, cfg_h, inline))
+	loaded.validate()
+	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(model_com.to_yaml(loaded))
+	networks, messages, signals, groups, rx_signals, tx_signals = loaded.stats()
+	print("com-migrate: %s/%s -> %s（%d 网络 / %d 报文 / %d 信号 / "
+	      "%d 组 / RX 信号 %d / TX 信号 %d）"
+	      % (os.path.basename(args.c), os.path.basename(args.h), args.yaml,
+	         networks, messages, signals, groups, rx_signals, tx_signals))
+	return 0
+
+
+def cmd_com_check(args):
+	loaded = model_com.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_project(PDUR_CFG_H, PDUR_C, COMM_CFG_C)
+	networks, messages, signals, groups, rx_signals, tx_signals = loaded.stats()
+	print("com-check: OK（%d 网络 / %d 报文 / %d 信号 / %d 组 / "
+	      "RX 信号 %d / TX 信号 %d）"
+	      % (networks, messages, signals, groups, rx_signals, tx_signals))
+	return 0
+
+
+def cmd_com_compare(args):
+	loaded = model_com.load(args.yaml)
+	loaded.validate()
+
+	header_text = render_com.render_h(loaded)
+	c_text = render_com.render_c(loaded)
+	rendered = model_com.from_extracted(
+		com_legacy.extract(c_text, header_text, None))
+	rendered.validate()
+
+	want = loaded.semantic()
+	got = rendered.semantic()
+	if got != want:
+		print("com-compare: 渲染回读与 com.yaml 不一致")
+		print(_first_semantic_diff(want, got))
+		return 1
+	print("com-compare: OK（渲染回读与 com.yaml 逐字段一致）")
+	return 0
+
+
+def _first_semantic_diff(want, got, path="root"):
+	if type(want) is not type(got):
+		return "  [FAIL] %s：类型 %s / %s" % (path, type(want).__name__,
+		                                      type(got).__name__)
+	if isinstance(want, dict):
+		for key in want:
+			if key not in got:
+				return "  [FAIL] %s.%s：渲染结果缺少字段" % (path, key)
+			diff = _first_semantic_diff(want[key], got[key], "%s.%s" % (path, key))
+			if diff:
+				return diff
+		for key in got:
+			if key not in want:
+				return "  [FAIL] %s.%s：渲染结果多出字段" % (path, key)
+		return None
+	if isinstance(want, list):
+		if len(want) != len(got):
+			return "  [FAIL] %s：长度 %d / %d" % (path, len(want), len(got))
+		for index, (left, right) in enumerate(zip(want, got)):
+			diff = _first_semantic_diff(left, right, "%s[%d]" % (path, index))
+			if diff:
+				return diff
+		return None
+	if want != got:
+		return "  [FAIL] %s：%r / %r" % (path, want, got)
+	return None
+
+
+def cmd_com_generate(args):
+	loaded = model_com.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_project(PDUR_CFG_H, PDUR_C, COMM_CFG_C)
+	header_text = render_com.render_h(loaded)
+	c_text = render_com.render_c(loaded)
+
+	if not args.write and not args.out:
+		networks, messages, signals, groups, rx_signals, tx_signals = loaded.stats()
+		print("com-generate: 预览（%d 网络 / %d 报文 / %d 信号 / %d 组 / "
+		      "RX 信号 %d / TX 信号 %d）；加 --write 才落盘"
+		      % (networks, messages, signals, groups, rx_signals, tx_signals))
+		return 0
+
+	target_dir = args.out or os.path.join(PROJECT, "config")
+	if args.out:
+		os.makedirs(target_dir, exist_ok=True)
+	for name, text in (("Com_Cfg.h", header_text), ("Com_Cfg.c", c_text)):
+		path = os.path.join(target_dir, name)
+		with open(path, "w", encoding="utf-8", newline="\n") as stream:
+			stream.write(text)
+	print("com-generate: 已写入 %s" % os.path.join(target_dir, "Com_Cfg.c/h"))
+	return 0
+
+
 # ============================ [ 生成物漂移 ] ============================
 
 def _first_diff(got, want):
@@ -713,6 +839,24 @@ def cmd_drift(args):
 		else:
 			print("[ OK ] %s" % label)
 
+	# Com 层：整文件生成
+	com = model_com.load(COM_YAML)
+	com.validate()
+	com.validate_against_project(PDUR_CFG_H, PDUR_C, COMM_CFG_C)
+	for path, expected_text, label in [
+		(COM_H, render_com.render_h(com), "Com_Cfg.h"),
+		(COM_C, render_com.render_c(com), "Com_Cfg.c"),
+	]:
+		with open(path, encoding="utf-8") as stream:
+			actual = stream.read()
+		diff = _first_diff(actual, expected_text)
+		if diff:
+			failures += 1
+			print("[DRIFT] %s 与 com.yaml 重渲染结果不一致" % label)
+			print(diff)
+		else:
+			print("[ OK ] %s" % label)
+
 	print("drift: %s" % ("OK（生成物与真源一致）" if failures == 0
 	                     else "%d 处漂移" % failures))
 	return 0 if failures == 0 else 1
@@ -721,7 +865,8 @@ def cmd_drift(args):
 # ============================ [ 入口 ] ============================
 
 def main(argv=None):
-	parser = argparse.ArgumentParser(description="新配置工具（CAN / CanIf 层）")
+	parser = argparse.ArgumentParser(
+		description="新配置工具（CAN / CanIf / PduR / CanSM / CanTp / CanTrcv / Com 层）")
 	parser.add_argument("--yaml", default=DEFAULT_YAML)
 	sub = parser.add_subparsers(dest="command", required=True)
 
@@ -818,6 +963,29 @@ def main(argv=None):
 	cantrcv_generate.add_argument("--yaml", default=CANTRCV_YAML)
 	cantrcv_generate.add_argument("--write", action="store_true")
 	cantrcv_generate.set_defaults(func=cmd_cantrcv_generate)
+
+	com_migrate = sub.add_parser("com-migrate", help="从入库 Com_Cfg 反推 com.yaml")
+	com_migrate.add_argument("--yaml", default=COM_YAML)
+	com_migrate.add_argument("--c", default=COM_C)
+	com_migrate.add_argument("--h", default=COM_H)
+	com_migrate.add_argument("--inline-json", default=COM_INLINE_JSON)
+	com_migrate.set_defaults(func=cmd_com_migrate)
+
+	com_check = sub.add_parser("com-check", help="校验 com.yaml（含 PduR/ComM 跨层断言）")
+	com_check.add_argument("--yaml", default=COM_YAML)
+	com_check.set_defaults(func=cmd_com_check)
+
+	com_compare = sub.add_parser("com-compare", help="Com 渲染回读与模型比对")
+	com_compare.add_argument("--yaml", default=COM_YAML)
+	com_compare.set_defaults(func=cmd_com_compare)
+
+	com_generate = sub.add_parser("com-generate", help="渲染 Com_Cfg.c/h")
+	com_generate.add_argument("--yaml", default=COM_YAML)
+	com_generate.add_argument("--out", default=None,
+	                          help="输出目录（默认 project/.../config）")
+	com_generate.add_argument("--write", action="store_true",
+	                          help="写回 project/.../config")
+	com_generate.set_defaults(func=cmd_com_generate)
 
 	drift = sub.add_parser("drift", help="生成物漂移断言（生成物必须等于重渲染结果）")
 	drift.set_defaults(func=cmd_drift)

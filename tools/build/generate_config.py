@@ -1,37 +1,51 @@
-"""Run an existing Board or Shell generator on a build-local copy of its input.
+# -*- coding: utf-8 -*-
+"""构建期 Board / Shell 配置生成入口（自研工具）。
 
-输入可以是 JSON 或 YAML：YAML 是真源，构建时在这里落成 JSON 再交给上游生成器
-（上游只认 JSON 路径）。中间产物只写在构建目录，不碰仓库。
+命令行与迁移前一致，CMake 调用方式不变：
+
+    python -B tools/build/generate_config.py <tools> <Board|Shell> <真源> <输出父目录>
+
+- `<tools>`：旧入口用来把 `tools/` 加进 `sys.path` 以便 import `generator.*`；
+  新工具不再需要它，仅为兼容旧命令行保留（不参与生成）。
+- `<真源>`：Board 给 `board.yaml`，Shell 给 `Shell.json`；两者都兼容 YAML/JSON。
+- `<输出父目录>`：产物写到其下的 `GEN/`，即 `generated/Board/GEN` 与
+  `generated/Shell/GEN`——路径/文件名被 host_build.py、config_view.py、
+  perf_mon.c、rte_sched.c 等消费，不能变。
+
+旧链路会先把 YAML 落成 JSON 中间产物再交给上游生成器；新工具直接读 YAML，
+中间 JSON 没有消费方，不再落盘。
 """
 
 import os as _os, sys as _sys
+
 _ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 if _ROOT not in _sys.path:
-    _sys.path.insert(0, _ROOT)
+	_sys.path.insert(0, _ROOT)
 
-from importlib import import_module
-from pathlib import Path
-from shutil import copyfile
 import sys
+from pathlib import Path
 
-from tools.config import config_source
+from tools.new_config_tool.boardgen.generate import generate
+
+_USAGE = ("用法: generate_config.py <tools> <Board|Shell> <真源> <输出父目录>")
 
 
 def main():
-    tools, config_type, source, destination = sys.argv[1:]
-    sys.path.insert(0, tools)
-    source_path = Path(source)
-    target_dir = Path(destination).resolve()
-    target_dir.mkdir(parents=True, exist_ok=True)
+	args = sys.argv[1:]
+	if len(args) != 4:
+		raise SystemExit(_USAGE)
+	_tools_legacy, config_type, source, destination = args
 
-    if config_source.is_yaml(source_path):
-        destination_path = Path(config_source.materialize(str(source_path), str(target_dir)))
-    else:
-        destination_path = target_dir / source_path.name
-        copyfile(source_path, destination_path)
-
-    import_module(f"generator.{config_type}").Gen(str(destination_path))
+	# 与迁移前一致：产物落在 <destination>/GEN/。
+	out_dir = Path(destination).resolve() / "GEN"
+	if config_type == "Board":
+		generate(board_yaml=source, board_out_dir=out_dir)
+	elif config_type == "Shell":
+		generate(shell_json=source, shell_out_dir=out_dir)
+	else:
+		raise SystemExit("未知配置类型：%s（只支持 Board / Shell）\n%s"
+		                 % (config_type, _USAGE))
 
 
 if __name__ == "__main__":
-    main()
+	main()

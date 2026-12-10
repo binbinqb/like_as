@@ -1,10 +1,10 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    Com_Cfg.h
+ * @brief   Com 模块配置：网络/报文/信号编号与静态配置表
  *
  * @generated
- * 本文件由 tools/generator 自动生成，请勿手工修改。
- * 改动请改配置源，然后重新生成；一致性由 tools/a4_gen_check.py 校验。
+ * 本文件由 tools/new_config_tool 从 com.yaml 自动生成，请勿手工修改。
+ * 改动请改配置源，然后重新生成；一致性由 tool.py 的 com-check/com-compare/drift 校验。
  */
 #ifndef COM_CFG_H
 #define COM_CFG_H
