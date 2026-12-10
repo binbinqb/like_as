@@ -14,6 +14,10 @@
 	3. 心跳 —— 相邻两条间隔 1000 ms（±30），序号连续递增；
 	4. 回显 —— 发送的字节原样返回（含 52 字符长串）。
 
+@note 横幅断言只认固件**实际输出**：`uart  : UART2 115200 8N1  (host: USB serial)`。
+      PC 侧枚举成 COMx（本台架是 CH343 → COM4）由 USB 串口芯片决定，固件不写死；
+      测试脚本也不能写死，否则固件一改 PC 侧文案就是"假红"。
+
 ⚠ 心跳和回显会**打在同一行**：回显不带换行，紧接着的心跳直接接在后面。
 	所以校验回显时必须在**原始字节流**里找子串，不能按行切分后再找
 	（按行过滤 `alive #` 会把回显一起丢掉，制造假阴性——第一版就踩了）。
@@ -21,8 +25,8 @@
 用法：
 	python tools/bench/m0_check.py                 # 复位 + 验收（假定已烧好）
 	python tools/bench/m0_check.py --flash         # 先烧再验收
-	python tools/bench/m0_check.py --port COM5     # 换串口
-	python tools/bench/m0_check.py --no-reset      # 不复位，直接抓当前运行
+	python tools/bench/m0_check.py --port COM4     # 换串口（本台架 USB CH343）
+	python tools/bench/m0_check.py --port COM4 --no-reset  # 不复位，只抓当前运行（看不到横幅）
 
 @author binbina
 """
@@ -48,11 +52,18 @@ except ImportError:
 
 JLINK = _env.jlink()
 
-# 启动横幅必须出现的行（顺序无关，逐条子串匹配）
+# 启动横幅必须出现的行（顺序无关，逐条正则匹配，空白不敏感）
+#
+# @note 不绑里程碑号：`main.c` 的横幅会随里程碑变成 (M1)/(M4)…，只认
+#       "本工程的 bring-up 横幅"这个稳定语义。
+# @note UART 行只声明 MCU 侧 UART2；PC 端枚举成哪个 COMx 由 USB 串口芯片
+#       决定（本台架是 CH343 → COM4），固件不能写死。旧判据 `(PC: COM2)`
+#       是测试脚本自身的漂移，已按固件实际输出 `(host: USB serial)` 对齐。
 BANNER = [
-	"AS / CVM0146  bring-up",   # 不绑里程碑号：M1 起横幅会变成 (M1)
-	"core  : PLL 120 MHz",
-	"uart  : UART2 115200 8N1  (PC: COM2)",
+	("AS / CVM0146 bring-up", r"AS\s*/\s*CVM0146\s+bring-up"),
+	("core : PLL 120 MHz", r"core\s*:\s*PLL\s+120\s+MHz"),
+	("uart : UART2 115200 8N1 (host: USB serial)",
+	 r"uart\s*:\s*UART2\s+115200\s+8N1\s+\(host:\s*USB serial\)"),
 ]
 
 # printf 自检：每条是 (名称, 期望出现在输出里的片段)
@@ -138,9 +149,9 @@ def main():
 
 	results = []
 
-	# 1) 启动横幅
-	for line in BANNER:
-		results.append(("横幅: " + line.strip()[:38], line in text))
+	# 1) 启动横幅（正则匹配，空白/里程碑号不敏感）
+	for label, pattern in BANNER:
+		results.append(("横幅: " + label, re.search(pattern, text) is not None))
 
 	# 2) printf 自检
 	for name, frag in FMT_CASES:
