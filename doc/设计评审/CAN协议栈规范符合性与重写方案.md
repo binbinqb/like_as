@@ -412,7 +412,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | **P1b** | CanTp 自研 | 自写 ISO-TP：SF/FF/CF/FC、N_As/N_Bs/N_Cr、STmin/BS/WFTmax、TX 确认驱动；替换 3 文件/1428 行 | **完成**：m3 18/18、m6 23/23、m7 16/16，构建通过 |
 | **P1c-1** | CanSM 自研 | 自写状态机（NOCOM/PRE_FULLCOM/FULLCOM/SILENTCOM/BOR），同步步骤在一次调用内顺序推进；bus-off 两级退避；替换 4 文件 | **完成**：m9 26/26、m2 39/39、m12 15/15 |
 | **P1c-2** | CanNm 自研 | 自写 NM 状态机（BusSleep/RepeatMessage/NormalOperation/ReadySleep/PrepareBusSleep）+ 定时器 + CBV/NID/主动唤醒位/重复报文请求位 | **完成**：m9 26/26、m2 39/39、m12 15/15 |
-| **P1c-3** | ComM + Nm 自研 | ComM 用户/通道仲裁；Nm 分发层 | m2/m9/m12 + 回归 | 待启动 |
+| **P1c-3** | ComM + Nm 自研 | ComM 5 状态通道机（用户请求汇总、NM 标志仲裁、BusSM 查询）；Nm 按总线类型分发 + 上报 ComM | **完成**：m2 39/39、m9 26/26、m12 15/15 |
 | **P1d** | Com 自研（最大） | 自写 Com 运行期（收发/打包/超时/通知）；同时把 AS Com 生成器换成 `com.yaml` → 自有渲染器；替换 1509 + 16534 行 | m10、m19、回归全量 |
 | **P2a** | Dcm 自研 | 按 `Dsl`（会话/安全）、`Dsd`（分发）、`Dsp`（服务）三文件重写；保留现有 UDS 服务集 | m3、m6、m7 |
 | **P2b** | Dem 自研 | 事件/故障码存储与 0x19/0x14 语义 | m6 |
@@ -532,6 +532,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | 阶段 1b-2：`cansm.yaml` 生成 `app/config/CanSM_Cfg.c/h`（两级 bus-off 参数、模式请求重发）；跨层断言 ControllerId/TransceiverId | 完成，构建 + m12 15/15、m2 39/39 |
 | 2026-12-10 | **目标升级**：上游 AS 为 GPLv3+商业双许可，决定全栈自研、移除 AS 派生代码；许可盘点了 134 个 AS 头文件、42 个 AS 生成器；方案改为"先删、再换、最后清账" | 完成（本文件第二版） |
 | 2026-12-10 | **P0 执行**：MIT LICENSE + 第三方声明 + `license_check`（141 个 AS 文件账本，进回归）；删除 44 个未链接模块文件与 ara 残留；三镜像构建、回归 15/15、m2/m14 台架不变 | 完成 |
+| 2026-12-10 | **P1c-3 ComM + Nm 自研**：自写 ComM 通道状态机与 Nm 分发层；ComM.h/Priv、Nm.h/Priv 重写；删除 6 个 AS 文件 | 完成，m2/m9/m12 全过 |
 | 2026-12-10 | **P1c-2 CanNm 自研**：自写 5 状态机与 5 个定时器，覆盖主动/被动启动、RM 请求位、立即发送、MsgReducedTime；删除 3 个 AS 文件 | 完成，m9 26/26、m2 39/39、m12 15/15 |
 | 2026-12-10 | **P1c-1 CanSM 自研**：重写状态机与 bus-off 恢复；修复两处行为差异（NO_BUS_OFF 状态漏处理 bus-off、同步步骤每拍一步导致 ComM 10ms 窗口内回退）；删除 4 个 AS 文件 | 完成，m9 26/26、m2 39/39、m12 15/15 |
 | 2026-12-10 | **P1b CanTp 自研**：自写 `CanTp.c`（约 750 行）覆盖单/多帧收发、流控、STmin/BS/WFTmax、超时、驱动忙重试；公共/私有头重写；删除 3 个 AS 文件 | 完成，m3/m6/m7 全过，许可账本继续下降 |

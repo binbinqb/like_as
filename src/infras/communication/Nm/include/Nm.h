@@ -1,87 +1,61 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    Nm.h
+ * @brief   网络管理接口层公共接口（SWS_Nm 子集）
  *
- * ref:  Specification of NetworkManagement Interface AUTOSAR CP Release 4.4.0
+ * @details Nm 是"总线无关"的分发层：ComM 和用户数据只认 Nm 通道，
+ *          Nm 再按 `busType` 转给 CanNm 等具体总线 NM。本工程只有 CAN NM。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-#ifndef _NM_H
-#define _NM_H
-/* ================================ [ INCLUDES  ] ============================================== */
+
+#ifndef NM_H
+#define NM_H
+
 #include "ComStack_Types.h"
 #include "NmStack_Types.h"
-/* ================================ [ MACROS    ] ============================================== */
-/* @SWS_Nm_00232 */
-#define NM_E_UNINIT 0x00u
-#define NM_E_INVALID_CHANNEL 0x01u
-#define NM_E_PARAM_POINTER 0x02u
-/* ================================ [ TYPES     ] ============================================== */
+
+/* ============================ [ DET 错误码 ] ============================ */
+
+#define NM_E_UNINIT             (0x00u)
+#define NM_E_INVALID_CHANNEL    (0x01u)
+#define NM_E_PARAM_POINTER      (0x02u)
+
+/* ============================ [ 类型 ] ============================ */
+
 typedef struct Nm_Config_s Nm_ConfigType;
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-/* @SWS_Nm_00030 */
-void Nm_Init(const Nm_ConfigType *ConfigPtr);
 
-/* @SWS_Nm_00031 */
-Std_ReturnType Nm_PassiveStartUp(NetworkHandleType NetworkHandle);
+/* ============================ [ 接口 ] ============================ */
 
-/* @SWS_Nm_00032 */
-Std_ReturnType Nm_NetworkRequest(NetworkHandleType NetworkHandle);
+void Nm_Init(const Nm_ConfigType *configPtr);
 
-/* @SWS_Nm_00046 */
-Std_ReturnType Nm_NetworkRelease(NetworkHandleType NetworkHandle);
-
-/* @SWS_Nm_00033 */
-Std_ReturnType Nm_DisableCommunication(NetworkHandleType NetworkHandle);
-
-/* @SWS_Nm_00034 */
-Std_ReturnType Nm_EnableCommunication(NetworkHandleType NetworkHandle);
-
-/* @SWS_Nm_00043] */
+Std_ReturnType Nm_PassiveStartUp(NetworkHandleType networkHandle);
+Std_ReturnType Nm_NetworkRequest(NetworkHandleType networkHandle);
+Std_ReturnType Nm_NetworkRelease(NetworkHandleType networkHandle);
+Std_ReturnType Nm_DisableCommunication(NetworkHandleType networkHandle);
+Std_ReturnType Nm_EnableCommunication(NetworkHandleType networkHandle);
 Std_ReturnType Nm_GetState(NetworkHandleType nmNetworkHandle, Nm_StateType *nmStatePtr,
                            Nm_ModeType *nmModePtr);
 
-/* @SWS_Nm_00118 */
 void Nm_MainFunction(void);
 
-/* @SWS_Nm_00154 */
+/* 具体总线 NM → ComM 的上报 */
 void Nm_NetworkStartIndication(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00156 */
 void Nm_NetworkMode(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00162 */
 void Nm_BusSleepMode(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00159 */
 void Nm_PrepareBusSleepMode(NetworkHandleType nmNetworkHandle);
 
-/* @SWS_Nm_00234 */
+/* 可选通知（本工程无消费者，保留接口） */
 void Nm_TxTimeoutException(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00230 */
 void Nm_RepeatMessageIndication(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00192 */
 void Nm_RemoteSleepIndication(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00193 */
 void Nm_RemoteSleepCancellation(NetworkHandleType nmNetworkHandle);
-
-/* @SWS_Nm_00254 */
 void Nm_CoordReadyToSleepIndication(NetworkHandleType nmChannelHandle);
-
-/* @SWS_Nm_00272 */
 void Nm_CoordReadyToSleepCancellation(NetworkHandleType nmChannelHandle);
-
-/* @SWS_Nm_00114 */
-void Nm_StateChangeNotification(NetworkHandleType nmNetworkHandle, Nm_StateType nmPreviousState,
-                                Nm_StateType nmCurrentState);
-
-/* @SWS_Nm_00250 */
+void Nm_StateChangeNotification(NetworkHandleType nmNetworkHandle,
+                                Nm_StateType nmPreviousState, Nm_StateType nmCurrentState);
 void Nm_CarWakeUpIndication(NetworkHandleType nmChannelHandle);
 
-/* @SWS_Nm_00044 */
 void Nm_GetVersionInfo(Std_VersionInfoType *versionInfo);
-#endif /* _NM_H */
+
+#endif /* NM_H */

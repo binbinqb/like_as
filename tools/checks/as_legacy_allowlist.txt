@@ -11,13 +11,7 @@ src/infras/common/include/Std_Types.h
 src/infras/communication/Com/Com.c
 src/infras/communication/Com/Com_Priv.h
 src/infras/communication/Com/include/Com.h
-src/infras/communication/ComM/ComM.c
-src/infras/communication/ComM/ComM_Priv.h
-src/infras/communication/ComM/include/ComM.h
 src/infras/communication/LinTp/include/LinTp.h
-src/infras/communication/Nm/Nm.c
-src/infras/communication/Nm/Nm_Priv.h
-src/infras/communication/Nm/include/Nm.h
 src/infras/communication/OsekNm/include/OsekNm.h
 src/infras/communication/UdpNm/include/UdpNm.h
 src/infras/diagnostic/Dcm/Dcm.c
