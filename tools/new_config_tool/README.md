@@ -59,6 +59,22 @@ python tools/new_config_tool/tool.py canif-compare   # 渲染回读与模型比�
 python tools/new_config_tool/tool.py canif-generate --write
 ```
 
+## 第四纵切：CanTp 层
+
+| 项 | 内容 |
+|---|---|
+| 真源 | `project/cvm0146_evb/config/cantp.yaml`（通道/ISO 15765-2 时序/行为开关） |
+| 生成物 | 共享 `config/CanTp_Cfg.h` + `config/CanTp_Cfg.c`（app）+ `boot/config/CanTp_Cfg.c` |
+| 特殊点 | App/Boot 各一份 C（PDU 编号属于各自镜像），时序头文件共享；时间字段写毫秒，渲染换周期数 |
+| 跨层断言 | `canIfTxPdu` 必须在 `canif.yaml` 的 TX 表；PduR 路径宏必须在 `PduR_Cfg.h` |
+
+```powershell
+python tools/new_config_tool/tool.py cantp-migrate   # 入库配置 -> cantp.yaml
+python tools/new_config_tool/tool.py cantp-check
+python tools/new_config_tool/tool.py cantp-compare
+python tools/new_config_tool/tool.py cantp-generate --write
+```
+
 ## 第三纵切：CanTrcv 层
 
 | 项 | 内容 |

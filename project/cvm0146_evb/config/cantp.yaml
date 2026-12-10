@@ -1,0 +1,30 @@
+# CanTp 层配置（真源）。
+#
+# 由 tools/new_config_tool 生成 CanTp_Cfg.h（共享）与 CanTp_Cfg.c（app/boot 各一份）。
+# 时间字段一律写毫秒，渲染时换算成主函数周期数。
+variants:
+  - app
+  - boot
+
+options:
+  mainFunctionPeriod: 10
+  dataSize: 64
+  useTxConfirmation: true
+  useCritical: true
+
+channels:
+  - name: P2P
+    addressing: CANTP_STANDARD
+    comType: CANTP_PHYSICAL
+    canIfTxPdu: CANIF_TX_DIAG_RESP
+    pdurRxPdu: PDUR_CANTP_TO_DCM_RX
+    pdurTxPdu: PDUR_DCM_TO_CANTP_TX
+    nAsMs: 1000
+    nBsMs: 1000
+    nCrMs: 1000
+    stMinMs: 0
+    blockSize: 8
+    nTa: 0
+    rxWftMax: 8
+    llDl: 8
+    padding: 0xCC

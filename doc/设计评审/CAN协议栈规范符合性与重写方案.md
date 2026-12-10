@@ -50,7 +50,7 @@ DBC/矩阵 → 配置真源(YAML) → 渲染器 → 各层 xxx_Cfg.c/h → BSW �
 | Can 驱动 | `Can.c` / `CanAc.c` / `CanAcDbg.c` | 323 / 725 / 219 | **自研** | `Can_Cfg.c` 整文件生成 |
 | CanTrcv | `CanTrcv.c` | 117 | **自研** | `CanTrcv_Cfg.c/h` 整文件生成 |
 | CanIf | `CanIf.c` + `CanIf_Trcv.c` | 619 + 38 | **自研** | `CanIf_Cfg.c` 生成块 + 手写壳 |
-| CanTp | `CanTp.c` | 1114 | AS 上游 | 手写 85/98 行 |
+| CanTp | `CanTp.c` | 1114 | AS 上游 | `cantp.yaml` 生成（头共享 + app/boot 两份 C） |
 | CanNm | `CanNm.c` | 1066 | AS 上游 | 手写 148/98 行 |
 | CanSM | `CanSM.c` | 645 | AS 上游（已改 1 处） | 手写 115/38 行 |
 | PduR | `PduR.c` + 4 个 shim | 357 + 130 | AS 上游 | `PduR_Cfg.c` 776 行（注入） |
@@ -79,7 +79,9 @@ XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
 | Can | `can.yaml` | 新工具整文件渲染 | `Can_Cfg.c` | `sync_can.py`（薄桥） |
 | CanTrcv | `cantrcv.yaml` | 新工具整文件渲染 | `CanTrcv_Cfg.c/h` | 无旧脚本 |
 | CanIf | `canif.yaml` | 新工具：C 文件 3 个注入块 + 头文件整文件生成 | `CanIf_Cfg.c`（861 行）/ `CanIf_Cfg.h`（216 行） | `sync_canif.py`（薄桥） |
-| CanTp/CanSM/CanNm | 无（手写） | — | 手写 `*_Cfg.c/h` | — |
+| CanTp | `cantp.yaml` | 新工具：共享头 + app/boot 两份 C | `CanTp_Cfg.h` / 两份 `CanTp_Cfg.c` | 无旧脚本 |
+| CanSM | 无（手写） | — | `app/config/CanSM_Cfg.c/h` | — |
+| CanNm | 无（手写） | — | `app/config/CanNm_Cfg.c/h` | — |
 | PduR | `PduR.json` | `sync_pdur.py` 注入 | `PduR_Cfg.c` 776 行 | `sync_pdur.py` |
 | Com | `Com.json`（CAN1 网络 `use_dbc: true`，消息从 DBC 来） | AS `Com.py` 生成 | `Com_Cfg.c` 16534 行 | `config.py` 生成步（DBC 门禁） |
 | RTE | `Board.json` | AS `BcmRte.py` 生成 | `rte_cfg.c` 26 行 | 生成步 |
@@ -327,7 +329,9 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 |---|---|---|---|---|
 | **0** | 底层自研 + 配置工具试点 | Can/CanTrcv/CanIf 自研；`can/cantrcv/canif.yaml` 接管；薄桥；drift 进回归 | 构建三镜像、静态回归 14/14、drift、台架 m2/m8/m10/m12/m14/m19 | **完成** |
 | **1a** | 清掉最后一个手写壳 | `CanIf_Cfg.h` 整文件生成：21 个 RX 宏（含文档）、34 个 CAN1 宏、13 个 TX 宏、池/周期/开关、自检声明；`canif.yaml` 增 `rxMacros/options/doc/note`；a4 注入清单去掉该头文件 | `canif.yaml` 单真源；drift 覆盖头文件整文件；构建 + m2/m10/m14/m19 | **完成** |
-| **1b** | 协议参数层收口 | `cantp.yaml`、`cansm.yaml`、`cannm.yaml` 生成各自 `_Cfg`；反向提取 + compare | 三层 `compare` 无损；UDS/NM 台架（m9/m12）复验 | 待启动 |
+| **1b-1** | CanTp 收口 | `cantp.yaml` 生成共享头 + app/boot 两份 C（PDU 编号按镜像解析）；跨层断言 CanIf TX PDU 与 PduR 路径宏；行为开关（TX 确认/临界区） | `cantp-compare` 无损；`drift`；m3/m6/m7 UDS 台架 | **完成** |
+| **1b-2** | CanSM 收口 | `cansm.yaml` 生成 `app/config/CanSM_Cfg.c/h`；跨层断言控制器/收发器号 | `cansm-compare` + `drift`；m12 bus-off 台架 | 待启动 |
+| **1b-3** | CanNm 收口 | `cannm.yaml` 生成 `app/config/CanNm_Cfg.c/h`；时间参数毫秒→周期数；跨层断言 NM TX PDU | `cannm-compare` + `drift`；m9 NM 台架 | 待启动 |
 | **1c** | Com 输入契约（冻结） | 保持 AS `Com.py` 为渲染后端，把 `Com.json` 字段契约写进 `com.yaml` 文档与校验；DBC 不到位则冻结现状，并记 `Com_Cfg.c` 内容哈希（机制见 §6.2.1） | 禁止无 DBC 重生成；`Com_Cfg.c` 哈希不变；信号台架 m10 复验 | 待启动 |
 | **1d** | 路由层收口 | `pdur.yaml` 接管路由表，退役 `sync_pdur.py` 注入；`pathId` 与上游 PDU 宏（CanTp/CanNm/Com）交叉断言 | 路由表 compare 无损；m10/m19/诊断台架复验 | 待启动 |
 | **1e** | 诊断链配置收口 | `dcm.yaml` 接管 app/boot 两份 `Dcm_Cfg.c/h`（服务/会话/安全/DID/routine/路由）；诊断路由与 1d 的 PduR 表交叉断言；CanTp 已在 1b | `Dcm_Cfg` 反向提取 compare 无损；`m3`/`m6`/`m7` UDS 台架 + Boot 刷写冒烟 | 待启动 |
@@ -387,7 +391,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | CanIf | UDS 多帧、`com_retry`、`m19` 34 项 | 回调声明/实现一致性；`CanIf_Cfg.h` 整文件 `drift` |
 | PduR | 路由/缓冲/取消 | 阶段 1c 新增 cross-assert |
 | Com/RTE | `m10` 信号、周期、超时 | 阶段 2d 新增信号映射断言 |
-| 诊断链 | `m3`（PduR+CanTp+Dcm 最小集）、`m6`（0x19/0x14）、`m7`（0x27/0x2E） | `Dcm_Cfg` compare + drift（阶段 1e） |
+| CanTp | `m3`（PduR+CanTp+Dcm 最小集）、`m6`（0x19/0x14）、`m7`（0x27/0x2E） | `cantp-compare` + `drift`（app/boot 两份） |
+| 诊断链（Dcm） | 同上 | `Dcm_Cfg` compare + drift（阶段 1e） |
 | 三镜像 | App / AppB / Boot 构建；Boot 刷写冒烟（`--flash`） | 构建目录与 payload 记录 |
 | Com 冻结 | — | `Com_Cfg.c` 基线哈希 + 禁止无 DBC 重生成 |
 | 全栈 | `regress_comm` 14 例、`drift`、薄桥幂等 | 边界 lint 6 项（B1–B6） |
@@ -436,6 +441,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | `drift` 漂移断言接入回归（15 例），反向验证手改生成物会报红 | 完成 |
 | 待办 | Dem 接线（`ControllerErrorStatePassive` / `ErrorNotification` 事件消费者） | 未开始 |
 | 2026-12-10 | 阶段 1a：`CanIf_Cfg.h` 整文件生成（编号宏含文档、池/周期/开关、自检声明）；迁移器提取宏文档与编译期参数；a4 注入清单去掉该头文件 | 完成，构建 + m2/m10/m14/m19 通过 |
+| 2026-12-10 | 阶段 1b-1：`cantp.yaml` 生成共享 `CanTp_Cfg.h` + app/boot 两份 `CanTp_Cfg.c`（PDU 编号按镜像解析）；跨层断言 CanIf TX PDU / PduR 路径宏；时间参数毫秒→周期数 | 完成，构建 + m3 18/18、m6 23/23、m7 16/16 |
 | 2026-12-10 | GUI 收敛：删除 `tools/config/tool.py`；回归去掉旧 GUI 自检用例（15→14）；文档统一指向 `tools/new_config_tool/` | 完成 |
 | 2026-12-10 | 用户决策：GUI 单一入口；Com 冻结用生成物 sha256；诊断链纳入阶段 1（新增 1e） | 完成（文档） |
 

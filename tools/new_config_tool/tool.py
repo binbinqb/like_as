@@ -31,11 +31,13 @@ if ROOT not in sys.path:
 	sys.path.insert(0, ROOT)
 
 import canif_legacy  # noqa: E402
+import model_cantp  # noqa: E402
 import model_cantrcv  # noqa: E402
 import model  # noqa: E402
 import model_canif  # noqa: E402
 import render_can  # noqa: E402
 import render_canif  # noqa: E402
+import render_cantp  # noqa: E402
 import render_cantrcv  # noqa: E402
 from tools.common.project import project_dir  # noqa: E402
 
@@ -53,6 +55,12 @@ CANIF_H = os.path.join(PROJECT, "config", "CanIf_Cfg.h")
 CANTRCV_YAML = os.path.join(PROJECT, "config", "cantrcv.yaml")
 CANTRCV_C = os.path.join(PROJECT, "config", "CanTrcv_Cfg.c")
 CANTRCV_H = os.path.join(PROJECT, "config", "CanTrcv_Cfg.h")
+
+CANTP_YAML = os.path.join(PROJECT, "config", "cantp.yaml")
+CANTP_H = os.path.join(PROJECT, "config", "CanTp_Cfg.h")
+CANTP_C = os.path.join(PROJECT, "config", "CanTp_Cfg.c")
+CANTP_BOOT_C = os.path.join(PROJECT, "boot", "config", "CanTp_Cfg.c")
+PDUR_CFG_H = os.path.join(PROJECT, "config", "PduR_Cfg.h")
 DIO_CFG_H = os.path.join(PROJECT, "config", "Dio_Cfg.h")
 CAN_HW_CFG = os.path.join(PROJECT, "config", "Can_HwCfg.h")
 
@@ -362,6 +370,71 @@ def cmd_cantrcv_generate(args):
 	return 0
 
 
+# ============================ [ CanTp 层 ] ============================
+
+def cmd_cantp_migrate(args):
+	with open(CANTP_H, encoding="utf-8") as stream:
+		header = stream.read()
+	with open(CANTP_C, encoding="utf-8") as stream:
+		cfg_c = stream.read()
+	loaded = model_cantp.from_extracted(model_cantp.extract(header, cfg_c))
+	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(model_cantp.to_yaml(loaded))
+	print("cantp-migrate: %d 通道（变体 %s）-> %s"
+	      % (len(loaded.channels), "/".join(loaded.variants), args.yaml))
+	return 0
+
+
+def cmd_cantp_check(args):
+	loaded = model_cantp.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_project(CANIF_YAML, PDUR_CFG_H)
+	print("cantp-check: OK（%d 通道，变体 %s，N_As/N_Bs/N_Cr = %d/%d/%d ms）"
+	      % (len(loaded.channels), "/".join(loaded.variants),
+	         loaded.channels[0].n_as_ms, loaded.channels[0].n_bs_ms,
+	         loaded.channels[0].n_cr_ms))
+	return 0
+
+
+def cmd_cantp_compare(args):
+	loaded = model_cantp.load(args.yaml)
+	loaded.validate()
+	rendered = model_cantp.from_extracted(
+		model_cantp.extract(render_cantp.render_h(loaded),
+		                    render_cantp.render_c(loaded, "app")))
+	want = [(c.name, c.addressing, c.com_type, c.can_if_tx_pdu, c.pdur_rx_pdu,
+	         c.pdur_tx_pdu, c.n_as_ms, c.n_bs_ms, c.n_cr_ms, c.st_min_ms,
+	         c.block_size, c.n_ta, c.rx_wft_max, c.ll_dl, c.padding)
+	        for c in loaded.channels]
+	got = [(c.name, c.addressing, c.com_type, c.can_if_tx_pdu, c.pdur_rx_pdu,
+	        c.pdur_tx_pdu, c.n_as_ms, c.n_bs_ms, c.n_cr_ms, c.st_min_ms,
+	        c.block_size, c.n_ta, c.rx_wft_max, c.ll_dl, c.padding)
+	       for c in rendered.channels]
+	failures = 0 if got == want else 1
+	print("cantp-compare: %s" % ("OK（渲染回读与模型一致）" if failures == 0
+	                             else "不一致"))
+	return failures
+
+
+def cmd_cantp_generate(args):
+	loaded = model_cantp.load(args.yaml)
+	loaded.validate()
+	loaded.validate_against_project(CANIF_YAML, PDUR_CFG_H)
+	texts = [
+		(CANTP_H, render_cantp.render_h(loaded)),
+		(CANTP_C, render_cantp.render_c(loaded, "app")),
+		(CANTP_BOOT_C, render_cantp.render_c(loaded, "boot")),
+	]
+	if not args.write:
+		print("cantp-generate: 预览（1 头 + app/boot 2 份 C）；加 --write 才落盘")
+		return 0
+	for path, text in texts:
+		with open(path, "w", encoding="utf-8", newline="\n") as stream:
+			stream.write(text)
+	print("cantp-generate: 已写入 CanTp_Cfg.h + app/boot 两份 CanTp_Cfg.c")
+	return 0
+
+
 # ============================ [ 生成物漂移 ] ============================
 
 def _first_diff(got, want):
@@ -461,6 +534,24 @@ def cmd_drift(args):
 		else:
 			print("[ OK ] %s" % label)
 
+	# CanTp 层：共享头 + app/boot 两份 C
+	cantp = model_cantp.load(CANTP_YAML)
+	cantp.validate()
+	for path, expected_text, label in [
+		(CANTP_H, render_cantp.render_h(cantp), "CanTp_Cfg.h"),
+		(CANTP_C, render_cantp.render_c(cantp, "app"), "CanTp_Cfg.c(app)"),
+		(CANTP_BOOT_C, render_cantp.render_c(cantp, "boot"), "CanTp_Cfg.c(boot)"),
+	]:
+		with open(path, encoding="utf-8") as stream:
+			actual = stream.read()
+		diff = _first_diff(actual, expected_text)
+		if diff:
+			failures += 1
+			print("[DRIFT] %s 与 cantp.yaml 重渲染结果不一致" % label)
+			print(diff)
+		else:
+			print("[ OK ] %s" % label)
+
 	print("drift: %s" % ("OK（生成物与真源一致）" if failures == 0
 	                     else "%d 处漂移" % failures))
 	return 0 if failures == 0 else 1
@@ -498,6 +589,23 @@ def main(argv=None):
 	canif_compare = sub.add_parser("canif-compare", help="渲染回读与模型比对")
 	canif_compare.add_argument("--yaml", default=CANIF_YAML)
 	canif_compare.set_defaults(func=cmd_canif_compare)
+
+	cantp_migrate = sub.add_parser("cantp-migrate", help="从入库 CanTp_Cfg 反推 cantp.yaml")
+	cantp_migrate.add_argument("--yaml", default=CANTP_YAML)
+	cantp_migrate.set_defaults(func=cmd_cantp_migrate)
+
+	cantp_check = sub.add_parser("cantp-check", help="校验 cantp.yaml（含跨层断言）")
+	cantp_check.add_argument("--yaml", default=CANTP_YAML)
+	cantp_check.set_defaults(func=cmd_cantp_check)
+
+	cantp_compare = sub.add_parser("cantp-compare", help="渲染回读与模型比对")
+	cantp_compare.add_argument("--yaml", default=CANTP_YAML)
+	cantp_compare.set_defaults(func=cmd_cantp_compare)
+
+	cantp_generate = sub.add_parser("cantp-generate", help="渲染 CanTp_Cfg.h + app/boot C")
+	cantp_generate.add_argument("--yaml", default=CANTP_YAML)
+	cantp_generate.add_argument("--write", action="store_true")
+	cantp_generate.set_defaults(func=cmd_cantp_generate)
 
 	cantrcv_migrate = sub.add_parser("cantrcv-migrate", help="从入库 CanTrcv_Cfg 反推 cantrcv.yaml")
 	cantrcv_migrate.add_argument("--yaml", default=CANTRCV_YAML)
