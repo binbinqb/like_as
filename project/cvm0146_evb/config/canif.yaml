@@ -1,18 +1,27 @@
 # CanIf 层配置（真源）。
 #
-# 由 tools/new_config_tool 生成 CanIf_Cfg.c 的 @generated 区块。
+# 由 tools/new_config_tool 生成 CanIf_Cfg.c/h；不要手改生成物。
 # 注意：CAN1 的 RX 表原本由 can1.dbc 生成，DBC 不在库；这里是从入库配置反向
 #       提取后的等价数据。后续接矩阵更新时，改这里即可。
 #
 # 字段：
-#   macro        CanIf RX PDU 宏名 / TX PDU 宏名
+#   macro        CanIf RX/TX PDU 宏名
 #   pduId        编号（RX 全局唯一；TX 必须 0..N-1 连续）
 #   canid/mask   RX 软件过滤；mask 是 29 位或 11 位原值（不是硬件移位值）
 #   hoh          RX：来源邮箱号；TX：HTH 编号（与 Can 层同号）
 #   rxInd/txConfirm  上层回调或本文件内的 shim 名
 #   pdurMacro    该条走 PduR 时的路由宏
+#   doc/note     头文件宏上方的说明（迁移时从旧头文件提取）
 #   dbc/short    仅 TX：注释里的 DBC 名与 shim 后缀
 rxPduNum: 58
+
+options:
+  rxPoolSize: 0
+  txPoolSize: 0
+  rxDataSize: 8
+  txDataSize: 8
+  mainFunctionPeriod: 10
+  usePbConfig: false
 
 callbacks:
   - name: CanIfCfg_DiagRxIndication
@@ -33,6 +42,72 @@ callbacks:
   - name: CanIfCfg_NmTxConfirmation
     kind: tx
     pdurMacro: PDUR_CANNM_TX_CONFIRM
+
+rxMacros:
+  - macro: CANIF_RX_TEST
+    pduId: 0
+    doc: "CAN0：0x321 标准帧（M1 就有，用于回归）"
+  - macro: CANIF_RX_EXT_TEST
+    pduId: 1
+    doc: "CAN0：0x18FF0001 扩展帧（M2 新增，验证 J1939）"
+  - macro: CANIF_RX_DIAG_REQ
+    pduId: 4
+    doc: "CAN0：诊断请求 0x7E0（M3）"
+    note: "@note  这个编号是 **CanIf 自己的编号**，不是 PduR 的 pathId。两者不同域：\n`rxPduId` 只交给本表的 `rxInd` 回调看，而 PduR 的 pathId 由\n`PduR_Cfg.h` 独立定义。换算是 `CanIf_Cfg.c` 里一个 3 行 shim ——\n显式写出来，比\"让两套编号碰巧相等\"可靠。"
+  - macro: CANIF_RX_J1939_PGN
+    pduId: 5
+    doc: "CAN0：J1939 同 PGN 多源地址（掩码 0x1FFFFF00）"
+    note: "@note  M8 新增。这条 PDU 代表\"一条过滤项匹配一组报文\"的能力 ——\nFoton 的 49 条报文里，同一 PGN 不同源地址很常见。"
+  - macro: CANIF_RX_J1939_A
+    pduId: 6
+    doc: "CAN0：四个不同 PGN 的 J1939 报文（M8，验证多邮箱并行）"
+  - macro: CANIF_RX_J1939_B
+    pduId: 7
+  - macro: CANIF_RX_J1939_C
+    pduId: 8
+  - macro: CANIF_RX_J1939_D
+    pduId: 9
+  - macro: CANIF_RX_NM
+    pduId: 10
+    doc: "CAN0：网络管理报文 0x500（M9）"
+    note: "@note  它与其它 RX PDU 有一处本质区别：**它不交给应用，而交给 CanNm**。\n其余 PDU 的 `rxInd` 是 `App_CanIfRxIndication`（打串口），\n这一条是 `CanIfCfg_NmRxIndication`（转 PduR → CanNm）。\n验 NM 时如果看到 0x500 的报文被当成普通报文打印出来，\n说明这里配错了对象。"
+  - macro: CANIF_RX_COM_TEST
+    pduId: 11
+    doc: "CAN0：Com 信号测试报文 0x200（M10）"
+    note: "@note  与 NM 那条同理：它交给 Com，不是交给应用。"
+  - macro: CANIF_RX_STD_FAST
+    pduId: 12
+    doc: "标准帧快变段 0x0A0~0x0A7（10 ms，压中断）"
+  - macro: CANIF_RX_STD_LIGHT
+    pduId: 13
+    doc: "标准帧灯光控制段 0x100~0x107"
+  - macro: CANIF_RX_STD_BODY
+    pduId: 14
+    doc: "标准帧车身状态 0x110"
+  - macro: CANIF_RX_J1939_VEH
+    pduId: 15
+    doc: "J1939 PGN 0xFF00 车辆状态（复用 0x18FF0001 精确项，见 CanIf_Cfg.c）"
+  - macro: CANIF_RX_J1939_DOOR
+    pduId: 16
+    doc: "J1939 PGN 0xFF02 门锁状态"
+  - macro: CANIF_RX_J1939_WIPER
+    pduId: 17
+    doc: "J1939 PGN 0xFF03 雨刮状态"
+  - macro: CANIF_RX_J1939_MULTI
+    pduId: 18
+    doc: "J1939 PGN 0xFF04 **同一 PGN 多源地址**（验证掩码分组）"
+  - macro: CANIF_RX_J1939_ALARM
+    pduId: 19
+    doc: "J1939 PGN 0xFF05 报警"
+  - macro: CANIF_RX_J1939_FAST
+    pduId: 20
+    doc: "J1939 PGN 0xFF06 高频扩展帧（20 ms，压扩展帧中断）"
+  - macro: CANIF_RX_J1939_ODO
+    pduId: 21
+    doc: "J1939 PGN 0xFEE0 里程（1000 ms，慢变）"
+  - macro: CANIF_RX_J1939_MAXID
+    pduId: 22
+    doc: "J1939 ID 极值 0x1FFFFF00（验二分查找的右边界）"
 
 rxCan0:
   - macro: CANIF_RX_STD_FAST
@@ -443,36 +518,44 @@ tx:
     hoh: 0
     controller: 0
     txConfirm: App_CanIfTxConfirmation
+    doc: "CAN0：0x123 心跳帧"
   - macro: CANIF_TX_EXT_TEST
     pduId: 1
     canid: 0x18FF0002
     hoh: 1
     controller: 0
     txConfirm: App_CanIfTxConfirmation
+    doc: "CAN0：0x18FF0002 扩展帧"
   - macro: CANIF_TX_CAN1_TEST
     pduId: 2
     canid: 0x124
     hoh: 2
     controller: 1
     txConfirm: App_CanIfTxConfirmation
+    doc: "CAN1：0x124 心跳帧"
   - macro: CANIF_TX_DIAG_RESP
     pduId: 3
     canid: 0x7E8
     hoh: 3
     controller: 0
     txConfirm: CanIfCfg_DiagTxConfirmation
+    doc: "CAN0：诊断响应 0x7E8（M3）"
   - macro: CANIF_TX_NM
     pduId: 4
     canid: 0x500
     hoh: 4
     controller: 0
     txConfirm: CanIfCfg_NmTxConfirmation
+    doc: "CAN0：网络管理报文 0x500（M9）"
+    note: "@note  这条 PDU 只被 `CanNm` 用（`nmSendMessage()` 直接调 `CanIf_Transmit`），\n应用**不应**自己发它 —— 手工发会让 NM 状态机与实际总线不同步。"
   - macro: CANIF_TX_COM_TEST
     pduId: 5
     canid: 0x200
     hoh: 5
     controller: 0
     txConfirm: CanIfCfg_ComTxConfirmation
+    doc: "CAN0：Com 信号测试报文 0x200（M10）"
+    note: "@note  这条只被 Com 用（`Com_MainFunctionTx` → `PduR_ComTransmit` →\n`CanIf_Transmit`）。应用改的是**信号**，不是这条 PDU ——\n直接发 PDU 会绕过 Com 的周期与打包，等于把分层拆掉。"
   - macro: CANIF_TX_CAN1_LCSF
     pduId: 6
     canid: 0x18FE4021
@@ -482,6 +565,7 @@ tx:
     pdurMacro: PDUR_CAN1_BCM_LCSF_TX
     dbc: BCM_LCSF
     short: LCSF
+    doc: "CAN1：0x18FE4021 BCM_LCSF（灯光控制状态反馈）"
   - macro: CANIF_TX_CAN1_CTRL
     pduId: 7
     canid: 0x18FF0C21
@@ -491,6 +575,7 @@ tx:
     pdurMacro: PDUR_CAN1_BCM_CTRL_TX
     dbc: BCM_Ctrl
     short: CTRL
+    doc: "CAN1：0x18FF0C21 BCM_CTRL（车身控制命令）"
   - macro: CANIF_TX_CAN1_OEL
     pduId: 8
     canid: 0xCFDCC21
@@ -500,6 +585,7 @@ tx:
     pdurMacro: PDUR_CAN1_BCM_OEL_TX
     dbc: BCM_OEL
     short: OEL
+    doc: "CAN1：0x0CFDCC21 BCM_OEL（外部照明，P=3）"
   - macro: CANIF_TX_CAN1_OWW
     pduId: 9
     canid: 0x18FDCD21
@@ -509,6 +595,7 @@ tx:
     pdurMacro: PDUR_CAN1_BCM_OWW_TX
     dbc: BCM_OWW
     short: OWW
+    doc: "CAN1：0x18FDCD21 BCM_OWW（雨刮/洗涤）"
   - macro: CANIF_TX_CAN1_DOOR
     pduId: 10
     canid: 0x18FE4E21
@@ -518,6 +605,7 @@ tx:
     pdurMacro: PDUR_CAN1_BCM_DOOR_CTRL_TX
     dbc: BCM_DoorCtrl
     short: DOOR
+    doc: "CAN1：0x18FE4E21 BCM_DOOR_CTRL（门锁控制）"
   - macro: CANIF_TX_CAN1_DM1
     pduId: 11
     canid: 0x18FECA21
@@ -527,9 +615,11 @@ tx:
     pdurMacro: PDUR_CAN1_BCM_DM1_TX
     dbc: BCM_DM1
     short: DM1
+    doc: "CAN1：0x18FECA21 BCM_DM1（诊断信息）"
   - macro: CANIF_TX_LED_STATUS
     pduId: 12
     canid: 0x772
     hoh: 12
     controller: 1
     txConfirm: App_CanIfTxConfirmation
+    doc: "TX PDU 总数"

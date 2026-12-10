@@ -60,10 +60,10 @@ GEN_COPY = ["Com"]
 # 注入区块：手写文件里的 @generated BEGIN/END
 INJECT_FILES = [
 	os.path.join(CFG, "CanIf_Cfg.c"),
-	os.path.join(CFG, "CanIf_Cfg.h"),
 	os.path.join(CFG, "PduR_Cfg.c"),
 	os.path.join(CFG, "PduR_Cfg.h"),
 ]
+# CanIf_Cfg.h 自 2026-12-10 起由新配置工具整文件生成，不再走注入区块。
 INJECT_SCRIPTS = ["tools/config/sync_canif.py", "tools/config/sync_pdur.py"]
 
 # 通信矩阵生成输入。Board 和 Shell 由各固件目标生成到自己的 build。

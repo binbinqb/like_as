@@ -178,9 +178,9 @@ def cmd_canif_migrate(args):
 	loaded = canif_legacy.to_model(data)
 	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
 		stream.write(model_canif.to_yaml(loaded))
-	print("canif-migrate: CAN0 RX %d + CAN1 RX %d + TX %d + shim %d -> %s"
-	      % (len(loaded.rx_can0), len(loaded.rx_can1), len(loaded.tx_pdus),
-	         len(loaded.callbacks), args.yaml))
+	print("canif-migrate: RX 宏 %d + CAN0 RX %d + CAN1 RX %d + TX %d + shim %d -> %s"
+	      % (len(loaded.rx_macros), len(loaded.rx_can0), len(loaded.rx_can1),
+	         len(loaded.tx_pdus), len(loaded.callbacks), args.yaml))
 	return 0
 
 
@@ -188,9 +188,9 @@ def cmd_canif_check(args):
 	loaded = model_canif.load(args.yaml)
 	loaded.validate()
 	loaded.validate_against_can(DEFAULT_YAML)
-	print("canif-check: OK（CAN0 RX %d + CAN1 RX %d，TX %d，shim %d，RX 总数 %d）"
-	      % (len(loaded.rx_can0), len(loaded.rx_can1), len(loaded.tx_pdus),
-	         len(loaded.callbacks), loaded.rx_num))
+	print("canif-check: OK（RX 宏 %d、CAN0 RX %d、CAN1 RX %d、TX %d、shim %d、RX 总数 %d）"
+	      % (len(loaded.rx_macros), len(loaded.rx_can0), len(loaded.rx_can1),
+	         len(loaded.tx_pdus), len(loaded.callbacks), loaded.rx_num))
 	return 0
 
 
@@ -251,14 +251,31 @@ def cmd_canif_compare(args):
 		failures += 1
 		print("  [FAIL] CAN0 RX 表渲染回读与模型不一致")
 
-	# 头文件块：编号一致性
-	header = render_canif.render_header(loaded)
-	parsed = [(macro, int(num)) for macro, num in
-	          re.findall(r"#define (CANIF_RX_CAN1_(?!NUM)\w+)\s+\((\d+)u\)", header)]
-	want = [(pdu.macro, pdu.pdu_id) for pdu in loaded.rx_can1]
-	if parsed != want:
+	# 头文件：整文件生成后的编号宏集合
+	header = render_canif.render_header_full(loaded, names, len(can.channels))
+	rx_found = dict((macro, int(num)) for macro, num in
+	                re.findall(r"#define (CANIF_RX_\w+)\s+\((\d+)u\)", header))
+	want_rx = dict((macro.macro, macro.pdu_id) for macro in loaded.rx_macros)
+	want_rx.update(dict((pdu.macro, pdu.pdu_id) for pdu in loaded.rx_can1))
+	want_rx["CANIF_RX_PDU_NUM"] = loaded.rx_num
+	want_rx["CANIF_RX_CAN1_NUM"] = len(loaded.rx_can1)
+	for macro, number in want_rx.items():
+		if rx_found.get(macro) != number:
+			failures += 1
+			print("  [FAIL] 头文件 RX 宏 %s 编号不一致" % macro)
+
+	tx_found = dict((macro, int(num)) for macro, num in
+	                re.findall(r"#define (CANIF_TX_\w+)\s+\((\d+)u\)", header))
+	want_tx_macros = dict((pdu.macro, pdu.pdu_id) for pdu in loaded.tx_pdus)
+	want_tx_macros["CANIF_TX_PDU_NUM"] = len(loaded.tx_pdus)
+	for macro, number in want_tx_macros.items():
+		if tx_found.get(macro) != number:
+			failures += 1
+			print("  [FAIL] 头文件 TX 宏 %s 编号不一致" % macro)
+
+	if "#define CANIF_MAIN_FUNCTION_PERIOD  (%du)" % loaded.options.main_function_period not in header:
 		failures += 1
-		print("  [FAIL] 头文件 RX 宏编号不一致")
+		print("  [FAIL] 头文件周期宏不一致")
 
 	print("canif-compare: %s" % ("OK（渲染回读与模型一致）" if failures == 0
 	                             else "%d 项不一致" % failures))
@@ -269,24 +286,28 @@ def cmd_canif_generate(args):
 	loaded = model_canif.load(args.yaml)
 	loaded.validate()
 	loaded.validate_against_can(DEFAULT_YAML)
+	can = model.load(DEFAULT_YAML)
 	names = _tx_names(loaded)
-	header = render_canif.render_header(loaded)
+	header = render_canif.render_header_full(loaded, names, len(can.channels))
+	can0_block = render_canif.render_can0(loaded, _rx_mailbox_names(can))
 	c_block = render_canif.render_c(loaded)
 	tx_block = render_canif.render_tx(loaded, names)
 
 	if not args.write:
-		print("canif-generate: 预览（CAN0 RX %d + CAN1 RX %d / TX %d）；加 --write 才落盘"
-		      % (len(loaded.rx_can0), len(loaded.rx_can1), len(loaded.tx_pdus)))
+		print("canif-generate: 预览（RX 宏 %d / CAN0 RX %d + CAN1 RX %d / TX %d）；"
+		      "加 --write 才落盘"
+		      % (len(loaded.rx_macros), len(loaded.rx_can0), len(loaded.rx_can1),
+		         len(loaded.tx_pdus)))
 		return 0
 
-	can = model.load(DEFAULT_YAML)
-	can0_block = render_canif.render_can0(loaded, _rx_mailbox_names(can))
+	with open(CANIF_H, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(header)
 	_inject(CANIF_C, model_canif.CAN0_BEGIN, model_canif.CAN0_END, can0_block)
-	_inject(CANIF_H, model_canif.MARK_BEGIN, model_canif.MARK_END, header)
 	_inject(CANIF_C, model_canif.MARK_BEGIN, model_canif.MARK_END, c_block)
 	_inject(CANIF_C, model_canif.TX_BEGIN, model_canif.TX_END, tx_block)
-	print("canif-generate: 已写入 CanIf_Cfg.c/h（CAN0 RX %d + CAN1 RX %d / TX %d）"
-	      % (len(loaded.rx_can0), len(loaded.rx_can1), len(loaded.tx_pdus)))
+	print("canif-generate: 已写入 CanIf_Cfg.c/h（RX 宏 %d / CAN0 RX %d + CAN1 RX %d / TX %d）"
+	      % (len(loaded.rx_macros), len(loaded.rx_can0), len(loaded.rx_can1),
+	         len(loaded.tx_pdus)))
 	return 0
 
 
@@ -389,11 +410,20 @@ def cmd_drift(args):
 	names = _tx_names(canif)
 
 	can = model.load(DEFAULT_YAML)
+	header_text = render_canif.render_header_full(canif, names, len(can.channels))
+	with open(CANIF_H, encoding="utf-8") as stream:
+		actual = stream.read()
+	diff = _first_diff(actual, header_text)
+	if diff:
+		failures += 1
+		print("[DRIFT] CanIf_Cfg.h 与 canif.yaml 重渲染结果不一致")
+		print(diff)
+	else:
+		print("[ OK ] CanIf_Cfg.h（整文件）")
+
 	checks = [
 		(CANIF_C, model_canif.CAN0_BEGIN, model_canif.CAN0_END,
 		 render_canif.render_can0(canif, _rx_mailbox_names(can)), "CanIf_Cfg.c#CAN0 RX 表"),
-		(CANIF_H, model_canif.MARK_BEGIN, model_canif.MARK_END,
-		 render_canif.render_header(canif), "CanIf_Cfg.h#CAN1 RX 宏"),
 		(CANIF_C, model_canif.MARK_BEGIN, model_canif.MARK_END,
 		 render_canif.render_c(canif), "CanIf_Cfg.c#CAN1 RX 表"),
 		(CANIF_C, model_canif.TX_BEGIN, model_canif.TX_END,

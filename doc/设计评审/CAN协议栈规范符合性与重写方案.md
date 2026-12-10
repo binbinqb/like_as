@@ -78,7 +78,7 @@ XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
 |---|---|---|---|---|
 | Can | `can.yaml` | 新工具整文件渲染 | `Can_Cfg.c` | `sync_can.py`（薄桥） |
 | CanTrcv | `cantrcv.yaml` | 新工具整文件渲染 | `CanTrcv_Cfg.c/h` | 无旧脚本 |
-| CanIf | `canif.yaml` | 新工具渲染 3 个注入块（+ 头文件 1 块） | `CanIf_Cfg.c`（861 行） | `sync_canif.py`（薄桥） |
+| CanIf | `canif.yaml` | 新工具：C 文件 3 个注入块 + 头文件整文件生成 | `CanIf_Cfg.c`（861 行）/ `CanIf_Cfg.h`（216 行） | `sync_canif.py`（薄桥） |
 | CanTp/CanSM/CanNm | 无（手写） | — | 手写 `*_Cfg.c/h` | — |
 | PduR | `PduR.json` | `sync_pdur.py` 注入 | `PduR_Cfg.c` 776 行 | `sync_pdur.py` |
 | Com | `Com.json`（CAN1 网络 `use_dbc: true`，消息从 DBC 来） | AS `Com.py` 生成 | `Com_Cfg.c` 16534 行 | `config.py` 生成步（DBC 门禁） |
@@ -111,7 +111,7 @@ XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
 ### 2.4 缺口清单（事实，不排期）
 
 1. 配置真源 **4 份 JSON + 3 份 YAML**，没有统一的 schema 版本、单位约定与所有权表。
-2. `CanIf_Cfg.h` 的 CAN0/TX 宏与配置结构仍是手写壳。
+2. CanIf 的手写壳已清空（头文件整文件生成）；PduR/Dcm 的配置结构仍是手写，属后续阶段。
 3. `PduR`/`Com` 仍依赖旧脚本与 AS 生成器，其"编号约定"（`hoh` 同号、`pathId` 两套编号、`txPduId` 连续）只写在脚本注释里。
 4. RTE 与 Com 的绑定靠命名对齐（`COM_CAN1_<MSG>_RX` ↔ `PDUR_CAN1_<MSG>_RX`），没有机器断言。
 5. DBC 缺失：CanIf/Com 的矩阵更新无法重生成，只能语义等价验证。
@@ -268,7 +268,7 @@ project/cvm0146_evb/
 | `migrate` | 从入库配置反向提取成 YAML（迁移期） | 三层已用 |
 | `compare` | YAML 与旧真源/旧生成物逐字段比对 | 三层已用 |
 | `generate --write` | 渲染并落盘（注入块保持幂等） | 三层已用 |
-| `drift` | 生成物必须等于"真源重渲染"结果 | 三层已进回归 |
+| `drift` | 生成物必须等于"真源重渲染"结果 | Can/CanIf/CanTrcv 已进回归（CanIf 头文件整文件比对） |
 | `import-dbc` | DBC → 各层 YAML 草稿（只产草稿，人工评审） | 阶段 3 |
 | `schema` | 输出字段说明/单位/默认值 | 阶段 4 |
 
@@ -326,7 +326,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 阶段 | 目的 | 内容 | 验收门禁 | 状态 |
 |---|---|---|---|---|
 | **0** | 底层自研 + 配置工具试点 | Can/CanTrcv/CanIf 自研；`can/cantrcv/canif.yaml` 接管；薄桥；drift 进回归 | 构建三镜像、静态回归 14/14、drift、台架 m2/m8/m10/m12/m14/m19 | **完成** |
-| **1a** | 清掉最后一个手写壳 | `CanIf_Cfg.h` 的 CAN0/TX 宏与配置结构由 `canif.yaml` 生成 | `canif.yaml` 单真源；drift 覆盖头文件整文件；台架复验 | 待启动 |
+| **1a** | 清掉最后一个手写壳 | `CanIf_Cfg.h` 整文件生成：21 个 RX 宏（含文档）、34 个 CAN1 宏、13 个 TX 宏、池/周期/开关、自检声明；`canif.yaml` 增 `rxMacros/options/doc/note`；a4 注入清单去掉该头文件 | `canif.yaml` 单真源；drift 覆盖头文件整文件；构建 + m2/m10/m14/m19 | **完成** |
 | **1b** | 协议参数层收口 | `cantp.yaml`、`cansm.yaml`、`cannm.yaml` 生成各自 `_Cfg`；反向提取 + compare | 三层 `compare` 无损；UDS/NM 台架（m9/m12）复验 | 待启动 |
 | **1c** | Com 输入契约（冻结） | 保持 AS `Com.py` 为渲染后端，把 `Com.json` 字段契约写进 `com.yaml` 文档与校验；DBC 不到位则冻结现状，并记 `Com_Cfg.c` 内容哈希（机制见 §6.2.1） | 禁止无 DBC 重生成；`Com_Cfg.c` 哈希不变；信号台架 m10 复验 | 待启动 |
 | **1d** | 路由层收口 | `pdur.yaml` 接管路由表，退役 `sync_pdur.py` 注入；`pathId` 与上游 PDU 宏（CanTp/CanNm/Com）交叉断言 | 路由表 compare 无损；m10/m19/诊断台架复验 | 待启动 |
@@ -384,7 +384,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 |---|---|---|
 | Can 驱动 | `m2`（基础收发）、`m12`（bus-off 恢复）、`m14`（段掩码）、`m19`（CAN1 矩阵）、`can_restart` | `drift`；新增 host UT（模拟 FlexCan）待排 |
 | CanTrcv | 收发器模式切换（STB 电平） | `cantrcv-compare` + `drift` |
-| CanIf | UDS 多帧、`com_retry`、`m19` 34 项 | 回调声明/实现一致性；`drift` |
+| CanIf | UDS 多帧、`com_retry`、`m19` 34 项 | 回调声明/实现一致性；`CanIf_Cfg.h` 整文件 `drift` |
 | PduR | 路由/缓冲/取消 | 阶段 1c 新增 cross-assert |
 | Com/RTE | `m10` 信号、周期、超时 | 阶段 2d 新增信号映射断言 |
 | 诊断链 | `m3`（PduR+CanTp+Dcm 最小集）、`m6`（0x19/0x14）、`m7`（0x27/0x2E） | `Dcm_Cfg` compare + drift（阶段 1e） |
@@ -435,7 +435,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | CAN0 21 条 RX 与 6 个 PduR shim 迁入 `canif.yaml`；`CanIf_Cfg.c` 只剩 extern/配置结构/自检函数手写 | 完成 |
 | 2026-12-10 | `drift` 漂移断言接入回归（15 例），反向验证手改生成物会报红 | 完成 |
 | 待办 | Dem 接线（`ControllerErrorStatePassive` / `ErrorNotification` 事件消费者） | 未开始 |
-| 待办 | 阶段 1a：`CanIf_Cfg.h` 宏与配置结构生成 | 未开始 |
+| 2026-12-10 | 阶段 1a：`CanIf_Cfg.h` 整文件生成（编号宏含文档、池/周期/开关、自检声明）；迁移器提取宏文档与编译期参数；a4 注入清单去掉该头文件 | 完成，构建 + m2/m10/m14/m19 通过 |
 | 2026-12-10 | GUI 收敛：删除 `tools/config/tool.py`；回归去掉旧 GUI 自检用例（15→14）；文档统一指向 `tools/new_config_tool/` | 完成 |
 | 2026-12-10 | 用户决策：GUI 单一入口；Com 冻结用生成物 sha256；诊断链纳入阶段 1（新增 1e） | 完成（文档） |
 

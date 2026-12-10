@@ -46,9 +46,9 @@ python tools/new_config_tool/tool.py drift
 | 项 | 内容 |
 |---|---|
 | 真源 | `project/cvm0146_evb/config/canif.yaml` |
-| 生成物 | `CanIf_Cfg.c/h` 的四个 `@generated` 区块（CAN0 RX 21 条 + 6 个 shim、CAN1 RX 34 条、TX 13 条、头文件 RX 宏） |
+| 生成物 | `CanIf_Cfg.h` 整文件生成；`CanIf_Cfg.c` 三个注入块（CAN0 RX 21+6 shim、CAN1 RX 34、TX 13） |
 | 特殊点 | CAN1 的 RX 原本由 `can1.dbc` 生成，DBC 不在库；`canif-migrate` 从**入库配置反向提取**成 yaml |
-| 手写壳 | `CanIf_Cfg.c` 只保留 extern 声明、控制器配置结构、`CanIfCfg_CheckRxOrder()`；表格与 shim 全在生成块里 |
+| 手写壳 | `CanIf_Cfg.c` 只保留 extern 声明、控制器配置结构、`CanIfCfg_CheckRxOrder()`；头文件已无手写部分 |
 | 跨层断言 | `canif-check` 校验 TX 的 `hoh/canid/controller` 必须与 `can.yaml` 的 HTH 表一致 |
 | 切换 | `tools/config/sync_canif.py` 改为薄桥（校验 + 转调），不再依赖 GEN/ 与 DBC |
 
