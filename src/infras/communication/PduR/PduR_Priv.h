@@ -1,153 +1,116 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    PduR_Priv.h
+ * @brief   PDU Router 私有契约：配置类型与内部路由入口
  *
- * ref: Specification of PDU Router AUTOSAR CP Release 4.4.0
+ * @details 配置表由 `PduR_Cfg.c` 定义；本头只给实现与配置使用。
+ *
+ *          配置模型（一张表跑完全部路由）：
+ *          - `RoutingPaths[pathId]`：一条路由路径，`SrcPduRef` 是发起方端点，
+ *            `DestPduRef[]` 是目的方端点数组（当前每条路径 1 个目的）；
+ *          - `PduR_PduType`：模块 + 模块侧 PDU 号 + 该模块的 API 表；
+ *          - 确认方向永远"往上游走"：`TxConfirmation` 用 `SrcPduRef`。
+ *
+ * @warning 端点表的下标就是 pathId，CanIf/CanTp 等调用方直接传路由号；
+ *          编号必须与 `PduR_Cfg.h` 的 `PDUR_*` 宏一致。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
+
 #ifndef PDUR_PRIV_H
 #define PDUR_PRIV_H
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "ComStack_Types.h"
 #include "PduR_Cfg.h"
-#if defined(PDUR_USE_MEMPOOL)
-#include "mempool.h"
-#endif
-/* ================================ [ MACROS    ] ============================================== */
-#define DET_THIS_MODULE_ID MODULE_ID_PDUR
 
-#define PDUR_CONFIG (&PduR_Config)
-/* ================================ [ TYPES     ] ============================================== */
-typedef enum {
-  PDUR_MODULE_CANIF,
-  PDUR_MODULE_CANTP,
-  PDUR_MODULE_J1939TP,
-  PDUR_MODULE_LINIF,
-  PDUR_MODULE_LINTP,
-  PDUR_MODULE_DOIP,
-  PDUR_MODULE_CANNM,
-  PDUR_MODULE_OSEKNM,
-  /* ---- low / upper ---- */
-  PDUR_MODULE_ISOTP,
-  PDUR_MODULE_SECOC,
-  PDUR_MODULE_COM,
-  PDUR_MODULE_DCM,
-  PDUR_MODULE_MIRROR,
+#define DET_THIS_MODULE_ID  MODULE_ID_PDUR
+
+/** @brief 全局配置（定义在 PduR_Cfg.c） */
+#define PDUR_CONFIG  (&PduR_Config)
+
+/* ============================ [ 模块枚举 ] ============================ */
+
+/** @brief 参与路由的模块（只列 CAN 链在用的） */
+typedef enum
+{
+	PDUR_MODULE_CANIF,
+	PDUR_MODULE_CANTP,
+	PDUR_MODULE_CANNM,
+	PDUR_MODULE_COM,
+	PDUR_MODULE_DCM
 } PduR_ModuleType;
 
-/* @ECUC_PduR_00289 */
-typedef enum {
-  PDUR_DIRECT,
-  PDUR_TRIGGERTRANSMIT
-} PduR_DestPduDataProvisionType;
-
-typedef struct {
-  BufReq_ReturnType (*StartOfReception)(PduIdType id, const PduInfoType *info,
-                                        PduLengthType TpSduLength, PduLengthType *bufferSizePtr);
-  BufReq_ReturnType (*CopyRxData)(PduIdType id, const PduInfoType *info,
-                                  PduLengthType *bufferSizePtr);
-  void (*TpRxIndication)(PduIdType id, Std_ReturnType result);
-  void (*RxIndication)(PduIdType id, const PduInfoType *PduInfoPtr);
-  Std_ReturnType (*Transmit)(PduIdType id, const PduInfoType *PduInfoPtr);
-  BufReq_ReturnType (*CopyTxData)(PduIdType id, const PduInfoType *info, const RetryInfoType *retry,
-                                  PduLengthType *availableDataPtr);
-  void (*TxConfirmation)(PduIdType id, Std_ReturnType result);
+/** @brief 一个模块暴露给 PduR 的回调集合（与 AUTOSAR 各层接口一一对应） */
+typedef struct
+{
+	BufReq_ReturnType (*StartOfReception)(PduIdType id, const PduInfoType *info,
+	                                      PduLengthType tpSduLength,
+	                                      PduLengthType *bufferSizePtr);
+	BufReq_ReturnType (*CopyRxData)(PduIdType id, const PduInfoType *info,
+	                                PduLengthType *bufferSizePtr);
+	void (*TpRxIndication)(PduIdType id, Std_ReturnType result);
+	void (*RxIndication)(PduIdType id, const PduInfoType *pduInfoPtr);
+	Std_ReturnType (*Transmit)(PduIdType id, const PduInfoType *pduInfoPtr);
+	BufReq_ReturnType (*CopyTxData)(PduIdType id, const PduInfoType *info,
+	                                const RetryInfoType *retry,
+	                                PduLengthType *availableDataPtr);
+	void (*TxConfirmation)(PduIdType id, Std_ReturnType result);
 } PduR_ApiType;
 
-typedef struct {
-  PduR_ModuleType Module;
-  PduIdType PduHandleId;
-  const PduR_ApiType *api;
+/** @brief 路由端点：哪个模块的哪个 PDU，走哪套回调 */
+typedef struct
+{
+	PduR_ModuleType     module;
+	PduIdType           pduHandleId;
+	const PduR_ApiType *api;
 } PduR_PduType;
 
-typedef struct {
-  uint8_t *data;
-  PduLengthType size;
-  PduLengthType index;
+/** @brief 内部发送缓冲（留给网关用；本工程全部为 NULL） */
+typedef struct
+{
+	uint8_t      *data;
+	PduLengthType size;
+	PduLengthType index;
 } PduR_BufferType;
 
-/* @ECUC_PduR_00248 */
-typedef struct {
-  const PduR_PduType *SrcPduRef;
-  const PduR_PduType *DestPduRef;   /* @ECUC_PduR_00354 */
-  PduR_BufferType *DestTxBufferRef; /* @ECUC_PduR_00304 */
-  uint8_t *GwBuffer;                /* static gateway dest buffer */
-  PduLengthType GwBufferSize;
-  uint16_t numOfDestPdus;
+/**
+ * @brief 一条路由路径（下标即 pathId）
+ * @note  缓冲相关字段保留是为了让配置表可以整体初始化；
+ *        本工程不用 PduR 内部缓冲（全部 NULL），实现里也不访问它们。
+ */
+typedef struct
+{
+	const PduR_PduType *srcPduRef;
+	const PduR_PduType *destPduRef;
+	PduR_BufferType    *destTxBufferRef;
+	uint8_t            *gwBuffer;
+	PduLengthType       gwBufferSize;
+	uint16_t            numOfDestPdus;
 } PduR_RoutingPathType;
 
-struct PduR_Config_s {
-#if defined(PDUR_USE_MEMPOOL)
-  const mem_cluster_t *mc;
-#endif
-  const PduR_RoutingPathType *RoutingPaths;
-  uint16_t numOfRoutingPaths;
+/** @brief 配置表 */
+struct PduR_Config_s
+{
+	const PduR_RoutingPathType *routingPaths;
+	uint16_t                    numOfRoutingPaths;
 };
-/* ================================ [ DECLARES  ] ============================================== */
-extern const PduR_ConfigType PduR_Config;
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-Std_ReturnType PduR_TpTransmit(PduIdType pathId, const PduInfoType *PduInfoPtr);
-BufReq_ReturnType PduR_CopyTxData(PduIdType pathId, const PduInfoType *info,
-                                  const RetryInfoType *retry, PduLengthType *availableDataPtr);
-void PduR_TxConfirmation(PduIdType pathId, Std_ReturnType result);
-void PduR_RxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr);
-Std_ReturnType PduR_Transmit(PduIdType pathId, const PduInfoType *PduInfoPtr);
 
+/* ============================ [ 内部路由入口 ] ============================ */
+
+extern const PduR_ConfigType PduR_Config;
+
+void PduR_RxIndication(PduIdType pathId, const PduInfoType *pduInfoPtr);
+void PduR_TxConfirmation(PduIdType pathId, Std_ReturnType result);
+Std_ReturnType PduR_Transmit(PduIdType pathId, const PduInfoType *pduInfoPtr);
+Std_ReturnType PduR_TpTransmit(PduIdType pathId, const PduInfoType *pduInfoPtr);
 BufReq_ReturnType PduR_StartOfReception(PduIdType pathId, const PduInfoType *info,
-                                        PduLengthType TpSduLength, PduLengthType *bufferSizePtr);
+                                        PduLengthType tpSduLength,
+                                        PduLengthType *bufferSizePtr);
 BufReq_ReturnType PduR_CopyRxData(PduIdType pathId, const PduInfoType *info,
                                   PduLengthType *bufferSizePtr);
 void PduR_TpRxIndication(PduIdType pathId, Std_ReturnType result);
+BufReq_ReturnType PduR_CopyTxData(PduIdType pathId, const PduInfoType *info,
+                                  const RetryInfoType *retry,
+                                  PduLengthType *availableDataPtr);
 
-BufReq_ReturnType PduR_GwCopyTxData(PduIdType pathId, const PduInfoType *info,
-                                    const RetryInfoType *retry, PduLengthType *availableDataPtr);
-void PduR_GwTxConfirmation(PduIdType pathId, Std_ReturnType result);
-
-BufReq_ReturnType PduR_GwStartOfReception(PduIdType pathId, const PduInfoType *info,
-                                          PduLengthType TpSduLength, PduLengthType *bufferSizePtr);
-BufReq_ReturnType PduR_GwCopyRxData(PduIdType pathId, const PduInfoType *info,
-                                    PduLengthType *bufferSizePtr);
-void PduR_GwRxIndication(PduIdType pathId, Std_ReturnType result);
-
-BufReq_ReturnType PduR_CanTpGwCopyTxData(PduIdType id, const PduInfoType *info,
-                                         const RetryInfoType *retry,
-                                         PduLengthType *availableDataPtr);
-void PduR_CanTpGwTxConfirmation(PduIdType id, Std_ReturnType result);
-
-BufReq_ReturnType PduR_CanTpGwStartOfReception(PduIdType id, const PduInfoType *info,
-                                               PduLengthType TpSduLength,
-                                               PduLengthType *bufferSizePtr);
-BufReq_ReturnType PduR_CanTpGwCopyRxData(PduIdType id, const PduInfoType *info,
-                                         PduLengthType *bufferSizePtr);
-void PduR_CanTpGwRxIndication(PduIdType id, Std_ReturnType result);
-
-BufReq_ReturnType PduR_DoIPGwCopyTxData(PduIdType id, const PduInfoType *info,
-                                        const RetryInfoType *retry,
-                                        PduLengthType *availableDataPtr);
-void PduR_DoIPGwTxConfirmation(PduIdType id, Std_ReturnType result);
-
-BufReq_ReturnType PduR_DoIPGwStartOfReception(PduIdType id, const PduInfoType *info,
-                                              PduLengthType TpSduLength,
-                                              PduLengthType *bufferSizePtr);
-BufReq_ReturnType PduR_DoIPGwCopyRxData(PduIdType id, const PduInfoType *info,
-                                        PduLengthType *bufferSizePtr);
-void PduR_DoIPGwRxIndication(PduIdType id, Std_ReturnType result);
-
-BufReq_ReturnType PduR_LinTpGwCopyTxData(PduIdType id, const PduInfoType *info,
-                                         const RetryInfoType *retry,
-                                         PduLengthType *availableDataPtr);
-void PduR_LinTpGwTxConfirmation(PduIdType id, Std_ReturnType result);
-
-BufReq_ReturnType PduR_LinTpGwStartOfReception(PduIdType id, const PduInfoType *info,
-                                               PduLengthType TpSduLength,
-                                               PduLengthType *bufferSizePtr);
-BufReq_ReturnType PduR_LinTpGwCopyRxData(PduIdType id, const PduInfoType *info,
-                                         PduLengthType *bufferSizePtr);
-void PduR_LinTpGwRxIndication(PduIdType id, Std_ReturnType result);
-
-void PduR_MemInit(void);
-uint8_t *PduR_MemAlloc(uint32_t size);
-uint8_t *PduR_MemGet(uint32_t *size);
-void PduR_MemFree(uint8_t *buffer);
 #endif /* PDUR_PRIV_H */

@@ -1,412 +1,230 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2022 Parai Wang <parai@foxmail.com>
+ * @file    PduR.c
+ * @brief   PDU Router 路由引擎（SWS_PduR 子集）
  *
- * ref: Specification of PDU Router AUTOSAR CP Release 4.4.0
+ * @details 路由表是静态的：`pathId` 直接索引 `RoutingPaths[]`。
+ *          五类动作各自只做"查表 → 调回调"：
+ *
+ *          | 动作 | 用哪个端点 | 说明 |
+ *          |------|-----------|------|
+ *          | 接收指示 / 开始接收 / 拷贝接收数据 / TP 接收完成 | Dest | 往下游走 |
+ *          | 发送 / TP 发送 / 拷贝发送数据 | Dest（CopyTxData 用 Src） | 往下游走 |
+ *          | 发送确认 | **Src** | 确认永远往上游走 |
+ *
+ *          @note 网关缓冲、多播、路由组开关未实现（项目未使用）；
+ *                配置里的缓冲字段保留但引擎不访问。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "PduR.h"
 #include "PduR_Priv.h"
-#include "Std_Debug.h"
-#include <string.h>
 #include "Det.h"
-/* ================================ [ MACROS    ] ============================================== */
-#define AS_LOG_PDUR 0
-#define AS_LOG_PDURI 2
-#define AS_LOG_PDURE 3
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-void PduR_Init(const PduR_ConfigType *ConfigPtr) {
-  (void)ConfigPtr;
-#if defined(PDUR_USE_MEMPOOL)
-  PduR_MemInit();
-#endif
+
+/* ============================ [ 内部 ] ============================ */
+
+static const PduR_RoutingPathType *PduR_GetPath(PduIdType pathId, uint8_t apiId)
+{
+	DET_VALIDATE(NULL != PDUR_CONFIG, apiId, PDUR_E_PARAM_POINTER, return NULL);
+	DET_VALIDATE(pathId < PDUR_CONFIG->numOfRoutingPaths, apiId,
+	             PDUR_E_PDU_ID_INVALID, return NULL);
+
+	return &PDUR_CONFIG->routingPaths[pathId];
 }
 
-Std_ReturnType PduR_TpTransmit(PduIdType pathId, const PduInfoType *PduInfoPtr) {
-  Std_ReturnType ret = E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_PduType *DestPduRef;
-  PduIdType PduHandleId;
+/* ============================ [ 公共：初始化与版本 ] ============================ */
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0xF1, PDUR_E_PDU_ID_INVALID, return E_NOT_OK);
-
-  ASLOG(PDUR, ("PduR_TpTransmit %d\n", pathId));
-  DestPduRef = &config->RoutingPaths[pathId].DestPduRef[0];
-  if (NULL != config->RoutingPaths[pathId].DestTxBufferRef) {
-    PduHandleId = pathId;
-  } else {
-    PduHandleId = DestPduRef->PduHandleId;
-  }
-  if (NULL != DestPduRef->api->Transmit) {
-    ret = DestPduRef->api->Transmit(PduHandleId, PduInfoPtr);
-  } else {
-    ASLOG(PDURE, ("null Transmit\n"));
-  }
-
-  return ret;
+void PduR_Init(const PduR_ConfigType *configPtr)
+{
+	/* 配置是编译期静态表；参数留给 Post-Build 变体，当前忽略。 */
+	(void)configPtr;
 }
 
-BufReq_ReturnType PduR_CopyTxData(PduIdType pathId, const PduInfoType *info,
-                                  const RetryInfoType *retry, PduLengthType *availableDataPtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  PduIdType PduHandleId;
-  const PduR_RoutingPathType *RoutingPath;
-
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x43, PDUR_E_PDU_ID_INVALID,
-               return BUFREQ_E_NOT_OK);
-
-  ASLOG(PDUR, ("PduR_CopyTxData %d\n", pathId));
-  RoutingPath = &config->RoutingPaths[pathId];
-  if (NULL != RoutingPath->DestTxBufferRef) {
-    PduHandleId = pathId;
-  } else {
-    PduHandleId = RoutingPath->SrcPduRef->PduHandleId;
-  }
-
-  if (NULL != RoutingPath->SrcPduRef->api->CopyTxData) {
-    ret = RoutingPath->SrcPduRef->api->CopyTxData(PduHandleId, info, retry, availableDataPtr);
-  } else {
-    ASLOG(PDURE, ("null CopyTxData\n"));
-  }
-
-  return ret;
+void PduR_EnableRouting(PduR_RoutingPathGroupIdType id)
+{
+	/* 本工程没有配置路由组；保留接口，不做动作。 */
+	(void)id;
 }
 
-void PduR_RxIndication(PduIdType pathId, const PduInfoType *PduInfoPtr) {
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_PduType *DestPduRef;
-  PduIdType PduHandleId;
-  uint16_t i;
-
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x42, PDUR_E_PDU_ID_INVALID, return);
-
-  ASLOG(PDUR, ("PduR_RxIndication %d\n", pathId));
-  for (i = 0; i < config->RoutingPaths[pathId].numOfDestPdus; i++) {
-    DestPduRef = &config->RoutingPaths[pathId].DestPduRef[i];
-    PduHandleId = DestPduRef->PduHandleId;
-    if (NULL != DestPduRef->api->RxIndication) {
-      DestPduRef->api->RxIndication(PduHandleId, PduInfoPtr);
-    } else {
-      ASLOG(PDURE, ("null RxIndication\n"));
-    }
-  }
+void PduR_DisableRouting(PduR_RoutingPathGroupIdType id, boolean initialize)
+{
+	(void)id;
+	(void)initialize;
 }
 
-Std_ReturnType PduR_Transmit(PduIdType pathId, const PduInfoType *PduInfoPtr) {
-  Std_ReturnType ret = E_OK;
-  Std_ReturnType ret2;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_PduType *DestPduRef;
-  PduIdType PduHandleId;
-  uint16_t i;
+void PduR_GetVersionInfo(Std_VersionInfoType *versionInfo)
+{
+	DET_VALIDATE(NULL != versionInfo, 0x10, PDUR_E_PARAM_POINTER, return);
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x49, PDUR_E_PDU_ID_INVALID, return E_NOT_OK);
-  DET_VALIDATE((NULL != PduInfoPtr) && (NULL != PduInfoPtr->SduDataPtr), 0x49, PDUR_E_PARAM_POINTER,
-               return E_NOT_OK);
-
-  ASLOG(PDUR, ("PduR_Transmit %d\n", pathId));
-
-  for (i = 0; i < config->RoutingPaths[pathId].numOfDestPdus; i++) {
-    DestPduRef = &config->RoutingPaths[pathId].DestPduRef[i];
-    PduHandleId = DestPduRef->PduHandleId;
-    if (NULL != DestPduRef->api->Transmit) {
-      ret2 = DestPduRef->api->Transmit(PduHandleId, PduInfoPtr);
-      if (E_OK != ret2) {
-        ret = ret2;
-        ASLOG(PDUR, ("Transmit(%d) to dest %d failed\n", pathId, i));
-      }
-    } else {
-      ASLOG(PDURE, ("null Transmit\n"));
-    }
-  }
-
-  return ret;
+	versionInfo->vendorID = 0u;
+	versionInfo->moduleID = (uint16_t)MODULE_ID_PDUR;
+	versionInfo->sw_major_version = 2u;
+	versionInfo->sw_minor_version = 0u;
+	versionInfo->sw_patch_version = 0u;
 }
 
-void PduR_TxConfirmation(PduIdType pathId, Std_ReturnType result) {
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  PduIdType PduHandleId;
-  const PduR_RoutingPathType *RoutingPath;
+/* ============================ [ 内部：接收方向 ] ============================ */
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x40, PDUR_E_PDU_ID_INVALID, return);
+void PduR_RxIndication(PduIdType pathId, const PduInfoType *pduInfoPtr)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x42);
+	uint16_t i;
 
-  ASLOG(PDUR, ("PduR_TxConfirmation %d\n", pathId));
-  RoutingPath = &config->RoutingPaths[pathId];
-  if (NULL != RoutingPath->DestTxBufferRef) {
-    PduHandleId = pathId;
-  } else {
-    PduHandleId = RoutingPath->SrcPduRef->PduHandleId;
-  }
+	DET_VALIDATE((NULL != pduInfoPtr) && (NULL != pduInfoPtr->SduDataPtr), 0x42,
+	             PDUR_E_PARAM_POINTER, return);
+	if (NULL == path)
+	{
+		return;
+	}
 
-  if (NULL != RoutingPath->SrcPduRef->api->TxConfirmation) {
-    RoutingPath->SrcPduRef->api->TxConfirmation(PduHandleId, result);
-  } else {
-    ASLOG(PDURE, ("null TxConfirmation\n"));
-  }
+	for (i = 0u; i < path->numOfDestPdus; i++)
+	{
+		const PduR_PduType *dest = &path->destPduRef[i];
+		if (NULL != dest->api->RxIndication)
+		{
+			dest->api->RxIndication(dest->pduHandleId, pduInfoPtr);
+		}
+	}
 }
 
 BufReq_ReturnType PduR_StartOfReception(PduIdType pathId, const PduInfoType *info,
-                                        PduLengthType TpSduLength, PduLengthType *bufferSizePtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_PduType *DestPduRef;
-  PduIdType PduHandleId;
+                                        PduLengthType tpSduLength,
+                                        PduLengthType *bufferSizePtr)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x46);
+	const PduR_PduType *dest;
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x46, PDUR_E_PDU_ID_INVALID,
-               return BUFREQ_E_NOT_OK);
+	if (NULL == path)
+	{
+		return BUFREQ_E_NOT_OK;
+	}
+	dest = &path->destPduRef[0];
+	if (NULL == dest->api->StartOfReception)
+	{
+		return BUFREQ_E_NOT_OK;
+	}
 
-  ASLOG(PDUR, ("PduR_StartOfReception %d\n", pathId));
-  DestPduRef = &config->RoutingPaths[pathId].DestPduRef[0];
-  if (NULL != config->RoutingPaths[pathId].DestTxBufferRef) {
-    PduHandleId = pathId;
-  } else {
-    PduHandleId = DestPduRef->PduHandleId;
-  }
-  if (NULL != DestPduRef->api->StartOfReception) {
-    ret = DestPduRef->api->StartOfReception(PduHandleId, info, TpSduLength, bufferSizePtr);
-  } else {
-    ASLOG(PDURE, ("null StartOfReception\n"));
-  }
-
-  return ret;
+	return dest->api->StartOfReception(dest->pduHandleId, info, tpSduLength,
+	                                   bufferSizePtr);
 }
 
 BufReq_ReturnType PduR_CopyRxData(PduIdType pathId, const PduInfoType *info,
-                                  PduLengthType *bufferSizePtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_PduType *DestPduRef;
-  PduIdType PduHandleId;
+                                  PduLengthType *bufferSizePtr)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x44);
+	const PduR_PduType *dest;
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x44, PDUR_E_PDU_ID_INVALID,
-               return BUFREQ_E_NOT_OK);
+	if (NULL == path)
+	{
+		return BUFREQ_E_NOT_OK;
+	}
+	dest = &path->destPduRef[0];
+	if (NULL == dest->api->CopyRxData)
+	{
+		return BUFREQ_E_NOT_OK;
+	}
 
-  ASLOG(PDUR, ("PduR_CopyRxData %d\n", pathId));
-
-  DestPduRef = &config->RoutingPaths[pathId].DestPduRef[0];
-  if (NULL != config->RoutingPaths[pathId].DestTxBufferRef) {
-    PduHandleId = pathId;
-  } else {
-    PduHandleId = DestPduRef->PduHandleId;
-  }
-  if (NULL != DestPduRef->api->CopyRxData) {
-    ret = DestPduRef->api->CopyRxData(PduHandleId, info, bufferSizePtr);
-  } else {
-    ASLOG(PDURE, ("null CopyRxData\n"));
-  }
-
-  return ret;
+	return dest->api->CopyRxData(dest->pduHandleId, info, bufferSizePtr);
 }
 
-void PduR_TpRxIndication(PduIdType pathId, Std_ReturnType result) {
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_PduType *DestPduRef;
-  PduIdType PduHandleId;
+void PduR_TpRxIndication(PduIdType pathId, Std_ReturnType result)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x45);
+	const PduR_PduType *dest;
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0x45, PDUR_E_PDU_ID_INVALID, return);
-
-  ASLOG(PDUR, ("PduR_TpRxIndication %d\n", pathId));
-  DestPduRef = &config->RoutingPaths[pathId].DestPduRef[0];
-  if (NULL != config->RoutingPaths[pathId].DestTxBufferRef) {
-    PduHandleId = pathId;
-  } else {
-    PduHandleId = DestPduRef->PduHandleId;
-  }
-  if (NULL != DestPduRef->api->TpRxIndication) {
-    DestPduRef->api->TpRxIndication(PduHandleId, result);
-  } else {
-    ASLOG(PDURE, ("null TpRxIndication\n"));
-  }
+	if (NULL == path)
+	{
+		return;
+	}
+	dest = &path->destPduRef[0];
+	if (NULL != dest->api->TpRxIndication)
+	{
+		dest->api->TpRxIndication(dest->pduHandleId, result);
+	}
 }
 
-BufReq_ReturnType PduR_GwCopyTxData(PduIdType pathId, const PduInfoType *info,
-                                    const RetryInfoType *retry, PduLengthType *availableDataPtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  PduR_BufferType *buffer;
-  PduLengthType offset = *((PduLengthType *)info->MetaDataPtr);
+/* ============================ [ 内部：发送方向 ] ============================ */
 
-  (void)retry;
+Std_ReturnType PduR_Transmit(PduIdType pathId, const PduInfoType *pduInfoPtr)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x49);
+	Std_ReturnType ret = E_NOT_OK;
+	uint16_t i;
 
-  ASLOG(PDUR, ("PduR_GwCopyTxData %d\n", pathId));
-  if ((pathId < config->numOfRoutingPaths) &&
-      (NULL != config->RoutingPaths[pathId].DestTxBufferRef)) {
-    buffer = config->RoutingPaths[pathId].DestTxBufferRef;
-    if (NULL != buffer->data) {
-      (void)memcpy(info->SduDataPtr, &buffer->data[offset], info->SduLength);
-      offset += info->SduLength;
-      *availableDataPtr = buffer->size - offset;
-      ret = BUFREQ_OK;
-    }
-  }
-  return ret;
+	DET_VALIDATE((NULL != pduInfoPtr) && (NULL != pduInfoPtr->SduDataPtr), 0x49,
+	             PDUR_E_PARAM_POINTER, return E_NOT_OK);
+	if (NULL == path)
+	{
+		return E_NOT_OK;
+	}
+
+	for (i = 0u; i < path->numOfDestPdus; i++)
+	{
+		const PduR_PduType *dest = &path->destPduRef[i];
+		if (NULL != dest->api->Transmit)
+		{
+			Std_ReturnType one = dest->api->Transmit(dest->pduHandleId, pduInfoPtr);
+			if (E_OK == one)
+			{
+				ret = E_OK;
+			}
+		}
+	}
+
+	return ret;
 }
 
-void PduR_GwTxConfirmation(PduIdType pathId, Std_ReturnType result) {
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  PduR_BufferType *buffer;
-  const PduR_RoutingPathType *RoutingPath;
+Std_ReturnType PduR_TpTransmit(PduIdType pathId, const PduInfoType *pduInfoPtr)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0xF1);
+	const PduR_PduType *dest;
 
-  (void)result;
+	if (NULL == path)
+	{
+		return E_NOT_OK;
+	}
+	dest = &path->destPduRef[0];
+	if (NULL == dest->api->Transmit)
+	{
+		return E_NOT_OK;
+	}
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0xF2, PDUR_E_PDU_ID_INVALID, return);
-
-  RoutingPath = &config->RoutingPaths[pathId];
-
-  ASLOG(PDUR, ("PduR_GwTxConfirmation %d\n", pathId));
-  if (NULL != RoutingPath->DestTxBufferRef) {
-    buffer = RoutingPath->DestTxBufferRef;
-    if (NULL != buffer->data) {
-#if defined(PDUR_USE_MEMPOOL)
-      if (buffer->data != RoutingPath->GwBuffer) {
-        PduR_MemFree(buffer->data);
-      }
-#endif
-      buffer->data = NULL;
-    }
-  }
+	return dest->api->Transmit(dest->pduHandleId, pduInfoPtr);
 }
 
-BufReq_ReturnType PduR_GwStartOfReception(PduIdType pathId, const PduInfoType *info,
-                                          PduLengthType TpSduLength, PduLengthType *bufferSizePtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  const PduR_RoutingPathType *RoutingPath;
-  PduR_BufferType *buffer;
+BufReq_ReturnType PduR_CopyTxData(PduIdType pathId, const PduInfoType *info,
+                                  const RetryInfoType *retry,
+                                  PduLengthType *availableDataPtr)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x43);
+	const PduR_PduType *src;
 
-  (void)info;
+	if (NULL == path)
+	{
+		return BUFREQ_E_NOT_OK;
+	}
+	src = path->srcPduRef;
+	if (NULL == src->api->CopyTxData)
+	{
+		return BUFREQ_E_NOT_OK;
+	}
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0xF3, PDUR_E_PDU_ID_INVALID,
-               return BUFREQ_E_NOT_OK);
-
-  RoutingPath = &config->RoutingPaths[pathId];
-
-  ASLOG(PDUR, ("PduR_GwStartOfReception %d\n", pathId));
-  if (NULL != RoutingPath->DestTxBufferRef) {
-    buffer = RoutingPath->DestTxBufferRef;
-    if ((NULL != RoutingPath->GwBuffer) && (RoutingPath->GwBufferSize >= TpSduLength)) {
-      buffer->data = RoutingPath->GwBuffer;
-      buffer->size = TpSduLength;
-      buffer->index = 0;
-      *bufferSizePtr = TpSduLength;
-      ret = BUFREQ_OK;
-    } else { /* no static buffer or size too small */
-#if defined(PDUR_USE_MEMPOOL)
-      if ((buffer->data != NULL) && (buffer->data != RoutingPath->GwBuffer)) {
-        PduR_MemFree(buffer->data);
-        ASLOG(PDURE, ("[%u] Free old buffer\n", pathId));
-      }
-      buffer->data = PduR_MemAlloc(TpSduLength);
-      if (NULL != buffer->data) {
-        buffer->size = TpSduLength;
-        buffer->index = 0;
-        *bufferSizePtr = TpSduLength;
-        ret = BUFREQ_OK;
-      }
-#endif
-    }
-  }
-  return ret;
+	return src->api->CopyTxData(src->pduHandleId, info, retry, availableDataPtr);
 }
 
-BufReq_ReturnType PduR_GwCopyRxData(PduIdType pathId, const PduInfoType *info,
-                                    PduLengthType *bufferSizePtr) {
-  BufReq_ReturnType ret = BUFREQ_E_NOT_OK;
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  PduR_BufferType *buffer;
+void PduR_TxConfirmation(PduIdType pathId, Std_ReturnType result)
+{
+	const PduR_RoutingPathType *path = PduR_GetPath(pathId, 0x40);
+	const PduR_PduType *src;
 
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0xF4, PDUR_E_PDU_ID_INVALID,
-               return BUFREQ_E_NOT_OK);
-
-  ASLOG(PDUR, ("PduR_GwCopyRxData %d\n", pathId));
-  if (NULL != config->RoutingPaths[pathId].DestTxBufferRef) {
-    buffer = config->RoutingPaths[pathId].DestTxBufferRef;
-    if (NULL != buffer->data) {
-      if ((buffer->index < buffer->size) && (info->SduLength <= (buffer->size - buffer->index))) {
-        (void)memcpy(&buffer->data[buffer->index], info->SduDataPtr, info->SduLength);
-        buffer->index += info->SduLength;
-        *bufferSizePtr = buffer->size - buffer->index;
-        ret = BUFREQ_OK;
-      } else {
-        ASLOG(PDURE, ("Buffer Overflow\n"));
-        ret = BUFREQ_E_OVFL;
-      }
-    }
-  }
-  return ret;
-}
-
-void PduR_GwRxIndication(PduIdType pathId, Std_ReturnType result) {
-  const PduR_ConfigType *config = PDUR_CONFIG;
-  PduR_BufferType *buffer;
-  const PduR_PduType *DestPduRef;
-  PduInfoType PduInfo;
-  uint16_t i;
-  PduLengthType bufferSize;
-  Std_ReturnType ret = result;
-  const PduR_RoutingPathType *RoutingPath;
-
-  DET_VALIDATE(pathId < config->numOfRoutingPaths, 0xF5, PDUR_E_PDU_ID_INVALID, return);
-
-  RoutingPath = &config->RoutingPaths[pathId];
-
-  ASLOG(PDUR, ("PduR_GwRxIndication %d\n", pathId));
-  if (NULL != RoutingPath->DestTxBufferRef) {
-    for (i = 0; (i < RoutingPath->numOfDestPdus) && (E_OK == ret); i++) {
-      DestPduRef = &RoutingPath->DestPduRef[i];
-      buffer = RoutingPath->DestTxBufferRef;
-      if ((E_OK == result) && (NULL != buffer->data)) {
-        PduInfo.SduDataPtr = buffer->data;
-        PduInfo.SduLength = buffer->size;
-        PduInfo.MetaDataPtr = NULL;
-        if (DestPduRef->Module > PDUR_MODULE_ISOTP) { /* further forward rx data */
-          if ((NULL != DestPduRef->api->StartOfReception) &&
-              (NULL != DestPduRef->api->CopyRxData) && (NULL != DestPduRef->api->TpRxIndication)) {
-            ret = DestPduRef->api->StartOfReception(DestPduRef->PduHandleId, &PduInfo,
-                                                    PduInfo.SduLength, &bufferSize);
-            if (E_OK == ret) {
-              ret = DestPduRef->api->CopyRxData(DestPduRef->PduHandleId, &PduInfo, &bufferSize);
-            }
-            if (E_OK == ret) {
-              DestPduRef->api->TpRxIndication(DestPduRef->PduHandleId, E_OK);
-            }
-          } else {
-            ASLOG(PDURE, ("null ISOTP RX API\n"));
-            ret = E_NOT_OK;
-          }
-        } else {
-          if (NULL != DestPduRef->api->Transmit) {
-            buffer->index = 0;
-            ret = DestPduRef->api->Transmit(DestPduRef->PduHandleId, &PduInfo);
-          } else {
-            ASLOG(PDURE, ("null Transmit\n"));
-            ret = E_NOT_OK;
-          }
-        }
-      }
-    }
-    if (E_NOT_OK == ret) {
-#if defined(PDUR_USE_MEMPOOL)
-      if ((buffer->data != NULL) && (buffer->data != RoutingPath->GwBuffer)) {
-        PduR_MemFree(buffer->data);
-        buffer->data = NULL;
-      }
-#endif
-    }
-  }
-}
-
-void PduR_GetVersionInfo(Std_VersionInfoType *versionInfo) {
-  DET_VALIDATE(NULL != versionInfo, 0xf1, PDUR_E_PARAM_POINTER, return);
-
-  versionInfo->vendorID = STD_VENDOR_ID_AS;
-  versionInfo->moduleID = MODULE_ID_PDUR;
-  versionInfo->sw_major_version = 4;
-  versionInfo->sw_minor_version = 0;
-  versionInfo->sw_patch_version = 0;
+	if (NULL == path)
+	{
+		return;
+	}
+	src = path->srcPduRef;
+	if (NULL != src->api->TxConfirmation)
+	{
+		src->api->TxConfirmation(src->pduHandleId, result);
+	}
 }

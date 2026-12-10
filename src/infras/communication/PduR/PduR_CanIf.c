@@ -1,23 +1,23 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2022 Parai Wang <parai@foxmail.com>
+ * @file    PduR_CanIf.c
+ * @brief   CanIf → PduR 的适配入口
  *
- * ref: Specification of PDU Router AUTOSAR CP Release 4.4.0
+ * @details CanIf 只负责把帧交给 PduR；路由到哪个模块由配置表决定。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "PduR.h"
 #include "PduR_Priv.h"
 #include "PduR_CanIf.h"
-/* ================================ [ MACROS    ] ============================================== */
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-void PduR_CanIfRxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr) {
-  PduR_RxIndication(RxPduId, PduInfoPtr);
+
+void PduR_CanIfRxIndication(PduIdType rxPduId, const PduInfoType *pduInfoPtr)
+{
+	PduR_RxIndication(rxPduId, pduInfoPtr);
 }
 
-void PduR_CanIfTxConfirmation(PduIdType TxPduId, Std_ReturnType result) {
-  PduR_TxConfirmation(TxPduId, result);
+void PduR_CanIfTxConfirmation(PduIdType txPduId, Std_ReturnType result)
+{
+	PduR_TxConfirmation(txPduId, result);
 }

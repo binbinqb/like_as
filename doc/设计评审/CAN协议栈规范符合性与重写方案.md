@@ -28,8 +28,8 @@
 
 1. **第一目标变了：许可自主化。** 不再"保留 AS 实现、只重写 CAN 层"——所有 AS 派生代码
    （实现 + 生成器脚本）都要替换为自有代码，最终仓库不承担 AS 的 GPLv3 义务。
-2. **现状量级：** P0 删除未使用模块后，AS 派生文件剩 **141 个（src 90 + 生成器 51）**；
-   根 `LICENSE`（MIT）已落；App/Boot 实际链接 26 个模块。
+2. **现状量级：** P1a 替换 PduR 后，AS 派生文件剩 **122 个（src 71 + 生成器 51）**；
+   根 `LICENSE`（MIT）已落；PduR 已全自有实现。
 3. **策略是"先删、再换、最后清账"：** 先删掉没进构建图的 AS 模块（零风险、去大头），
    再按调用链自下而上重写在用模块，最后用自有配置工具替换 AS 生成器。
 4. **配置真源先行仍然成立**：配置工具已接管 Can/CanIf/CanTrcv/CanTp/CanSM，
@@ -161,7 +161,7 @@ XMen 同模块规模（只作量级标尺：自研替换后代码量大概在什
 | 类别 | 事实 | 影响 |
 |---|---|---|
 | 根许可 | **已落 MIT `LICENSE` + `THIRD_PARTY_NOTICES.md`**（2026-12-10）；README 同步过渡期声明 | 自有代码许可清晰；AS 派生文件单独登记 |
-| AS 派生实现 | P0 后剩 **141 个**（src 90 + 生成器 51；清单 `tools/checks/as_legacy_allowlist.txt`）；P0 已删除 44 个未使用模块文件 + ara 残留 | 编译进固件即可能触发 GPL 义务；`license_check.py` 已看住"不许新增" |
+| AS 派生实现 | P1a 后剩 **122 个**（src 71 + 生成器 51；清单 `tools/checks/as_legacy_allowlist.txt`）；P0 删 44 个未使用文件，P1a 替换 PduR 17 个文件 | 剩余集中在通信上层/诊断/系统基础；`license_check.py` 已看住"不许新增" |
 | AS 生成器 | `tools/generator/` 49 个脚本中 42 个带 AS 头（含 `asar.py`） | 构建/配置链路同样受 GPL 约束 |
 | 自有实现 | Can、CanTrcv、CanIf、平台层、应用、Shell、memory/vendor、Adc/Pwm、FlashLoader | 已是自有代码，继续按规范维护 |
 
@@ -169,7 +169,7 @@ XMen 同模块规模（只作量级标尺：自研替换后代码量大概在什
 
 | 模块 | 文件/行数（约） | 用在 | 替换优先级 |
 |---|---|---|---|
-| PduR | 17 / 1103 | App、Boot | P1（链路枢纽，最先） |
+| ~~PduR~~ | ~~17 / 1103~~ | App、Boot | **已替换（P1a-1）**：自研 5 个 .c + 6 个头，共约 520 行 |
 | CanTp | 3 / 1428 | App、Boot | P1 |
 | CanSM | 4 / 949 | App | P1 |
 | CanNm | 3 / 1389 | App | P1 |
@@ -407,7 +407,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 阶段 | 目标 | 内容 | 门禁 |
 |---|---|---|---|
 | **P0** | 许可止血（无功能改动） | ✅ MIT `LICENSE` + `THIRD_PARTY_NOTICES.md` + README 过渡期声明；✅ `license_check.py`（141 个 AS 文件账本，禁止新增）；✅ 删除 44 个未使用模块文件 + ara 残留；构建/回归/台架不变 | **完成**（三镜像、回归 15/15、m2/m14 通过） |
-| **P1a** | PduR 自研 | 按 `Route/Internal/Buffer` 拆三个自有文件；保留 CanIf/CanTp/Com/Dcm 调用面；替换 17 文件/1103 行 | m2（模式）、m3（诊断链）、m10、m19 |
+| **P1a-1** | PduR 实现自研 | 自研路由引擎（PduR.c 191 行）+ 4 个适配入口 + 6 个头；配置表沿用现有 `PduR_Cfg.c/h`（未改结构）；删除 17 个 AS 文件 | **完成**：m2 39/39、m3 18/18、m6/m7 通过、m10 22/22、m19 34/34 |
+| **P1a-2** | PduR 配置生成 | `pduR.yaml` 接管 50 条路由（端点/模块 PDU 号/确认拓扑），生成 `PduR_Cfg.c/h`；退役 `sync_pdur.py` 注入 | 路由表 compare 无损；`drift`；m10/m19/诊断台架 | 待启动 |
 | **P1b** | CanTp 自研 | 自写分段/重组/流控/STmin/超时；替换 3 文件/1428 行 | m3、m6、m7 |
 | **P1c** | CanSM/CanNm/ComM/Nm 自研 | 按 CanSM → CanNm → ComM → Nm 顺序；配置沿用 `cansm.yaml`/`cannm.yaml` | m12（bus-off）、m9（NM）、m2 |
 | **P1d** | Com 自研（最大） | 自写 Com 运行期（收发/打包/超时/通知）；同时把 AS Com 生成器换成 `com.yaml` → 自有渲染器；替换 1509 + 16534 行 | m10、m19、回归全量 |
@@ -460,7 +461,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | Can 驱动 | `m2`（基础收发）、`m12`（bus-off 恢复）、`m14`（段掩码）、`m19`（CAN1 矩阵）、`can_restart` | `drift`；新增 host UT（模拟 FlexCan）待排 |
 | CanTrcv | 收发器模式切换（STB 电平） | `cantrcv-compare` + `drift` |
 | CanIf | UDS 多帧、`com_retry`、`m19` 34 项 | 回调声明/实现一致性；`CanIf_Cfg.h` 整文件 `drift` |
-| PduR | 路由/缓冲/取消 | 阶段 1c 新增 cross-assert |
+| PduR | m2/m3/m6/m7/m10/m19 全过（自研路由引擎） | 配置生成 `pduR.yaml` + drift（P1a-2） |
 | Com/RTE | `m10` 信号、周期、超时 | 阶段 2d 新增信号映射断言 |
 | CanTp | `m3`（PduR+CanTp+Dcm 最小集）、`m6`（0x19/0x14）、`m7`（0x27/0x2E） | `cantp-compare` + `drift`（app/boot 两份） |
 | 诊断链（Dcm） | 同上 | `Dcm_Cfg` compare + drift（阶段 1e） |
@@ -529,6 +530,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | 阶段 1b-2：`cansm.yaml` 生成 `app/config/CanSM_Cfg.c/h`（两级 bus-off 参数、模式请求重发）；跨层断言 ControllerId/TransceiverId | 完成，构建 + m12 15/15、m2 39/39 |
 | 2026-12-10 | **目标升级**：上游 AS 为 GPLv3+商业双许可，决定全栈自研、移除 AS 派生代码；许可盘点了 134 个 AS 头文件、42 个 AS 生成器；方案改为"先删、再换、最后清账" | 完成（本文件第二版） |
 | 2026-12-10 | **P0 执行**：MIT LICENSE + 第三方声明 + `license_check`（141 个 AS 文件账本，进回归）；删除 44 个未链接模块文件与 ara 残留；三镜像构建、回归 15/15、m2/m14 台架不变 | 完成 |
+| 2026-12-10 | **P1a-1 PduR 自研**：路由引擎重写（191 行，IF/TP 两类路由、确认往上游、DET 校验）+ 4 个适配入口 + 公共/私有头；删除 17 个 AS 文件、5 个未用适配头；配置表暂沿用既有 `PduR_Cfg.c/h` | 完成，三镜像 + m2/m3/m6/m7/m10/m19 全过；许可账本 141→122 |
 | 待办 | P1a：PduR 自研（17 文件/1103 行，`pduR.yaml` 配置与实现同批） | 未开始 |
 | 2026-12-10 | GUI 收敛：删除 `tools/config/tool.py`；回归去掉旧 GUI 自检用例（15→14）；文档统一指向 `tools/new_config_tool/` | 完成 |
 | 2026-12-10 | 用户决策：GUI 单一入口；Com 冻结用生成物 sha256；诊断链纳入阶段 1（新增 1e） | 完成（文档） |

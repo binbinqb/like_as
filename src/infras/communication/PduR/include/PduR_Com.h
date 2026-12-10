@@ -1,28 +1,23 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2021 Parai Wang <parai@foxmail.com>
+ * @file    PduR_Com.h
+ * @brief   Com 调用的 PduR 入口（SWS_PduR_00406/00362/00365）
  *
- * ref: Specification of PDU Router AUTOSAR CP Release 4.4.0
+ * @author  binbina
+ * @version V2.0.0
  */
+
 #ifndef PDUR_COM_H
 #define PDUR_COM_H
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "ComStack_Types.h"
-/* ================================ [ MACROS    ] ============================================== */
-/* ================================ [ TYPES     ] ============================================== */
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-/* @SWS_PduR_00406 */
-Std_ReturnType PduR_ComTransmit(PduIdType TxPduId, const PduInfoType *PduInfoPtr);
 
-/* @SWS_PduR_00362 */
-void PduR_ComRxIndication(PduIdType RxPduId, const PduInfoType *PduInfoPtr);
+/** @brief 发一条信号报文（Com → 下层） */
+Std_ReturnType PduR_ComTransmit(PduIdType txPduId, const PduInfoType *pduInfoPtr);
 
-/* @SWS_PduR_00365 */
-void PduR_ComTxConfirmation(PduIdType TxPduId, Std_ReturnType result);
+/** @brief 收到一条信号报文（PduR → Com） */
+void PduR_ComRxIndication(PduIdType rxPduId, const PduInfoType *pduInfoPtr);
 
-/* @SWS_PduR_00369 */
-Std_ReturnType PduR_ComTriggerTransmit(PduIdType TxPduId, PduInfoType *PduInfoPtr);
+/** @brief 发送完成（PduR → Com） */
+void PduR_ComTxConfirmation(PduIdType txPduId, Std_ReturnType result);
+
 #endif /* PDUR_COM_H */
