@@ -76,6 +76,7 @@ typedef struct
 	boolean                 bStartWakeup;         /**< 请求唤醒 */
 	boolean                 bStopWakeup;          /**< 请求停止唤醒 */
 	Can_ControllerStateType controllerMode;       /**< 最近一次模式指示值 */
+	uint16_t                pduModeRepairTimer;  /**< 鎭㈠閿ゅ彛鍐呴噸鏂板姞 PDU 妯″紡鐨勬椂闂达紙鎷嶏級 */
 } CanSM_ChannelContextType;
 
 /** @brief 网络配置 */

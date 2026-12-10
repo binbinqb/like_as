@@ -97,6 +97,25 @@ static CanIf_PduModeType CanSM_TargetPduMode(const CanSM_ChannelContextType *con
  *        因此 FULLCOM/SILENTCOM 的稳态要重新核对；SWS 允许读取实际模式
  *        （@SWS_CanSM_00656：需要时用 CanIf_GetPduMode 获取当前 PDU 模式）。
  */
+
+/**
+ * @brief 恢复窗口内核对 PDU 模式（窗口外不干预外部手动设置）
+ *
+ * @note bus-off / 控制器重启后的短暂窗口内，CanSM 必须把 PDU 模式纠正回
+ *       请求的通信模式；窗口结束后，`can pdu offline/online` 等外部控制
+ *       应当被尊重，不能被周期任务反复覆盖。
+ */
+static void CanSM_ServicePduModeRepair(NetworkHandleType network)
+{
+	CanSM_ChannelContextType *context = CanSM_Context(network);
+
+	if (context->pduModeRepairTimer > 0u)
+	{
+		context->pduModeRepairTimer--;
+		CanSM_ServicePduModeRepair(network);
+	}
+}
+
 static void CanSM_EnsurePduMode(NetworkHandleType network)
 {
 	CanSM_ChannelContextType *context = CanSM_Context(network);
@@ -324,6 +343,7 @@ static void CanSM_StartBusOffRecovery(NetworkHandleType network)
 	 *       CANIF_OFFLINE 由 CanIf 自行假设，这里不再显式写 OFFLINE。 */
 	(void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
 	(void)CanIf_SetControllerMode(config->ControllerId, CAN_CS_STOPPED);
+	context->pduModeRepairTimer = config->BorTimeTxEnsured;
 	context->busSubState = CANSM_SS_RESTART_CC;
 }
 
@@ -445,7 +465,7 @@ static void CanSM_FullCom(NetworkHandleType network)
 				 * bus-off 回调把模式置 TX_OFFLINE 后，若恢复与手动启停交叉导致
 				 * 状态机回到 FULLCOM 而模式没回 ONLINE，这里必须把它纠正回来，
 				 * 否则发送永久停住、且没有任何后续跳变会再写 PDU 模式。 */
-				CanSM_EnsurePduMode(network);
+				CanSM_ServicePduModeRepair(network);
 			}
 			break;
 
@@ -489,7 +509,7 @@ static void CanSM_SilentCom(NetworkHandleType network)
 	else
 	{
 		/* 保持静默：稳态核对，确保始终只收不发（@SWS_CanSM_00541） */
-		CanSM_EnsurePduMode(network);
+		CanSM_ServicePduModeRepair(network);
 	}
 }
 
@@ -668,6 +688,13 @@ void CanSM_ControllerModeIndication(uint8_t controllerId,
 		{
 			found = TRUE;
 			CANSM_CFG->contexts[index].controllerMode = controllerMode;
+			if (CAN_CS_STARTED == controllerMode)
+			{
+				/* 控制器重启后开一个修复窗口：交叉启停/恢复中断可能把 PDU 模式
+				 * 留在 TX_OFFLINE，窗口内由主函数纠回请求模式。 */
+				CANSM_CFG->contexts[index].pduModeRepairTimer =
+					CANSM_CFG->networks[index].BorTimeTxEnsured;
+			}
 			break;
 		}
 	}

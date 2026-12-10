@@ -316,9 +316,10 @@ def main():
                   % (fmt_sec(dt_online), fmt_sec(dt_frames),
                      "有" if ("STOPPED" in cross and "STARTED" in cross) else "无")))
 
-            # ---------- B3 残留 TX_OFFLINE 注入（粘滞缺陷回归判据） ----------
+            # ---------- B3 残留 TX_OFFLINE（bus-off 事件触发链，无交叉启停） ----------
             rig.count_frames((ID_SELFTEST, ID_NM), 0.4)   # 排空注入前的旧帧
-            ok, readback = jlink.write([(canif_pdu_addr, CANIF_TX_OFFLINE)])
+            ok, readback = jlink.write([(cansm_busoff_addr, 1),
+                                        (canif_pdu_addr, CANIF_TX_OFFLINE)])
             dt_online = rig.wait_online(a.timeout) if ok else None
             dt_frames = rig.wait_frames((ID_SELFTEST, ID_NM), a.timeout) \
                 if dt_online is not None else None
