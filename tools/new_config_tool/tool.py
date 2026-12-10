@@ -250,6 +250,81 @@ def cmd_canif_generate(args):
 	return 0
 
 
+# ============================ [ 生成物漂移 ] ============================
+
+def _first_diff(got, want):
+	"""返回第一处差异的描述（行号 + 两侧内容）；无差异返回 None。"""
+	got_lines = got.splitlines()
+	want_lines = want.splitlines()
+	for index in range(max(len(got_lines), len(want_lines))):
+		left = got_lines[index] if index < len(got_lines) else "<无>"
+		right = want_lines[index] if index < len(want_lines) else "<无>"
+		if left != right:
+			return "第 %d 行：\n    生成物: %s\n    重渲染: %s" % (
+				index + 1, left.strip()[:120], right.strip()[:120])
+	return None
+
+
+def _read_block(path, begin, end):
+	with open(path, encoding="utf-8") as stream:
+		text = stream.read()
+	a = text.index(begin) + len(begin)
+	b = text.index(end, a)
+	return text[a:b].strip("\n")
+
+
+def cmd_drift(args):
+	"""生成物漂移断言：Can_Cfg.c 与 CanIf_Cfg.c/h 的三个区块必须等于重渲染结果。"""
+	failures = 0
+
+	# CAN 层：整文件生成
+	can = model.load(DEFAULT_YAML)
+	can.validate(hoh_count())
+	expected = render_can.render(can)
+	with open(DEFAULT_C, encoding="utf-8") as stream:
+		actual = stream.read()
+	diff = _first_diff(actual, expected)
+	if diff:
+		failures += 1
+		print("[DRIFT] Can_Cfg.c 与 can.yaml 重渲染结果不一致")
+		print(diff)
+	else:
+		print("[ OK ] Can_Cfg.c")
+
+	# CanIf 层：两个文件里的三个区块
+	canif = model_canif.load(CANIF_YAML)
+	canif.validate()
+	canif.validate_against_can(DEFAULT_YAML)
+	names = _tx_names(canif)
+
+	checks = [
+		(CANIF_H, model_canif.MARK_BEGIN, model_canif.MARK_END,
+		 render_canif.render_header(canif), "CanIf_Cfg.h#CAN1 RX 宏"),
+		(CANIF_C, model_canif.MARK_BEGIN, model_canif.MARK_END,
+		 render_canif.render_c(canif), "CanIf_Cfg.c#CAN1 RX 表"),
+		(CANIF_C, model_canif.TX_BEGIN, model_canif.TX_END,
+		 render_canif.render_tx(canif, names), "CanIf_Cfg.c#TX PDU 表"),
+	]
+	for path, begin, end, body, label in checks:
+		actual = _read_block(path, begin, end)
+		# 渲染结果是"含 marker 的完整区块"，入库文件里 marker 在区块外，
+		# 比较前把 marker 行去掉
+		expected = "\n".join(
+			line for line in body.splitlines()
+			if line.strip() not in (begin, end))
+		diff = _first_diff(actual, expected.strip("\n"))
+		if diff:
+			failures += 1
+			print("[DRIFT] %s 与 canif.yaml 重渲染结果不一致" % label)
+			print(diff)
+		else:
+			print("[ OK ] %s" % label)
+
+	print("drift: %s" % ("OK（生成物与真源一致）" if failures == 0
+	                     else "%d 处漂移" % failures))
+	return 0 if failures == 0 else 1
+
+
 # ============================ [ 入口 ] ============================
 
 def main(argv=None):
@@ -282,6 +357,9 @@ def main(argv=None):
 	canif_compare = sub.add_parser("canif-compare", help="渲染回读与模型比对")
 	canif_compare.add_argument("--yaml", default=CANIF_YAML)
 	canif_compare.set_defaults(func=cmd_canif_compare)
+
+	drift = sub.add_parser("drift", help="生成物漂移断言（生成物必须等于重渲染结果）")
+	drift.set_defaults(func=cmd_drift)
 
 	canif_generate = sub.add_parser("canif-generate", help="渲染并注入 CanIf_Cfg 区块")
 	canif_generate.add_argument("--yaml", default=CANIF_YAML)

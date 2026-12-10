@@ -36,6 +36,9 @@ python tools/new_config_tool/tool.py compare
 
 # 渲染（默认打印；--write 才落盘）
 python tools/new_config_tool/tool.py generate --write
+
+# 漂移断言：生成物必须等于"从真源重渲染"的结果（回归用例已接）
+python tools/new_config_tool/tool.py drift
 ```
 
 ## 第二纵切：CanIf 层
@@ -63,7 +66,7 @@ python tools/new_config_tool/tool.py canif-generate --write
 - [x] 旧 `tools/config/sync_can.py` 改为薄桥（校验 + 转调本工具），`config.py sync` 不再走旧注入路径
 - [x] `canif` 层（第二纵切）：canif.yaml + 渲染/注入 + 薄桥；生成幂等
 - [ ] CAN0 的 RX 表与手写 shim 收进 canif.yaml（当前仍手写）
-- [ ] 生成物漂移断言（生成物 == 重渲染结果）接进回归
+- [x] 生成物漂移断言（`tool.py drift`）接进回归：手改生成物会立刻红
 
 ## 约束
 

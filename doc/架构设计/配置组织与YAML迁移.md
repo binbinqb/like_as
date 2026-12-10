@@ -109,7 +109,8 @@ project/cvm0146_evb/
 |---|---|---|
 | 2026-12-09 | 新配置工具首个纵切：`tools/new_config_tool/` 接管 CAN 层，`config/can.yaml` 为真源，渲染 `Can_Cfg.c`；旧 `sync_can.py` 改为薄桥；迁移期用 `compare` 逐字段核对 yaml 与旧 JSON | 完成（构建 + m2/m14/m19 通过） |
 | 2026-12-10 | 第二纵切：`canif.yaml` 接管 CanIf 层（CAN1 RX 34 + TX 13）；因 can1.dbc 不在库，`canif-migrate` 从入库配置反向提取；`canif-check` 增加跨层 HTH 断言；旧 `sync_canif.py` 改为薄桥；修复注入不幂等（每次多一空行） | 完成（构建 + m2/m10/m19/m14 通过） |
-| 待办 | CAN0 RX 表与手写 shim 收进 yaml、`CanTrcv_Cfg` 生成、生成物漂移断言 | 未开始 |
+| 2026-12-10 | 生成物漂移断言：`tool.py drift` 校验 Can_Cfg.c 与 CanIf_Cfg 三个区块等于真源重渲染结果；已接进回归（15 例）；反向验证过手改生成物会报红 | 完成 |
+| 待办 | CAN0 RX 表与手写 shim 收进 yaml、`CanTrcv_Cfg` 生成 | 未开始 |
 
 ## 7 回滚
 
