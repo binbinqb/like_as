@@ -31,10 +31,12 @@ if ROOT not in sys.path:
 	sys.path.insert(0, ROOT)
 
 import canif_legacy  # noqa: E402
+import model_cantrcv  # noqa: E402
 import model  # noqa: E402
 import model_canif  # noqa: E402
 import render_can  # noqa: E402
 import render_canif  # noqa: E402
+import render_cantrcv  # noqa: E402
 from tools.common.project import project_dir  # noqa: E402
 
 PROJECT = project_dir()
@@ -47,6 +49,11 @@ HOH_HEADER = os.path.join(PROJECT, "config", "Can_HwCfg.h")
 CANIF_YAML = os.path.join(PROJECT, "config", "canif.yaml")
 CANIF_C = os.path.join(PROJECT, "config", "CanIf_Cfg.c")
 CANIF_H = os.path.join(PROJECT, "config", "CanIf_Cfg.h")
+
+CANTRCV_YAML = os.path.join(PROJECT, "config", "cantrcv.yaml")
+CANTRCV_C = os.path.join(PROJECT, "config", "CanTrcv_Cfg.c")
+CANTRCV_H = os.path.join(PROJECT, "config", "CanTrcv_Cfg.h")
+DIO_CFG_H = os.path.join(PROJECT, "config", "Dio_Cfg.h")
 
 
 # ============================ [ CAN 层 ] ============================
@@ -250,6 +257,57 @@ def cmd_canif_generate(args):
 	return 0
 
 
+# ============================ [ CanTrcv 层 ] ============================
+
+def cmd_cantrcv_migrate(args):
+	with open(CANTRCV_C, encoding="utf-8") as stream:
+		cfg_c = stream.read()
+	with open(CANTRCV_H, encoding="utf-8") as stream:
+		cfg_h = stream.read()
+	loaded = model_cantrcv.from_extracted(model_cantrcv.extract(cfg_c, cfg_h))
+	with open(args.yaml, "w", encoding="utf-8", newline="\n") as stream:
+		stream.write(model_cantrcv.to_yaml(loaded))
+	print("cantrcv-migrate: %d 通道 -> %s" % (len(loaded.channels), args.yaml))
+	return 0
+
+
+def cmd_cantrcv_check(args):
+	loaded = model_cantrcv.load(args.yaml)
+	loaded.validate(DEFAULT_YAML, DIO_CFG_H)
+	print("cantrcv-check: OK（%d 通道）" % len(loaded.channels))
+	return 0
+
+
+def cmd_cantrcv_compare(args):
+	loaded = model_cantrcv.load(args.yaml)
+	loaded.validate(DEFAULT_YAML, DIO_CFG_H)
+	rendered = model_cantrcv.from_extracted(
+		model_cantrcv.extract(render_cantrcv.render_c(loaded),
+		                      render_cantrcv.render_h(loaded)))
+	want = [(c.controller, c.stb_pin, c.normal_level) for c in loaded.channels]
+	got = [(c.controller, c.stb_pin, c.normal_level) for c in rendered.channels]
+	failures = 0 if got == want else 1
+	print("cantrcv-compare: %s" % ("OK（渲染回读与模型一致）" if failures == 0
+	                               else "不一致"))
+	return failures
+
+
+def cmd_cantrcv_generate(args):
+	loaded = model_cantrcv.load(args.yaml)
+	loaded.validate(DEFAULT_YAML, DIO_CFG_H)
+	texts = [(CANTRCV_C, render_cantrcv.render_c(loaded)),
+	         (CANTRCV_H, render_cantrcv.render_h(loaded))]
+	if not args.write:
+		print("cantrcv-generate: 预览（%d 通道）；加 --write 才落盘"
+		      % len(loaded.channels))
+		return 0
+	for path, text in texts:
+		with open(path, "w", encoding="utf-8", newline="\n") as stream:
+			stream.write(text)
+	print("cantrcv-generate: 已写入 CanTrcv_Cfg.c/h（%d 通道）" % len(loaded.channels))
+	return 0
+
+
 # ============================ [ 生成物漂移 ] ============================
 
 def _first_diff(got, want):
@@ -320,6 +378,23 @@ def cmd_drift(args):
 		else:
 			print("[ OK ] %s" % label)
 
+	# CanTrcv 层：整文件生成
+	trcv = model_cantrcv.load(CANTRCV_YAML)
+	trcv.validate(DEFAULT_YAML, DIO_CFG_H)
+	for path, expected_text, label in [
+		(CANTRCV_C, render_cantrcv.render_c(trcv), "CanTrcv_Cfg.c"),
+		(CANTRCV_H, render_cantrcv.render_h(trcv), "CanTrcv_Cfg.h"),
+	]:
+		with open(path, encoding="utf-8") as stream:
+			actual = stream.read()
+		diff = _first_diff(actual, expected_text)
+		if diff:
+			failures += 1
+			print("[DRIFT] %s 与 cantrcv.yaml 重渲染结果不一致" % label)
+			print(diff)
+		else:
+			print("[ OK ] %s" % label)
+
 	print("drift: %s" % ("OK（生成物与真源一致）" if failures == 0
 	                     else "%d 处漂移" % failures))
 	return 0 if failures == 0 else 1
@@ -357,6 +432,23 @@ def main(argv=None):
 	canif_compare = sub.add_parser("canif-compare", help="渲染回读与模型比对")
 	canif_compare.add_argument("--yaml", default=CANIF_YAML)
 	canif_compare.set_defaults(func=cmd_canif_compare)
+
+	cantrcv_migrate = sub.add_parser("cantrcv-migrate", help="从入库 CanTrcv_Cfg 反推 cantrcv.yaml")
+	cantrcv_migrate.add_argument("--yaml", default=CANTRCV_YAML)
+	cantrcv_migrate.set_defaults(func=cmd_cantrcv_migrate)
+
+	cantrcv_check = sub.add_parser("cantrcv-check", help="校验 cantrcv.yaml（含跨层断言）")
+	cantrcv_check.add_argument("--yaml", default=CANTRCV_YAML)
+	cantrcv_check.set_defaults(func=cmd_cantrcv_check)
+
+	cantrcv_compare = sub.add_parser("cantrcv-compare", help="渲染回读与模型比对")
+	cantrcv_compare.add_argument("--yaml", default=CANTRCV_YAML)
+	cantrcv_compare.set_defaults(func=cmd_cantrcv_compare)
+
+	cantrcv_generate = sub.add_parser("cantrcv-generate", help="渲染 CanTrcv_Cfg.c/h")
+	cantrcv_generate.add_argument("--yaml", default=CANTRCV_YAML)
+	cantrcv_generate.add_argument("--write", action="store_true")
+	cantrcv_generate.set_defaults(func=cmd_cantrcv_generate)
 
 	drift = sub.add_parser("drift", help="生成物漂移断言（生成物必须等于重渲染结果）")
 	drift.set_defaults(func=cmd_drift)

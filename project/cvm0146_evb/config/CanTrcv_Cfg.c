@@ -1,12 +1,12 @@
 /**
  * @file    CanTrcv_Cfg.c
- * @brief   CAN 收发器配置表：CAN0/CAN1 的 STB 引脚
+ * @brief   CAN 收发器配置表：各通道 STB 引脚
  *
- * @warning 当前手写；后续由配置工具生成。改引脚请同时核对
- *          `Can_Cfg.c` 的通道表与 `Port_Cfg.c` 的引脚复用。
+ * @warning 本文件由 tools/new_config_tool 从 cantrcv.yaml 生成，不要手改。
+ *          改引脚请改 cantrcv.yaml，并同步核对 Dio_Cfg.h 的通道定义。
  *
  * @author  binbina
- * @version V1.0.0
+ * @version V2.0.0
  */
 
 #include "CanTrcv_Cfg.h"
@@ -19,8 +19,8 @@ static const CanTrcv_ChannelCfgType CanTrcv_Channels[CANTRCV_CFG_NUM_CHANNELS] =
 		.normalLevel = STD_LOW,          /* TJA1044：低 = NORMAL */
 	},
 	{
-		.stbPin      = DIO_CHANNEL_CAN1_STB,  /* PTE13 */
-		.normalLevel = STD_LOW,
+		.stbPin      = DIO_CHANNEL_CAN1_STB,
+		.normalLevel = STD_LOW,          /* TJA1044：低 = NORMAL */
 	},
 };
 

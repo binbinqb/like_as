@@ -1,0 +1,14 @@
+# CanTrcv 层配置（真源）。
+#
+# 由 tools/new_config_tool 生成 CanTrcv_Cfg.c/h；不要手改生成物。
+# 字段：
+#   controller   与 Can 通道一一对应（0..N-1）
+#   stbPin       Dio 通道宏（必须在 Dio_Cfg.h 有定义）
+#   normalLevel  NORMAL 态电平；TJA1044 低 = NORMAL
+channels:
+  - controller: 0
+    stbPin: DIO_CHANNEL_CAN0_STB
+    normalLevel: STD_LOW
+  - controller: 1
+    stbPin: DIO_CHANNEL_CAN1_STB
+    normalLevel: STD_LOW

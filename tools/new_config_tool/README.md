@@ -58,6 +58,22 @@ python tools/new_config_tool/tool.py canif-compare   # 渲染回读与模型比�
 python tools/new_config_tool/tool.py canif-generate --write
 ```
 
+## 第三纵切：CanTrcv 层
+
+| 项 | 内容 |
+|---|---|
+| 真源 | `project/cvm0146_evb/config/cantrcv.yaml` |
+| 生成物 | `CanTrcv_Cfg.c` / `CanTrcv_Cfg.h` 整文件生成 |
+| 数据 | 每通道 `controller` / `stbPin`（Dio 宏）/ `normalLevel` |
+| 跨层断言 | 通道数必须等于 Can 通道数；`stbPin` 必须在 `Dio_Cfg.h` 有定义 |
+
+```powershell
+python tools/new_config_tool/tool.py cantrcv-migrate   # 入库配置 -> cantrcv.yaml
+python tools/new_config_tool/tool.py cantrcv-check
+python tools/new_config_tool/tool.py cantrcv-compare
+python tools/new_config_tool/tool.py cantrcv-generate --write
+```
+
 ## 迁移状态（2026-12-10）
 
 - [x] 工具骨架、数据模型、校验、渲染器
@@ -65,6 +81,7 @@ python tools/new_config_tool/tool.py canif-generate --write
 - [x] `Can_Cfg.c` 改由本工具渲染，构建 + 台架通过
 - [x] 旧 `tools/config/sync_can.py` 改为薄桥（校验 + 转调本工具），`config.py sync` 不再走旧注入路径
 - [x] `canif` 层（第二纵切）：canif.yaml + 渲染/注入 + 薄桥；生成幂等
+- [x] `cantrcv` 层（第三纵切）：cantrcv.yaml + 整文件生成，已进 drift 断言
 - [ ] CAN0 的 RX 表与手写 shim 收进 canif.yaml（当前仍手写）
 - [x] 生成物漂移断言（`tool.py drift`）接进回归：手改生成物会立刻红
 

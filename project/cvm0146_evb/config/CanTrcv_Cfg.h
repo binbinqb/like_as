@@ -1,14 +1,12 @@
 /**
  * @file    CanTrcv_Cfg.h
- * @brief   CAN 收发器配置：每通道的 STB 引脚与正常态电平
+ * @brief   CAN 收发器配置：每通道 STB 引脚与正常态电平
  *
- * @details 这是**层配置**：CanTrcv 只认引脚，不认 CAN 通道的波特率/邮箱。
- *          当前手写；后续由配置工具从通信矩阵生成（见配置组织方案）。
- *
- * @note   TJA1044 极性：STB 低 = NORMAL，高 = STANDBY/SLEEP。
+ * @details 由 tools/new_config_tool 从 cantrcv.yaml 生成，不要手改。
+ *          CanTrcv 驱动只认引脚与电平，不认波特率/邮箱（那些归 Can 层）。
  *
  * @author  binbina
- * @version V1.0.0
+ * @version V2.0.0
  */
 
 #ifndef CANTRCV_CFG_H
