@@ -49,7 +49,6 @@ CASES = [
 	("pdu_route",     "PduR 50 条路由静态核对",       [PY, "tools/checks/pdu_route_check.py"], 120),
 	("check_pdu",     "PDU 注册一致性",               [PY, "tools/config/config.py", "check-pdu"], 120),
 	("config_drift",  "配置漂移（sync --check）",     [PY, "tools/config/config.py", "sync", "--check"], 120),
-	("config_tool",   "配置工具文档自检",             [PY, "tools/config/tool.py", "--self-test"], 120),
 	("kconfig_gui",   "功能开关 GUI 空转往返",          [PY, "tools/build/kconfig_gui.py", "--self-test"], 120),
 	("config_gen_drift", "配置生成物无漂移（真源重渲染）", [PY, "tools/new_config_tool/tool.py", "drift"], 120),
 	("hardcode",      "硬编码守卫（12 项）",          [PY, "tools/checks/hardcode_check.py"], 120),

@@ -25,7 +25,6 @@
 ## 入口命令
 
 ```powershell
-python tools/config/tool.py               # 图形入口：改 JSON + 生成 + 校验 + 查看
 python tools/config/config.py sync        # 生成 + 注入 + 拷入 + 静态复核，产物入库
 python tools/config/config.py sync --check  # 只读漂移判定：OK / UNKNOWN / DRIFT，DRIFT 退出 2
 python tools/config/config.py validate    # 矩阵 / 邮箱 / CanIf / Hoh 对账
@@ -34,27 +33,13 @@ python tools/config/config.py import-dbc  # 解析 DBC 并核对 JSON 引用（�
 python tools/config/config_view.py        # 只读：把配置渲染成单文件 HTML（build/config_view.html）
 ```
 
-## 配置工具（GUI）
+## 图形入口（已统一到新工具）
 
-`tool.py` 是唯一的图形入口：一个窗口改完板级、通信与裁剪配置。
+旧 `tools/config/tool.py` 已于 2026-12-10 删除，不再保留过渡 GUI。
 
-```powershell
-python tools/config/tool.py              # 打开窗口
-python tools/config/tool.py --self-test  # 无界面：六个 JSON 加载/序列化自检
-python tools/config/tool.py --screenshot build/tool.png   # 离屏截图，验证界面能起来
-```
-
-| 动作 | 做什么 | 走哪个入口 |
-|---|---|---|
-| 保存 | 写回 JSON（LF、沿用原缩进、末尾换行） | 本工具 |
-| 生成 | JSON → C 入库产物 | `config.py sync`（唯一入口） |
-| 校验 | PDU 注册一致性 + 漂移判定 | `check-pdu`、`sync --check` |
-| 查看 | 渲染只读面板并打开 | `config_view.py` |
-
-**设计前提：文档即模型。** 上游 `json.editor` 的思路是"schema 白名单 + 保存前比对
-字段树"，因为 schema 外的键会被静默丢掉。本工具直接把 JSON 读成 Python 对象，在树上
-改，保存时序列化同一个对象——不认识的字段从来没被过滤，**丢字段在构造上不可能发生**。
-保存前仍会提示"这次删掉了哪些字段路径"，那是给你确认删除动作，不是补救。
+- **唯一 GUI**：`tools/new_config_tool/`（阶段 4 落地，之前先用 CLI）；
+- 本层不再提供图形入口；`config.py sync` 仍是旧链的生成入口，但当前被 DBC 门禁阻断；
+- 编辑 Can/CanIf/CanTrcv 请改 YAML 并跑新工具；PduR/Com/Shell 在迁移完成前仍直接改 JSON。
 
 **功能开关不在这里**：Kconfig 属于构建层，图形入口是
 `python tools/build/kconfig_gui.py`（勾选后只改 `.conf` 的值，注释与顺序保留）。

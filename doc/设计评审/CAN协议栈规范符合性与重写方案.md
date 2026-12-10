@@ -21,7 +21,7 @@
 
 1. **底层已经不是主要矛盾。** Can / CanTrcv / CanIf 已按规范自研，三层配置（`can.yaml`/`cantrcv.yaml`/`canif.yaml`）由 `tools/new_config_tool` 接管，漂移断言进了回归。
 2. **现在卡住可读性与规范性的，是配置真源分散。** 同一事实同时存在于 4 份 JSON、3 份 YAML、3 个旧脚本和一堆生成器约定里——读一层代码要先读脚本。
-3. **所以顺序是：先收配置，再改实现；实现按调用链自下而上。** 先做阶段 1（配置收口：CanIf_Cfg.h 宏 → CanTp/CanSM/CanNm → Com 输入契约（冻结）→ PduR 路由），再按 Can → CanIf → PduR → CanTp/CanNm/CanSM → Com → RTE 的顺序重构；DBC 接入与 GUI 放最后。
+3. **所以顺序是：先收配置，再改实现；实现按调用链自下而上。** 先做阶段 1（配置收口：CanIf_Cfg.h 宏 → CanTp/CanSM/CanNm → Com 输入契约（冻结）→ PduR 路由 → 诊断链（Dcm）），再按 Can → CanIf → PduR → CanTp/CanNm/CanSM → Com → RTE 的顺序重构；DBC 接入与 GUI 放最后。
 
 ## 1 范围与三份资料的使用边界
 
@@ -56,6 +56,7 @@ DBC/矩阵 → 配置真源(YAML) → 渲染器 → 各层 xxx_Cfg.c/h → BSW �
 | PduR | `PduR.c` + 4 个 shim | 357 + 130 | AS 上游 | `PduR_Cfg.c` 776 行（注入） |
 | Com | `Com.c` / `Com_Cfg.c` | 1035 / **16534** | AS 上游 + AS 生成器 | `Com.json` → 生成 |
 | ComM/Nm | `ComM.c` / `Nm.c` | 616 / 177 | AS 上游 | 手写 |
+| Dcm（诊断） | `Dcm_Dsp.c` 等 | 19 / 165 / 376 / 2119 | AS 上游 | `Dcm_Cfg.c/h` 手写（app 618 / boot 349） |
 | RTE/信号 | `rte*.c` / `bcm_sig*.c` | 243 / 196 / 117 | 项目侧 | `Board.json` → 生成 + 手写绑定 |
 
 XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
@@ -83,7 +84,16 @@ XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
 | Com | `Com.json`（CAN1 网络 `use_dbc: true`，消息从 DBC 来） | AS `Com.py` 生成 | `Com_Cfg.c` 16534 行 | `config.py` 生成步（DBC 门禁） |
 | RTE | `Board.json` | AS `BcmRte.py` 生成 | `rte_cfg.c` 26 行 | 生成步 |
 | 信号绑定 | 无（手写） | — | `bcm_sig_cfg.c` 117 行 | — |
+| Dcm | 无（手写，app/boot 各一份） | — | `Dcm_Cfg.c` app 618 行 / boot 349 行 | — |
 | DBC | **缺失** | — | — | `CanIf.json`/`Com.json` 引用的 `../dbc/can1.dbc` 不在库 |
+
+**配置目录分三处，工具必须按镜像处理**（评审核对补充）：
+
+| 位置 | 内容 | 归属镜像 |
+|---|---|---|
+| `project/cvm0146_evb/config/` | Can/CanIf/CanTrcv/CanTp/PduR/Com 等共享配置 | App/AppB/Boot 共享 |
+| `project/cvm0146_evb/app/config/` | Dcm/Dem/Nm/CanNm/CanSM/ComM/Adc/Pwm | App/AppB |
+| `project/cvm0146_evb/boot/config/` | boot 专用 CanIf/CanTp/PduR/Dcm 路由 | Boot |
 
 #### 2.2.1 生成链的两条硬约束（评审核对补充）
 
@@ -94,7 +104,7 @@ XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
 
 - 新配置工具：`check` / `migrate` / `compare` / `generate` / `drift`，Can、CanIf、CanTrcv 三层已试点；生成物漂移进回归。
 - 旧链路：`tools/generator/`（AS 上游 40+ 个生成器）、`sync_can`/`sync_canif`/`sync_pdur`、`config.py`（M1–M22 门禁）。
-- 静态回归 15 例；台架 `m2 39/39`、`m8 11/11`、`m10 22/22`、`m12 15/15`、`m14 0% 丢帧`、`m19 34/34`、`can_restart 9/9`。
+- 静态回归 14 例（原旧 GUI 自检用例随 `tools/config/tool.py` 退役删除）；台架 `m2 39/39`、`m8 11/11`、`m10 22/22`、`m12 15/15`、`m14 0% 丢帧`、`m19 34/34`、`can_restart 9/9`。
 - "四镜像 payload 可复现"是 P1–P5 基线（`SOURCE_DATE_EPOCH` 机制在），最近多次变更后未逐次复核。
 - 边界断言 6 项（B1–B6），尚无"配置所有权"断言。
 
@@ -106,9 +116,11 @@ XMen 同模块规模（只作标尺，说明为什么"保留 AS 实现"）：
 4. RTE 与 Com 的绑定靠命名对齐（`COM_CAN1_<MSG>_RX` ↔ `PDUR_CAN1_<MSG>_RX`），没有机器断言。
 5. DBC 缺失：CanIf/Com 的矩阵更新无法重生成，只能语义等价验证。
 6. 旧生成器 40+ 文件仍在仓库里，哪些还用、哪些已死，没有清单。
-7. 旧交互 GUI `tools/config/tool.py`（672 行）仍编辑 6 份旧 JSON（板级/Can/CanIf/PduR/Com/Shell），其中 Can/CanIf 已不是真源——**双真源风险**。
-8. `config.py` 生成步仍包含 CanIf GEN（DBC 门禁），与新薄桥并存，所有权未声明。
-9. 阶段 1 的先后顺序原稿有误：PduR 路由表引用 Com 的 PDU 宏，Com 契约必须先冻结（见 §6.2 已修正）。
+7. 旧交互 GUI 已按 2026-12-10 决策删除（`tools/config/tool.py`）；GUI 只保留 `tools/new_config_tool/` 一套，阶段 4 前先用 CLI。
+8. Dcm 配置手写且 app/boot 两份独立（app 618 行、boot 349 行），服务集与编号靠人肉对齐，无机器断言。
+9. `config.py` 生成步仍包含 CanIf GEN（DBC 门禁），与新薄桥并存，所有权未声明。
+10. 配置目录分三处（共享 / app / boot），工具还没有"按镜像渲染"的模型。
+11. 阶段 1 的先后顺序原稿有误：PduR 路由表引用 Com 的 PDU 宏，Com 契约必须先冻结（见 §6.2 已修正）。
 
 ## 3 主要矛盾
 
@@ -166,7 +178,7 @@ DBC/矩阵 ──(导入器)──> canif.yaml ──┤──> tools/new_config
 | CanNm | NM 状态机、定时 | 节点号、周期、超时 | → PduR/CanSM | `CanNm_Cfg.c/h` |
 | CanSM | 网络状态机、bus-off 恢复 | 恢复时间、重复次数 | → CanIf | `CanSM_Cfg.c/h` |
 | PduR | 路由路径与缓冲区 | 路由表（src/dst PDU、方向、类型） | → Com/CanTp/Dcm/CanNm | `PduR_Cfg.c/h` |
-| 诊断链（Dcm/CanTp） | 会话/安全/服务、分段重组 | Dcm 路由、CanTp 通道与定时 | CanIf → CanTp → PduR → Dcm | `Dcm_Cfg` / `CanTp_Cfg` |
+| 诊断链（Dcm/CanTp） | 会话/安全/服务、分段重组 | Dcm 路由、CanTp 通道与定时 | CanIf → CanTp → PduR → Dcm | `Dcm_Cfg.c/h` 手写（app 618 / boot 349）+ `CanTp_Cfg` |
 | ComM/Nm | 网络请求、总线模式协调 | 通道映射、定时参数 | ComM ↔ CanSM、Nm ↔ CanIf | 手写/生成（阶段 2 定） |
 | Com | 信号打包/解包、周期、超时 | 信号布局、PDU、周期、超时 | → RTE | `Com_Cfg.c/h` |
 | RTE | 端口/信号映射、调度 | 端口 ↔ 信号、周期 | → 应用 | `Rte_Cfg` / `BcmSig_Cfg` |
@@ -207,6 +219,8 @@ DBC/矩阵 ──(导入器)──> canif.yaml ──┤──> tools/new_config
 - `board.yaml` 仍由旧 `Board.py` 生成 `Board_Cfg.h`；新工具当前只**读**它做校验（阶段 1 增加"can.yaml 波特率 ↔ board.yaml"断言），Board 生成器迁移不在本轮。
 - 工具通过 `tools.common.project.project_dir()` 取项目路径（`project.json` 决定），GUI 与生成器都不得写死项目名（B4 已约束）。
 
+**按镜像分组**（评审核对补充）：共享配置在 `project/.../config`；App/AppB 用 `app/config`（Dcm/Dem/Nm/CanNm/CanSM/ComM/Adc/Pwm）；Boot 用 `boot/config`（CanIf/CanTp/PduR/Dcm 路由）。工具必须支持"一份真源、多个镜像变体"：App 与 AppB 共享一份，Boot 单独一份；渲染器按 image 决定输出集合，不允许把 boot 服务集渲染进 app。
+
 ## 5 系统配置工具应该长成什么样
 
 ### 5.1 定位
@@ -238,11 +252,13 @@ tools/new_config_tool/
 项目侧：
 
 ```
-project/cvm0146_evb/config/
-├── board.yaml  can.yaml  cantrcv.yaml  canif.yaml
-├── cantp.yaml  cansm.yaml  cannm.yaml  pdur.yaml  com.yaml  rte.yaml
-└── *_Cfg.c/h   ← 全部生成物（或生成块），不再有第二个真源
+project/cvm0146_evb/
+├── config/              # 共享：board/can/cantrcv/canif/cantp/cansm/cannm/pdur/com + 生成物
+├── app/config/          # App/AppB：dcm/dem/nm/cannm/cansm/comm/adc/pwm + 生成物
+└── boot/config/         # Boot：canif/cantp/pdur/dcm 路由 + 生成物
 ```
+
+工具入口按镜像区分：`--image app|appb|boot` 决定渲染哪些层；共享层只渲染一次，镜像层分别渲染。
 
 ### 5.3 命令面
 
@@ -275,10 +291,11 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 - 每份 YAML 顶层加 `schema: 1` 版本号（阶段 1 引入，迁移时补）；
 - 渲染格式一次定死（列对齐/注释规则），diff 只应来自数据变化。
 
-### 5.5 GUI 的边界与分期
+### 5.5 GUI 只有一套（2026-12-10 决策）
 
+- **唯一 GUI = `tools/new_config_tool/`**；旧 `tools/config/tool.py` 已删除，不再保留过渡入口。
+- 阶段 4 之前先用 CLI（`tool.py check/generate/drift`），GUI 落地后只做同一套模型的编辑/校验/生成，不新开第二套逻辑。
 - 定位：**YAML 的可视化编辑与校验面板**（表格编辑、下拉枚举、错误定位、生成按钮），不是自由画线图。
-- 分期：阶段 4 再做。先有稳定的 model/renderer，GUI 才有可编辑的东西；反过来先做界面会反复改。
 - 与 `kconfig_gui.py` 分家：**功能开关**（Kconfig）和**通信配置**（YAML）是两种东西，不合并。
 
 ### 5.6 工具所有权与退役
@@ -289,7 +306,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 旧脚本退役条件 | 该层 YAML 迁移完成 + 漂移断言进回归 + 一次台架复验 |
 | 新增断言（B7） | "每个 `*_Cfg` 生成物只有一个生成入口"——防止新旧两套脚本同时写一个文件 |
 | 旧生成器 | `tools/generator/` 保留 Com/Board/RTE 仍在用的部分；其余标"遗产"并在阶段 4 清理 |
-| 旧交互 GUI | `tools/config/tool.py` 在阶段 1 先标注"仅限未迁移的 PduR/Com/Shell"；阶段 4 并入新 GUI 后退役 |
+| 旧交互 GUI | `tools/config/tool.py` 已删除（2026-12-10 决策）；GUI 统一到 `tools/new_config_tool/`，阶段 4 落地前先用 CLI |
 
 ### 5.7 反过度设计
 
@@ -308,17 +325,28 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 
 | 阶段 | 目的 | 内容 | 验收门禁 | 状态 |
 |---|---|---|---|---|
-| **0** | 底层自研 + 配置工具试点 | Can/CanTrcv/CanIf 自研；`can/cantrcv/canif.yaml` 接管；薄桥；drift 进回归 | 构建三镜像、静态回归 15/15、drift、台架 m2/m8/m10/m12/m14/m19 | **完成** |
+| **0** | 底层自研 + 配置工具试点 | Can/CanTrcv/CanIf 自研；`can/cantrcv/canif.yaml` 接管；薄桥；drift 进回归 | 构建三镜像、静态回归 14/14、drift、台架 m2/m8/m10/m12/m14/m19 | **完成** |
 | **1a** | 清掉最后一个手写壳 | `CanIf_Cfg.h` 的 CAN0/TX 宏与配置结构由 `canif.yaml` 生成 | `canif.yaml` 单真源；drift 覆盖头文件整文件；台架复验 | 待启动 |
 | **1b** | 协议参数层收口 | `cantp.yaml`、`cansm.yaml`、`cannm.yaml` 生成各自 `_Cfg`；反向提取 + compare | 三层 `compare` 无损；UDS/NM 台架（m9/m12）复验 | 待启动 |
-| **1c** | Com 输入契约（冻结） | 保持 AS `Com.py` 为渲染后端，把 `Com.json` 字段契约写进 `com.yaml` 文档与校验；DBC 不到位则冻结现状，并记 `Com_Cfg.c` 基线哈希 | 禁止无 DBC 重生成；`Com_Cfg.c` 哈希不变；信号台架 m10 复验 | 待启动 |
+| **1c** | Com 输入契约（冻结） | 保持 AS `Com.py` 为渲染后端，把 `Com.json` 字段契约写进 `com.yaml` 文档与校验；DBC 不到位则冻结现状，并记 `Com_Cfg.c` 内容哈希（机制见 §6.2.1） | 禁止无 DBC 重生成；`Com_Cfg.c` 哈希不变；信号台架 m10 复验 | 待启动 |
 | **1d** | 路由层收口 | `pdur.yaml` 接管路由表，退役 `sync_pdur.py` 注入；`pathId` 与上游 PDU 宏（CanTp/CanNm/Com）交叉断言 | 路由表 compare 无损；m10/m19/诊断台架复验 | 待启动 |
+| **1e** | 诊断链配置收口 | `dcm.yaml` 接管 app/boot 两份 `Dcm_Cfg.c/h`（服务/会话/安全/DID/routine/路由）；诊断路由与 1d 的 PduR 表交叉断言；CanTp 已在 1b | `Dcm_Cfg` 反向提取 compare 无损；`m3`/`m6`/`m7` UDS 台架 + Boot 刷写冒烟 | 待启动 |
 | **2a** | PduR 可读性重构 | 参考 XMen（3447 行/4 文件）按 `Route/Internal/Buffer` 拆职责，补齐取消/多播缺口；API 不变 | 路由/缓冲/取消行为台架；UDS 多帧与诊断路径 | 待启动 |
 | **2b** | CanTp/CanNm/CanSM 诊治 | 不重写；补文件边界注释、偏差登记、把 `_Cfg` 结构与 YAML 对齐 | 静态回归 + 对应台架 | 待启动 |
 | **2c** | Com 边界整治 | **不重写 Com 实现**；把生成物与手写注释分区、配置来源统一、`Com.json` 契约文档化 | `Com_Cfg` 不被手改；信号台架 | 待启动 |
 | **2d** | RTE/信号绑定 | `rte.yaml` 生成 `BcmSig_Cfg`；信号 ↔ PDU ↔ 端口机器断言 | 信号台架 + 端口映射静态断言 | 待启动 |
 | **3** | DBC 接入 | DBC 解析 → `canif/com` YAML 草稿 → 人工评审 → 语义等价验证 | 草稿与现网配置逐字段等价；不自动落盘 | 待启动 |
 | **4** | 工具收尾 | GUI（编辑/校验/生成）；B7 所有权断言；旧生成器清理 | B7 进回归；GUI 空转不改变文件 | 待启动 |
+
+### 6.2.1 Com 冻结基线：为什么用生成物内容哈希
+
+阶段 1c 的"冻结"门禁不是"再生成一遍比对"——DBC 缺失时生成器根本跑不了。做法：
+
+- `com.yaml` 记录 `frozenSha256: <Com_Cfg.c 的 sha256>`（或独立 `config/com.lock`）；
+- `drift` 计算当前文件 sha256，与记录值不一致即失败，**无论文件是否已提交**；
+- 解除冻结点：DBC 到位后删掉该字段，恢复"生成器重跑 + 对照"。
+
+不用 git hash 的原因：git 对象 id 依赖 `blob <len>\0 + 内容` 的打包方式与 SHA-1 配置，只有 git 命令能算；内容 sha256 与算法/工具无关，Python 校验器直接可算，且能覆盖"已提交但本地被手改"的场景。两者本质都是内容指纹，但后者更简单、更适合进 `drift`。
 
 ### 6.3 为什么不是反过来
 
@@ -359,9 +387,10 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | CanIf | UDS 多帧、`com_retry`、`m19` 34 项 | 回调声明/实现一致性；`drift` |
 | PduR | 路由/缓冲/取消 | 阶段 1c 新增 cross-assert |
 | Com/RTE | `m10` 信号、周期、超时 | 阶段 2d 新增信号映射断言 |
+| 诊断链 | `m3`（PduR+CanTp+Dcm 最小集）、`m6`（0x19/0x14）、`m7`（0x27/0x2E） | `Dcm_Cfg` compare + drift（阶段 1e） |
 | 三镜像 | App / AppB / Boot 构建；Boot 刷写冒烟（`--flash`） | 构建目录与 payload 记录 |
 | Com 冻结 | — | `Com_Cfg.c` 基线哈希 + 禁止无 DBC 重生成 |
-| 全栈 | `regress_comm` 15 例、`drift`、薄桥幂等 | 边界 lint 6 项（B1–B6） |
+| 全栈 | `regress_comm` 14 例、`drift`、薄桥幂等 | 边界 lint 6 项（B1–B6） |
 
 ## 9 风险与回滚
 
@@ -373,7 +402,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 新旧工具双写 | 生成物互相覆盖 | 每层一个入口；阶段 4 加 B7 断言 | 单入口回滚到旧脚本 |
 | GUI 范围蔓延 | 工期失控 | GUI 只做 YAML 编辑/校验/生成，阶段 4 才做 | GUI 与核心解耦，可单独下线 |
 | AS 上游修改边界 | CanSM 已改 1 处，后续可能更多 | 每次改 AS 文件在实施记录登记原因 | 单文件 revert |
-| 旧 GUI 继续改旧 JSON | 双真源，新工具被绕过 | README 标注编辑范围；阶段 1 收回 Can/CanIf 编辑入口 | 停用旧 GUI |
+| 编辑入口空窗 | 旧 GUI 已删，PduR/Com/Shell 暂时只能直接改 JSON | README 标明允许直接编辑的文件；门禁兜底 | 恢复旧 GUI（git revert） |
 | 缺 DBC 直跑 Com 生成器 | CAN1 消息归零、配置与代码不一致 | 只保留门禁入口；阶段 1c 记基线哈希 | `git checkout Com_Cfg.c` |
 
 ## 10 明确暂缓（本轮不实施）
@@ -407,6 +436,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | `drift` 漂移断言接入回归（15 例），反向验证手改生成物会报红 | 完成 |
 | 待办 | Dem 接线（`ControllerErrorStatePassive` / `ErrorNotification` 事件消费者） | 未开始 |
 | 待办 | 阶段 1a：`CanIf_Cfg.h` 宏与配置结构生成 | 未开始 |
+| 2026-12-10 | GUI 收敛：删除 `tools/config/tool.py`；回归去掉旧 GUI 自检用例（15→14）；文档统一指向 `tools/new_config_tool/` | 完成 |
+| 2026-12-10 | 用户决策：GUI 单一入口；Com 冻结用生成物 sha256；诊断链纳入阶段 1（新增 1e） | 完成（文档） |
 
 ## 12 本次自评审记录（2026-12-10）
 
@@ -422,6 +453,14 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 8 | 缺 Board/多项目边界与三镜像验收 | 边界遗漏 | §4.4、§8 补 Board 只读边界与三镜像 gate |
 
 > 结论：主要矛盾与阶段顺序的判断不变；以上为事实校正与边界补全，不影响阶段 0 的已完成结论。
+
+### 12.1 评审后的决策（2026-12-10）
+
+| # | 决策 | 落点 |
+|---|---|---|
+| 1 | GUI 只保留一套：`tools/new_config_tool/` 为准；旧 `tools/config/tool.py` 直接舍弃 | §5.5/§5.6；本轮已删除 |
+| 2 | Com 冻结用"生成物内容哈希（sha256）"进 drift，不用 git hash | §6.2.1 设计；阶段 1c 实现 |
+| 3 | 诊断链纳入本轮配置收口（属于 CAN 协议栈的一部分） | §4.2；§6.2 新增 1e |
 
 ## 附录 A 三方资料对照索引
 
