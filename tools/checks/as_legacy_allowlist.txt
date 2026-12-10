@@ -8,9 +8,6 @@ src/infras/common/include/Std_Critical.h
 src/infras/common/include/Std_Debug.h
 src/infras/common/include/Std_Flag.h
 src/infras/common/include/Std_Types.h
-src/infras/communication/CanNm/CanNm.c
-src/infras/communication/CanNm/CanNm_Priv.h
-src/infras/communication/CanNm/include/CanNm.h
 src/infras/communication/Com/Com.c
 src/infras/communication/Com/Com_Priv.h
 src/infras/communication/Com/include/Com.h
