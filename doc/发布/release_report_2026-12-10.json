@@ -1,0 +1,180 @@
+{
+  "schema": "likeas.release_build/1",
+  "tool": "tools/build/release_build.py",
+  "generated_at": "2026-12-10T15:13:36+08:00",
+  "mode": "build-twice",
+  "project": "cvm0146_evb",
+  "reproducible": true,
+  "source_date_epoch": 0,
+  "clean": true,
+  "jobs": null,
+  "git": {
+    "head": "d1506fd",
+    "branch": "main",
+    "subject": "fix: P6b-1 CanSM bus-off 后 TX_OFFLINE 粘滞不自愈",
+    "dirty": false
+  },
+  "environment": {
+    "python": "3.12.10",
+    "cmake": "cmake version 4.2.3",
+    "ninja": "1.11.1",
+    "arm_gcc": "arm-none-eabi-gcc.exe (GNU Arm Embedded Toolchain 10.3-2021.10) 10.3.1 20210824 (release)"
+  },
+  "commands": [
+    "python -B tools/build/build.py --project cvm0146_evb --app App --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app AppB --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app AppB --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --profile no-shell --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --profile no-shell --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app Boot --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app Boot --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app AppB --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app AppB --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --profile no-shell --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --profile no-shell --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app Boot --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app Boot --reproducible --source-date-epoch 0"
+  ],
+  "images": [
+    {
+      "name": "App",
+      "image": "App",
+      "profile": null,
+      "path": "project/cvm0146_evb/app/build/app_a/firmware/App.s19",
+      "sha256": "29f14c0f4af9beacf425e2fc9b9a6e6e857e6749133e52588ef27ccf2e0c8226",
+      "payload_bytes": 251112,
+      "records": 7850
+    },
+    {
+      "name": "AppB",
+      "image": "AppB",
+      "profile": null,
+      "path": "project/cvm0146_evb/app/build/app_b/firmware/AppB.s19",
+      "sha256": "c2842bdf225da88843b69b7c5774c54ecf946bf9ad816b4a91f2a95b6e729032",
+      "payload_bytes": 251112,
+      "records": 7850
+    },
+    {
+      "name": "App-no-shell",
+      "image": "App",
+      "profile": "no-shell",
+      "path": "project/cvm0146_evb/app/build/app_a-no-shell/firmware/App.s19",
+      "sha256": "16d51be614819455c5ad17a14d0ff3bf85c9c84ef7aa038c91510634f0aa39d2",
+      "payload_bytes": 204824,
+      "records": 6402
+    },
+    {
+      "name": "Boot",
+      "image": "Boot",
+      "profile": null,
+      "path": "project/cvm0146_evb/boot/build/firmware/Boot.s19",
+      "sha256": "a87c96bfa2c0b79b4772826e6a9fc6c5d2b91273ca9f934d13ace517399f7b92",
+      "payload_bytes": 51852,
+      "records": 1623
+    }
+  ],
+  "twice": {
+    "same": true,
+    "round2": [
+      {
+        "name": "App",
+        "image": "App",
+        "profile": null,
+        "path": "project/cvm0146_evb/app/build/app_a/firmware/App.s19",
+        "sha256": "29f14c0f4af9beacf425e2fc9b9a6e6e857e6749133e52588ef27ccf2e0c8226",
+        "payload_bytes": 251112,
+        "records": 7850
+      },
+      {
+        "name": "AppB",
+        "image": "AppB",
+        "profile": null,
+        "path": "project/cvm0146_evb/app/build/app_b/firmware/AppB.s19",
+        "sha256": "c2842bdf225da88843b69b7c5774c54ecf946bf9ad816b4a91f2a95b6e729032",
+        "payload_bytes": 251112,
+        "records": 7850
+      },
+      {
+        "name": "App-no-shell",
+        "image": "App",
+        "profile": "no-shell",
+        "path": "project/cvm0146_evb/app/build/app_a-no-shell/firmware/App.s19",
+        "sha256": "16d51be614819455c5ad17a14d0ff3bf85c9c84ef7aa038c91510634f0aa39d2",
+        "payload_bytes": 204824,
+        "records": 6402
+      },
+      {
+        "name": "Boot",
+        "image": "Boot",
+        "profile": null,
+        "path": "project/cvm0146_evb/boot/build/firmware/Boot.s19",
+        "sha256": "a87c96bfa2c0b79b4772826e6a9fc6c5d2b91273ca9f934d13ace517399f7b92",
+        "payload_bytes": 51852,
+        "records": 1623
+      }
+    ],
+    "comparisons": [
+      {
+        "name": "App",
+        "status": "SAME",
+        "same": true,
+        "sha256": "29f14c0f4af9beacf425e2fc9b9a6e6e857e6749133e52588ef27ccf2e0c8226",
+        "reference_sha256": "29f14c0f4af9beacf425e2fc9b9a6e6e857e6749133e52588ef27ccf2e0c8226",
+        "payload_bytes": 251112,
+        "reference_payload_bytes": 251112,
+        "payload_bytes_same": true,
+        "records": 7850,
+        "reference_records": 7850,
+        "records_same": true
+      },
+      {
+        "name": "AppB",
+        "status": "SAME",
+        "same": true,
+        "sha256": "c2842bdf225da88843b69b7c5774c54ecf946bf9ad816b4a91f2a95b6e729032",
+        "reference_sha256": "c2842bdf225da88843b69b7c5774c54ecf946bf9ad816b4a91f2a95b6e729032",
+        "payload_bytes": 251112,
+        "reference_payload_bytes": 251112,
+        "payload_bytes_same": true,
+        "records": 7850,
+        "reference_records": 7850,
+        "records_same": true
+      },
+      {
+        "name": "App-no-shell",
+        "status": "SAME",
+        "same": true,
+        "sha256": "16d51be614819455c5ad17a14d0ff3bf85c9c84ef7aa038c91510634f0aa39d2",
+        "reference_sha256": "16d51be614819455c5ad17a14d0ff3bf85c9c84ef7aa038c91510634f0aa39d2",
+        "payload_bytes": 204824,
+        "reference_payload_bytes": 204824,
+        "payload_bytes_same": true,
+        "records": 6402,
+        "reference_records": 6402,
+        "records_same": true
+      },
+      {
+        "name": "Boot",
+        "status": "SAME",
+        "same": true,
+        "sha256": "a87c96bfa2c0b79b4772826e6a9fc6c5d2b91273ca9f934d13ace517399f7b92",
+        "reference_sha256": "a87c96bfa2c0b79b4772826e6a9fc6c5d2b91273ca9f934d13ace517399f7b92",
+        "payload_bytes": 51852,
+        "reference_payload_bytes": 51852,
+        "payload_bytes_same": true,
+        "records": 1623,
+        "reference_records": 1623,
+        "records_same": true
+      }
+    ]
+  },
+  "result": {
+    "same": true,
+    "compared": true,
+    "mismatches": []
+  },
+  "note": "P6b-1 之后四镜像两轮清理重建报告归档（2026-12-10）；对应提交 d1506fd。"
+}

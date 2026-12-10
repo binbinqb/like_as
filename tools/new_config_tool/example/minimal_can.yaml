@@ -1,0 +1,120 @@
+# 合成最小 CAN 配置示例（不参与本工程构建，仅演示/自检）
+#
+# 说明：模型校验要求 HTH 编号连续覆盖 0..CAN_HW_HOH_NUM-1（本板 13 个），
+# 因此示例给出 13 个 TX 邮箱 + 1 个 RX 邮箱；这是"最小可渲染集合"，
+# 不代表真实项目的报文数量。
+channels:
+  - index: 0
+    mailboxes:
+      - mb: 0
+        name: EXAMPLE_TX0
+        id: 0x123
+        ext: false
+        dir: TX
+        hth: 0
+        canIfMacro: CANIF_TX_EXAMPLE_0
+        txConfirm: Example_CanIfTxConfirmation
+        note: 合成示例：周期心跳
+      - mb: 1
+        name: EXAMPLE_TX1
+        id: 0x124
+        ext: false
+        dir: TX
+        hth: 1
+        canIfMacro: CANIF_TX_EXAMPLE_1
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 2
+        name: EXAMPLE_TX2
+        id: 0x125
+        ext: false
+        dir: TX
+        hth: 2
+        canIfMacro: CANIF_TX_EXAMPLE_2
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 3
+        name: EXAMPLE_TX3
+        id: 0x126
+        ext: false
+        dir: TX
+        hth: 3
+        canIfMacro: CANIF_TX_EXAMPLE_3
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 4
+        name: EXAMPLE_TX4
+        id: 0x127
+        ext: false
+        dir: TX
+        hth: 4
+        canIfMacro: CANIF_TX_EXAMPLE_4
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 5
+        name: EXAMPLE_TX5
+        id: 0x128
+        ext: false
+        dir: TX
+        hth: 5
+        canIfMacro: CANIF_TX_EXAMPLE_5
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 6
+        name: EXAMPLE_TX6
+        id: 0x129
+        ext: false
+        dir: TX
+        hth: 6
+        canIfMacro: CANIF_TX_EXAMPLE_6
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 7
+        name: EXAMPLE_TX7
+        id: 0x12A
+        ext: false
+        dir: TX
+        hth: 7
+        canIfMacro: CANIF_TX_EXAMPLE_7
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 8
+        name: EXAMPLE_TX8
+        id: 0x12B
+        ext: false
+        dir: TX
+        hth: 8
+        canIfMacro: CANIF_TX_EXAMPLE_8
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 9
+        name: EXAMPLE_TX9
+        id: 0x12C
+        ext: false
+        dir: TX
+        hth: 9
+        canIfMacro: CANIF_TX_EXAMPLE_9
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 10
+        name: EXAMPLE_TX10
+        id: 0x12D
+        ext: false
+        dir: TX
+        hth: 10
+        canIfMacro: CANIF_TX_EXAMPLE_10
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 11
+        name: EXAMPLE_TX11
+        id: 0x12E
+        ext: false
+        dir: TX
+        hth: 11
+        canIfMacro: CANIF_TX_EXAMPLE_11
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 12
+        name: EXAMPLE_TX12
+        id: 0x12F
+        ext: false
+        dir: TX
+        hth: 12
+        canIfMacro: CANIF_TX_EXAMPLE_12
+        txConfirm: Example_CanIfTxConfirmation
+      - mb: 13
+        name: EXAMPLE_RX
+        id: 0x321
+        ext: false
+        dir: RX
+        mask: 0xFFFFFFFF
+        note: 合成示例：全掩码接收
