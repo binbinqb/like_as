@@ -53,6 +53,10 @@ def main():
     action.add_argument("--generate", action="store_true")
     parser.add_argument("--gen", action="store_true", help="force communication configuration sync")
     parser.add_argument("--prod", action="store_true")
+    parser.add_argument("--reproducible", action="store_true",
+                        help="固定 __DATE__/__TIME__（SOURCE_DATE_EPOCH），用于四镜像 payload 复现")
+    parser.add_argument("--source-date-epoch", type=int, default=0,
+                        help="配合 --reproducible 使用的秒级时间戳，默认 0")
     parser.add_argument("--profile", choices=["default"] + profiles, default="default")
     parser.add_argument("--flash", action="store_true",
                         help="构建成功后用 J-Link 烧写并复位运行")
@@ -64,6 +68,11 @@ def main():
     app = parser.parse_args(args)
     if app.jobs is not None and app.jobs < 1:
         parser.error("--jobs requires a positive number")
+
+    if app.reproducible:
+        # GCC 用 SOURCE_DATE_EPOCH 固定 __DATE__/__TIME__；不设置时保持真实构建时间。
+        os.environ["SOURCE_DATE_EPOCH"] = str(app.source_date_epoch)
+        print("[reproducible] SOURCE_DATE_EPOCH=%d" % app.source_date_epoch)
 
     image = app.app or "App"
     if image not in images:

@@ -1,6 +1,6 @@
 # CAN 协议栈规范符合性与重构方案（许可自主化 + 全栈自研）
 
-> 2026-12-10（第二版：目标升级）｜ 基线 `main` @ `a8420d4` ｜ 状态：**P0–P3.5 完成，P4/P5 进行中**（AS 账本 141→51，仅剩 `tools/generator`）
+> 2026-12-10（第二版：目标升级）｜ 基线 `main` @ `a8420d4` ｜ 状态：**P0–P5 全部完成**（AS 账本 141→0；四镜像可复现；全量台架通过）
 >
 > **第一目标：许可自主化。** 上游 AS 是 GPLv3 + 商业双许可；本仓库要把 AS 派生代码
 > 全部替换为自有实现，最终不再承担 AS 的开源义务。
@@ -418,8 +418,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | **P2b** | Dem 接口头自研 | 简化 Dem 实现已存在；本次自研 `Dem.h`（API 兼容），并清理 8 个无引用 AS 头 | **完成**：构建 + m6 23/23；AS 账本 106→91 |
 | **P3** | 系统基础自研 | 公共类型头、Det、Std_Timer、Dio/Port、EcuM、NvM/MemIf（vendor 引擎保留）、Crc/mempool | **完成**：三镜像 + 回归 15/15；m2/m3/m4/m5/m6/m7/m11/m12 全过；账本 91→57 |
 | **P3.5** | Com 自研 | Com.c/Com_Priv.h/Com.h 重写（配置 ABI 冻结）；删除 shell.h/Std_Bit | **完成**：m10 22/22、m23 24/24、a9 18/18、can_tx_all 12/12、com_retry 5/5、m9/m2；账本 57→51 |
-| **P4** | 生成器替换 | `new_config_tool` 接管 CanIf 剩余 C 配置 + Com 配置生成；`config.py`/a4 切换；删除 `tools/generator/` 与 `asar.py` | 构建图无 generator；`drift` 全绿；`tools/generator` 目录消失；账本 51→0 |
-| **P5** | 清账 | 全仓 0 处 AS 版权头；license audit 进回归；第三方声明完整（CVA SDK / LwRB / 厂商 NvM-FEE）；四镜像可复现 | 许可审计脚本通过 + 全量台架 + 两次构建 payload 一致 |
+| **P4** | 生成器替换 | `new_config_tool` 接管 Com 生成 + Board/Shell 构建期生成；校验器/门禁切换；删除 `tools/generator/` | **完成**：drift 16/16、a4 6/6、gen_gate 15/15、三镜像；账本 51→0 |
+| **P5** | 清账 | 0 AS 头；许可审计进回归；第三方声明完整；四镜像可复现 | **完成**：账本 0、license 3/3、四镜像 payload 两轮一致、全量台架通过 |
 
 ### 6.3 每层替换的固定动作
 
@@ -525,6 +525,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | **P3-2/P3-3 Det、Std_Timer、Dio、Port**：接口头/驱动实现重写；Dio/Port 保留平台 DioAc/PortAc 映射并补齐原缺 API；账本 81→73 | 完成，m2 39/39、led_loop |
 | 2026-12-10 | **P3-4 EcuM**：4 文件重写，保留 `EcuM_Config`/三张初始化表/AL callout 与 RUN/POST_RUN 状态机；账本 73→69 | 完成，m11 18/18、m12 15/15、m2 39/39 |
 | 2026-12-10 | **P3-5 NvM/MemIf 外观**：NvM.h/MemIf.h 自研，删除 Ea/Fee 无引用遗留头；vendor NvM/FEE 引擎与包装层保留；账本 69→65 | 完成，m4 23/23、m5 24/24、m6/m7 |
+| 2026-12-10 | **P4 生成器替换**：Com 生成反向迁移 `com.yaml` + 新工具渲染（正文与旧产物逐字节一致）；Board/Shell 生成迁入 `boardgen`；`config.py`/a4/gen_gate/检查器切换；删除 `tools/generator` 73 文件；账本 51→0 | 完成：drift 16/16、a4 6/6、gen_gate 15/15、三镜像、m10/m23/com_retry 全过 |
+| 2026-12-10 | **P5 清账与可复现**：账本清空、许可审计进回归、`--reproducible`（SOURCE_DATE_EPOCH）+ `s19_payload_hash.py` 验证四镜像两轮 payload 一致、第三方声明补全、全量台架 | 完成：静态回归 15/15、Host 10/10、四镜像 SAME、全量台架通过 |
 | 2026-12-10 | **P3.5 Com 自研**：Com 三件套重写（位打包自实现、发送重试/组/超时/DCM 语义保持），删 shell.h 与 stdbit 模块；账本 57→51 | 完成，m10/m23/a9/can_tx_all/com_retry/m9/m2 全绿 |
 | 2026-12-10 | **P3-6 CRC/mempool 库**：Crc.h+5 实现重写（CRC32 与 zlib 逐字节一致，含流式）、mempool 重写；账本 65→57 | 完成，三镜像、Boot/App 重刷、m4/m5 |
 | 2026-12-10 | **P2 诊断链自主**：自研 Dcm 4 个 `.c` + `Dcm.h/Dcm_Priv.h`（配置契约冻结），替换 6 个 AS 文件；`Dem.h` 自研化；删除 8 个无引用 AS 头（LinTp/OsekNm/UdpNm/Mirror/BswM_ComM/Std_Topic/Crypto_GeneralTypes/Lin.h） | 完成：三镜像构建；静态回归 15/15；a4 7/7；m3 18/18、m6 23/23、m7 16/16；`uds_flash` AppB→slot B 七阶段 + CRC 校验通过；AS 账本 106→91 |

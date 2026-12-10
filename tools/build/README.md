@@ -32,6 +32,7 @@ python tools/build/build.py --app=Boot
 python tools/build/build.py --app=App --profile=no-shell
 python tools/build/build.py --app=App --flash  # 构建成功后用 J-Link 烧写并运行
 python tools/build/build.py --app=App --flash-boot  # 首次部署：先烧 Boot 再烧 App
+python tools/build/build.py --app=App --reproducible  # 固定 __DATE__/__TIME__，用于 payload 复现
 python tools/build/toolchain_check.py          # 四件套自检
 python tools/build/kconfig_gui.py             # 功能开关 GUI（推荐）
 python tools/build/kconfig_bridge.py menuconfig  # 终端菜单（无图形环境时用）
@@ -43,3 +44,10 @@ python tools/build/kconfig_bridge.py list
 - 不要在 CMakeLists 里用 `DEPENDS` 列一串脚本当"逻辑指纹"——Ninja 只认文件，
   逻辑依赖要靠产物与状态文件表达；
 - 不要为了"少一个文件"把校验脚本塞进来：校验不产出任何东西。
+
+## 可复现构建
+
+固件 banner 使用 `__DATE__/__TIME__`，默认构建带真实时间戳。发布/验收需要
+"四镜像 payload 逐字节可复现"时加 `--reproducible`（默认 `--source-date-epoch=0`，
+可用 `--source-date-epoch <秒>` 指定发行时间戳），GCC 据此固定日期宏；
+用 `python tools/checks/s19_payload_hash.py <s19>...` 比对剔除 S0 头后的 payload 哈希。
