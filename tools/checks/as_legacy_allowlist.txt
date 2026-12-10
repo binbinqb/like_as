@@ -1,9 +1,3 @@
-src/infras/communication/Com/Com.c
-src/infras/communication/Com/Com_Priv.h
-src/infras/communication/Com/include/Com.h
-src/infras/libraries/stdbit/include/Std_Bit.h
-src/infras/libraries/stdbit/src/std_bit.c
-src/infras/shell/include/shell.h
 tools/generator/BL.py
 tools/generator/CanIf.py
 tools/generator/CanNm.py

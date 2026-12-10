@@ -125,7 +125,6 @@ endif()
 likeas_image_module(system/Det)
 likeas_image_module(libraries/lwrb)
 likeas_image_module(libraries/mempool)
-likeas_image_module(libraries/stdbit)
 likeas_image_module(libraries/crc)
 add_subdirectory("${PLATFORM}" "${CMAKE_CURRENT_BINARY_DIR}/obj/platform/cvm0146")
 
