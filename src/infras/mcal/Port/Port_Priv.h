@@ -1,54 +1,63 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2024 Parai Wang <parai@foxmail.com>
+ * @file    Port_Priv.h
+ * @brief   Port 私有契约：引脚配置表与平台访问层
  *
- * ref: Specification of Port Driver AUTOSAR CP R22-11
+ * @details `PORT_PIN_DEF()` 的字段顺序即配置表 ABI（`Port_Cfg.c` 用宏生成表体），
+ *          不可调整；`PortAc_PinInit` 由平台层实现（MUX→方向→初始电平）。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
+
 #ifndef PORT_PRIV_H
 #define PORT_PRIV_H
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "Std_Types.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* ================================ [ MACROS    ] ============================================== */
-#define DET_THIS_MODULE_ID MODULE_ID_PORT
+
+#define DET_THIS_MODULE_ID  MODULE_ID_PORT
 
 #define PORT_PIN_LEVEL_HIGH ((Port_PinLevelType)STD_HIGH)
-#define PORT_PIN_LEVEL_LOW ((Port_PinLevelType)STD_LOW)
+#define PORT_PIN_LEVEL_LOW  ((Port_PinLevelType)STD_LOW)
 
-#define PORT_PIN_DEF(pinMode, pinDirection, pinLevel, port, pin, mode)                             \
-  {                                                                                                \
-    PORT_PIN_MODE_##pinMode, PORT_PIN_##pinDirection, PORT_PIN_LEVEL_##pinLevel, (uint8_t)port,    \
-      (uint8_t)pin, (uint8_t)mode                                                                  \
-  }
-/* ================================ [ TYPES     ] ============================================== */
+#define PORT_PIN_DEF(pinMode, pinDirection, pinLevel, port, pin, mode) \
+	{ \
+		PORT_PIN_MODE_##pinMode, PORT_PIN_##pinDirection, PORT_PIN_LEVEL_##pinLevel, \
+		(uint8_t)(port), (uint8_t)(pin), (uint8_t)(mode) \
+	}
+
+/* ============================ [ 类型 ] ============================ */
+
 typedef uint8_t Port_PinLevelType;
 
-typedef struct {
-  Port_PinModeType pinMode; /* this may not used */
-  Port_PinDirectionType pinDirection;
-  Port_PinLevelType pinLevel;
-  uint8_t port; /* the acutal Port Id */
-  uint8_t pin;  /* the acutal Pin Id of the Port */
-  uint8_t mode; /* the actual pin mode according to the Port MUX register definition */
+/** @brief 单引脚配置（字段顺序即 ABI） */
+typedef struct
+{
+	Port_PinModeType      pinMode;        /**< 期望的模式（与 Port_SetPinMode 比对） */
+	Port_PinDirectionType pinDirection;   /**< IN/OUT/UNUSED */
+	Port_PinLevelType     pinLevel;       /**< 输出初始电平 */
+	uint8_t               port;           /**< 平台端口号 0=A..4=E */
+	uint8_t               pin;            /**< 端口内引脚号 */
+	uint8_t               mode;           /**< 厂商 MUX 值：1=GPIO，2..7=ALTn */
 } Port_PortPinConfigType;
 
-struct Port_Config_s {
-  const Port_PortPinConfigType *portPinConfigs;
-  uint16_t numOfPortPins;
+/** @brief Port 配置表 */
+struct Port_Config_s
+{
+	const Port_PortPinConfigType *portPinConfigs;
+	uint16_t                      numOfPortPins;
 };
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ ALIAS     ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-/* 注意（本地新增注释，非 AS 原文）：
- * 下面这些 `*Ac_*` 函数**只有声明，实现不在 infras 里** —— 它们由平台层提供，
- * 靠链接器把「未定义符号 U」与「已定义符号 T」配对（不是编译期 include）。
- * 读代码时直接去平台层找 `PortAc.c` */
+
+/* ============================ [ 平台访问层 ] ============================ */
+
+/** @brief 配置一根引脚：MUX → 方向 → 初始电平（平台实现） */
 void PortAc_PinInit(Port_PinType pinId, const Port_PortPinConfigType *config);
+
 #ifdef __cplusplus
 }
 #endif
+
 #endif /* PORT_PRIV_H */

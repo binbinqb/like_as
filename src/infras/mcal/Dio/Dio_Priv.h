@@ -1,41 +1,52 @@
 /**
- * SSAS - Simple Smart Automotive Software
- * Copyright (C) 2024 Parai Wang <parai@foxmail.com>
+ * @file    Dio_Priv.h
+ * @brief   Dio 私有契约：通道配置与平台访问层接口
  *
- * ref: Specification of DIO Driver AUTOSAR CP R19-11
+ * @details `DioAc_*` 只有声明，实现由平台层提供（`src/platform/cvm0146/src/DioAc.c`），
+ *          靠链接绑定；infras 层不引用任何厂商头。
+ *
+ * @author  binbina
+ * @version V2.0.0
  */
+
 #ifndef DIO_PRIV_H
 #define DIO_PRIV_H
-/* ================================ [ INCLUDES  ] ============================================== */
+
 #include "Std_Types.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* ================================ [ MACROS    ] ============================================== */
-#define DET_THIS_MODULE_ID MODULE_ID_DIO
 
-/* ================================ [ TYPES     ] ============================================== */
-typedef struct {
-  uint8_t port; /* the acutal Port Id */
-  uint8_t pin;  /* the acutal Pin Id of the Port */
+#define DET_THIS_MODULE_ID  MODULE_ID_DIO
+
+/* ============================ [ 类型 ] ============================ */
+
+/** @brief 逻辑通道 → 物理端口/引脚 */
+typedef struct
+{
+	uint8_t port;   /**< 平台端口号 0=A..4=E */
+	uint8_t pin;    /**< 端口内引脚号 */
 } Dio_ChannelConfigType;
 
-typedef struct {
-  const Dio_ChannelConfigType *channels;
-  uint16_t numOfChannels;
+/** @brief Dio 配置表 */
+typedef struct
+{
+	const Dio_ChannelConfigType *channels;
+	uint16_t                     numOfChannels;
 } Dio_ConfigType;
-/* ================================ [ DECLARES  ] ============================================== */
-/* ================================ [ DATAS     ] ============================================== */
-/* ================================ [ LOCALS    ] ============================================== */
-/* ================================ [ ALIAS     ] ============================================== */
-/* ================================ [ FUNCTIONS ] ============================================== */
-/* 注意（本地新增注释，非 AS 原文）：
- * 这两个函数的实现不在 infras 里，由平台层提供（链接期绑定）。
- * 找实现：平台层的 `DioAc.c` */
+
+/* ============================ [ 平台访问层 ] ============================ */
+
+/** @brief 写一个通道电平（平台实现） */
 void DioAc_WriteChannel(Dio_ChannelType ChannelId, const Dio_ChannelConfigType *config,
                         Dio_LevelType Level);
+
+/** @brief 读一个通道电平（平台实现） */
 Dio_LevelType DioAc_ReadChannel(Dio_ChannelType ChannelId, const Dio_ChannelConfigType *config);
+
 #ifdef __cplusplus
 }
 #endif
+
 #endif /* DIO_PRIV_H */
