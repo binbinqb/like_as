@@ -30,6 +30,7 @@
 | 更新通信配置（入库） | `config/` | `python tools/config/config.py sync` |
 | 校验配置一致性 | `config/` | `python tools/config/config.py check-pdu` |
 | 跑静态回归 | `checks/` | `python tools/checks/regress_comm.py` |
+| 许可边界（禁止新增 AS 依赖） | `checks/` | `python tools/checks/license_check.py` |
 | 烧录固件 | `flash/` | `python tools/flash/flash.py --image App --run` |
 | 上板验收 | `bench/` | `python tools/bench/led_loop_check.py` |
 | 跑宿主业务用例 | `host/` | `python tools/host/host_build.py` |

@@ -58,6 +58,9 @@ cmake --build build/app_a
 
 本项目用于工程评估和学习。上游 AS 采用 GPLv3 和商业双许可，详见 [AS 许可说明](https://github.com/autoas/as#license)。
 
-> **重构目标（2026-12-10 起）：许可自主化。** 仓库要逐步移除全部 AS 派生代码与 AS 生成器，
+> **许可（2026-12-10）：** 本项目自有代码采用 **MIT**，见 [LICENSE](LICENSE)；
+> 第三方与过渡期的 AS 派生代码见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+>
+> **重构目标：许可自主化。** 仓库要逐步移除全部 AS 派生代码与 AS 生成器，
 > 改为自有实现；当前仍处于过渡期，**不要再新增对 AS 代码/生成器的依赖**。
 > 替换顺序与许可规则见 [通信栈重构方案](doc/设计评审/CAN协议栈规范符合性与重写方案.md)。
