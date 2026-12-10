@@ -28,8 +28,8 @@
 
 1. **第一目标变了：许可自主化。** 不再"保留 AS 实现、只重写 CAN 层"——所有 AS 派生代码
    （实现 + 生成器脚本）都要替换为自有代码，最终仓库不承担 AS 的 GPLv3 义务。
-2. **现状量级：** `src/` 下 387 个 `.c/.h` 中 **134 个带 AS 版权头**；`tools/generator/` 49 个
-   生成器脚本中 **42 个是 AS 的**；仓库**没有根 LICENSE**；App/Boot 实际链接 21/10 个模块。
+2. **现状量级：** P0 删除未使用模块后，AS 派生文件剩 **141 个（src 90 + 生成器 51）**；
+   根 `LICENSE`（MIT）已落；App/Boot 实际链接 26 个模块。
 3. **策略是"先删、再换、最后清账"：** 先删掉没进构建图的 AS 模块（零风险、去大头），
    再按调用链自下而上重写在用模块，最后用自有配置工具替换 AS 生成器。
 4. **配置真源先行仍然成立**：配置工具已接管 Can/CanIf/CanTrcv/CanTp/CanSM，
@@ -161,7 +161,7 @@ XMen 同模块规模（只作量级标尺：自研替换后代码量大概在什
 | 类别 | 事实 | 影响 |
 |---|---|---|
 | 根许可 | **已落 MIT `LICENSE` + `THIRD_PARTY_NOTICES.md`**（2026-12-10）；README 同步过渡期声明 | 自有代码许可清晰；AS 派生文件单独登记 |
-| AS 派生实现 | `src/` 387 个源文件中 134 个带 AS 版权头；连同生成器共 **185 个**（`tools/checks/as_legacy_allowlist.txt`） | 编译进固件即可能触发 GPL 义务；`license_check.py` 已看住"不许新增" |
+| AS 派生实现 | P0 后剩 **141 个**（src 90 + 生成器 51；清单 `tools/checks/as_legacy_allowlist.txt`）；P0 已删除 44 个未使用模块文件 + ara 残留 | 编译进固件即可能触发 GPL 义务；`license_check.py` 已看住"不许新增" |
 | AS 生成器 | `tools/generator/` 49 个脚本中 42 个带 AS 头（含 `asar.py`） | 构建/配置链路同样受 GPL 约束 |
 | 自有实现 | Can、CanTrcv、CanIf、平台层、应用、Shell、memory/vendor、Adc/Pwm、FlashLoader | 已是自有代码，继续按规范维护 |
 
@@ -184,10 +184,12 @@ XMen 同模块规模（只作量级标尺：自研替换后代码量大概在什
 | Dio / Port | 3 / 142、3 / 149 | App、Boot | P3（平台已有实现，需确认 API 头来源） |
 | ara / crc / mempool / stdbit / factory | 21 / 3939 等 | 待编译图确认 | P3（能删则删） |
 
-**未进构建图的 AS 模块（可先删除，零功能风险）：**
-Lin/LinIf/LinTp、DoIP、SomeIp/SomeIpXf、SecOC、E2E、J1939Tp、Sd、SoAd、TcpIp、TLS、
-CanTSyn、Xcp、UdpNm、OsekNm、Csm、Mirror、RoD、Eep、Fls、Mcu、BswM、Os、Rte、StbM、
-topic、trace 等（以编译图为准，删除前用 `ninja -t targets`/链接符确认）。
+**P0 已删除（2026-12-10，未进构建图，零功能风险）：**
+CanTSyn、DoIP、E2E、J1939Tp、LinIf、Sd、SecOC、SoAd、SomeIp/SomeIpXf、TLS、TcpIp、
+Xcp、Csm、factory、Eep、Fls、Lin(Slave)、Mcu、RoD、Os、Rte、StbM、trace、ara（共 44 个文件）。
+
+**暂留待随实现替换删除：** LinTp/OsekNm/UdpNm（被 AS 的 Nm/PduR 代码 include）、
+Mirror（CanIf 条件编译）、BswM/topic/Ea/Fee/MemIf（被在用的 AS 模块 include）。
 
 **已决策（2026-12-10）：** 自有代码用 **MIT**，仓库**公开**；AS 派生文件过渡期仍按 GPLv3 登记，替换后删除。
 
@@ -404,7 +406,7 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 
 | 阶段 | 目标 | 内容 | 门禁 |
 |---|---|---|---|
-| **P0** | 许可止血（无功能改动） | ✅ MIT `LICENSE` + `THIRD_PARTY_NOTICES.md` + README 过渡期声明；✅ `license_check.py`（185 个 AS 文件账本，禁止新增）；⬜ 删除未链接 AS 模块与死代码 | 构建/回归/台架与 P0 前一致；许可断言进回归（15 例） |
+| **P0** | 许可止血（无功能改动） | ✅ MIT `LICENSE` + `THIRD_PARTY_NOTICES.md` + README 过渡期声明；✅ `license_check.py`（141 个 AS 文件账本，禁止新增）；✅ 删除 44 个未使用模块文件 + ara 残留；构建/回归/台架不变 | **完成**（三镜像、回归 15/15、m2/m14 通过） |
 | **P1a** | PduR 自研 | 按 `Route/Internal/Buffer` 拆三个自有文件；保留 CanIf/CanTp/Com/Dcm 调用面；替换 17 文件/1103 行 | m2（模式）、m3（诊断链）、m10、m19 |
 | **P1b** | CanTp 自研 | 自写分段/重组/流控/STmin/超时；替换 3 文件/1428 行 | m3、m6、m7 |
 | **P1c** | CanSM/CanNm/ComM/Nm 自研 | 按 CanSM → CanNm → ComM → Nm 顺序；配置沿用 `cansm.yaml`/`cannm.yaml` | m12（bus-off）、m9（NM）、m2 |
@@ -526,6 +528,8 @@ L0–L3 必须进静态回归；L4 按层挂对应台架用例。**校验放在�
 | 2026-12-10 | 阶段 1b-1：`cantp.yaml` 生成共享 `CanTp_Cfg.h` + app/boot 两份 `CanTp_Cfg.c`（PDU 编号按镜像解析）；跨层断言 CanIf TX PDU / PduR 路径宏；时间参数毫秒→周期数 | 完成，构建 + m3 18/18、m6 23/23、m7 16/16 |
 | 2026-12-10 | 阶段 1b-2：`cansm.yaml` 生成 `app/config/CanSM_Cfg.c/h`（两级 bus-off 参数、模式请求重发）；跨层断言 ControllerId/TransceiverId | 完成，构建 + m12 15/15、m2 39/39 |
 | 2026-12-10 | **目标升级**：上游 AS 为 GPLv3+商业双许可，决定全栈自研、移除 AS 派生代码；许可盘点了 134 个 AS 头文件、42 个 AS 生成器；方案改为"先删、再换、最后清账" | 完成（本文件第二版） |
+| 2026-12-10 | **P0 执行**：MIT LICENSE + 第三方声明 + `license_check`（141 个 AS 文件账本，进回归）；删除 44 个未链接模块文件与 ara 残留；三镜像构建、回归 15/15、m2/m14 台架不变 | 完成 |
+| 待办 | P1a：PduR 自研（17 文件/1103 行，`pduR.yaml` 配置与实现同批） | 未开始 |
 | 2026-12-10 | GUI 收敛：删除 `tools/config/tool.py`；回归去掉旧 GUI 自检用例（15→14）；文档统一指向 `tools/new_config_tool/` | 完成 |
 | 2026-12-10 | 用户决策：GUI 单一入口；Com 冻结用生成物 sha256；诊断链纳入阶段 1（新增 1e） | 完成（文档） |
 
