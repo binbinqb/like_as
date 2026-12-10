@@ -16,10 +16,6 @@ src/infras/memory/Fee/include/Fee.h
 src/infras/memory/MemIf/include/MemIf.h
 src/infras/memory/NvM/include/NvM.h
 src/infras/shell/include/shell.h
-src/infras/system/EcuM/EcuM.c
-src/infras/system/EcuM/EcuM_Priv.h
-src/infras/system/EcuM/include/EcuM.h
-src/infras/system/EcuM/include/EcuM_Externals.h
 tools/generator/BL.py
 tools/generator/CanIf.py
 tools/generator/CanNm.py
