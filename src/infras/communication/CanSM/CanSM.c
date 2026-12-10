@@ -481,6 +481,7 @@ void CanSM_Init(const CanSM_ConfigType *ConfigPtr) {
     context->BusOffTxEnsuredTimer = 0;
     context->BusState = CANSM_BSM_S_PRE_NOCOM;
     context->BusSubState = CANSM_BSM_S_ENTRY_POINT;
+    context->ControllerMode = CAN_CS_UNINIT;
     bCanSmEcuPassive = FALSE;
   }
 }
@@ -594,6 +595,34 @@ void CanSM_ControllerBusOff(uint8_t ControllerId) {
   context->bBusOff = TRUE;
   /* immediately switch TX offline */
   (void)CanIf_SetPduMode(config->ControllerId, CANIF_TX_OFFLINE);
+}
+
+/**
+ * @brief 控制器模式变化指示（CanIf → CanSM，SWS_CanSM_00396 起）
+ *
+ * @details 本移植的 Can 驱动是**同步**迁移：CanSM 在 `CanIf_SetControllerMode()`
+ *          返回时已经拿到结果并推进子状态，因此该回调不驱动状态机，只做：
+ *          1. 初始化状态与控制器号校验（SWS_CanSM_00397/00398）；
+ *          2. 记录最近一次模式，供诊断/调试核对（XMen 同样记录而不推进状态）。
+ *
+ * @note  可重入（不同控制器各写各的上下文），因此不在回调里改 BusState。
+ */
+void CanSM_ControllerModeIndication(uint8_t ControllerId,
+                                    Can_ControllerStateType ControllerMode) {
+  uint8_t i;
+  boolean found = FALSE;
+
+  DET_VALIDATE(NULL != CANSM_CONFIG, 0x07, CANSM_E_UNINIT, return);
+
+  for (i = 0; i < CANSM_CONFIG->numOfNetworks; i++) {
+    if (CANSM_CONFIG->networks[i].ControllerId == ControllerId) {
+      found = TRUE;
+      CANSM_CONFIG->contexts[i].ControllerMode = ControllerMode;
+      break;
+    }
+  }
+
+  DET_VALIDATE(TRUE == found, 0x07, CANSM_E_PARAM_CONTROLLER, return);
 }
 
 void CanSM_TxTimeoutException(NetworkHandleType Channel) {

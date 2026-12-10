@@ -545,9 +545,10 @@ void CanIf_ControllerModeIndication(uint8_t controllerId,
 	             (CAN_CS_SLEEP == controllerMode), 0x17,
 	             CANIF_E_PARAM_CTRLMODE, return);
 
-	/* SWS_CANIF_00699：CanIf 应把模式指示转发 CanSM。当前工程的
-	 * CanSM_ControllerModeIndication 只有声明没有实现（调用会链接失败），
-	 * 所以此处只做参数校验；待 CanSM 补齐后加一行转发即可。 */
+#ifdef USE_CANSM
+	/* SWS_CANIF_00699：转交 CanSM 记录/核对控制器模式 */
+	CanSM_ControllerModeIndication(controllerId, controllerMode);
+#endif
 }
 
 void CanIf_TrcvModeIndication(uint8_t transceiverId,

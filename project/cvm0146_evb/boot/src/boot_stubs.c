@@ -9,6 +9,7 @@
  *          | 符号 | 谁调 | 为什么 boot 需要 |
  *          |------|------|------------------|
  *          | `CanSM_ControllerBusOff` | `CanIf_ControllerBusOff()`（`#ifdef USE_CANSM`） | cfgs 循环给所有 app 都定义了 `USE_CANSM`，但 boot 不链 CanSM |
+ *          | `CanSM_ControllerModeIndication` | `CanIf_ControllerModeIndication()`（`#ifdef USE_CANSM`） | 同上：CanIf 编译时需要该符号存在 |
  *          | `Dcm_SessionChangeIndication` | `Dcm_Dsl.c` 的会话切换点 | 应用层用来做"进编程会话前落盘 NvM"之类的动作 |
  *
  * @note    **不要**在这里加业务逻辑。boot 的职责只有"选槽 / 校验 / 刷写"，
@@ -20,11 +21,13 @@
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
  * |--------|------------|---------|----------|
+ * | V1.1.0 | 2026-12-10 | binbina | 补 CanSM 模式指示桩（CanIf 新增转发后 boot 需要该符号） |
  * | V1.0.0 | 2026-11-12 | binbina | 首版：CanSM bus-off 与 Dcm 会话切换桩 |
  */
 
 #include "Std_Types.h"
 #include "Dcm.h"
+#include "Can_GeneralTypes.h"
 #include "platform_cvm0146.h"
 
 /* ============================ [ 桩 ] ============================ */
@@ -60,6 +63,21 @@ void CanSM_ControllerBusOff(uint8_t ControllerId)
 {
 	Platform_Printf("[boot] CAN%u bus-off (flash will fail, check wiring)\n",
 	                (unsigned)ControllerId);
+}
+
+/**
+ * @brief 控制器模式变化通知（boot 没有 CanSM，无法转发）
+ * @param[in] ControllerId   控制器号
+ * @param[in] ControllerMode 新模式
+ *
+ * @note boot 的控制器模式完全由刷写流程显式控制（STARTED/STOPPED 都在
+ *       本文件之外直接调用），没有状态机需要同步，所以这里不动作。
+ */
+void CanSM_ControllerModeIndication(uint8_t ControllerId,
+                                    Can_ControllerStateType ControllerMode)
+{
+	(void)ControllerId;
+	(void)ControllerMode;
 }
 
 /**

@@ -9,6 +9,7 @@
 /* ================================ [ INCLUDES  ] ============================================== */
 #include "ComStack_Types.h"
 #include "Rte_ComM_Type.h"
+#include "Can_GeneralTypes.h"
 /* ================================ [ MACROS    ] ============================================== */
 #define DET_THIS_MODULE_ID MODULE_ID_CANSM
 
@@ -68,6 +69,7 @@ typedef struct {
   boolean bTxTimeout;
   boolean bStartWakeup;
   boolean bStopWakeup;
+  Can_ControllerStateType ControllerMode; /* 最近一次 ControllerModeIndication 的值 */
 } CanSM_ChannelContextType;
 
 typedef struct {

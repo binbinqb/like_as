@@ -9,7 +9,7 @@
  *          | `CanIf_RxIndication`             | 邮箱中断收到帧 | 已实现 |
  *          | `CanIf_TxConfirmation`           | 发送完成中断 | 已实现 |
  *          | `CanIf_ControllerBusOff`         | 错误中断进 bus-off | 已实现，转 CanSM |
- *          | `CanIf_ControllerModeIndication` | 控制器模式变化 | 已实现，转 CanSM 待补齐 |
+ *          | `CanIf_ControllerModeIndication` | 控制器模式变化 | 已实现，转 CanSM（记录模式） |
  *          | `CanIf_TrcvModeIndication`       | 收发器模式变化 | 已实现，无上层消费者 |
  *          | `CanIf_ControllerErrorStatePassive` | 进入 error-passive | 已实现，无 Dem 消费者 |
  *          | `CanIf_ErrorNotification`        | 总线错误事件 | 已实现，无 Dem 消费者 |
