@@ -57,7 +57,7 @@
 #define CANAC_PCC_UNLOCK_KEY    (0x70637577u)
 
 /** @brief 单控制器邮箱条数上限（翻译表维度） */
-#define CANAC_MAX_MSG_CFGS      (32u)
+#define CANAC_MAX_MSG_CFGS      (32u)   
 
 /**
  * @brief 单次等待的轮询预算
@@ -117,7 +117,7 @@ FlexCanDrvType *CanAc_DriverObj(uint8_t controller)
 	case 1u:
 		return &g_mcu.flexCanDrv1;
 	default:
-		return NULL;
+		return NULL;//后续如果考虑加can2 can3
 	}
 }
 
@@ -128,6 +128,11 @@ FlexCanDrvType *CanAc_DriverObj(uint8_t controller)
  */
 static bool CanAc_WaitExpired(void *context)
 {
+	/*
+	typedef struct{
+	volatile uint32_t spin;
+	} CanAc_WaitCtxType; 每个通道一个超时的计时器 所有用结构体定义
+	 */
 	CanAc_WaitCtxType *ctx = (CanAc_WaitCtxType *)context;
 
 	if (ctx == NULL)
@@ -135,7 +140,7 @@ static bool CanAc_WaitExpired(void *context)
 		return false;   /* 无上下文无法计时；正常路径不会走到 */
 	}
 
-	return (++ctx->spin > CANAC_WAIT_SPIN_LIMIT) ? true : false;
+	return ++ctx->spin > CANAC_WAIT_SPIN_LIMIT;
 }
 
 /**
@@ -143,18 +148,19 @@ static bool CanAc_WaitExpired(void *context)
  * @note  每次调厂商驱动前都要调：`waitFailed` 是粘滞标志，不清会让本次调用立即失败
  */
 static FlexCanDrvType *CanAc_WaitBegin(uint8_t controller)
-{
+{	//根据控制器编号取对应驱动
 	FlexCanDrvType *obj = CanAc_DriverObj(controller);
 
 	if (obj == NULL)
 	{
 		return NULL;
 	}
-
+	//把这个控制器的超时计数清零
 	s_waitCtx[controller].spin = 0u;
+	//将超时检查函数 CanAc_WaitExpired 和该控制器自己的计数上下文交给驱动
 	obj->waitExpired = CanAc_WaitExpired;
 	obj->waitContext = &s_waitCtx[controller];
-	obj->waitFailed = false;
+	obj->waitFailed = false;//清除之前的标志
 
 	return obj;
 }
@@ -215,7 +221,7 @@ static Std_ReturnType CanAc_TranslateCfgs(uint8_t controller)
 	const CanHw_MsgTableType *table;
 	uint8_t num;
 	uint8_t i;
-
+	//CAN_CFG_NUM_CHANNELS 为2 后续增加CAN2 3的时候需要修改
 	if (controller >= CAN_CFG_NUM_CHANNELS)
 	{
 		return E_NOT_OK;
