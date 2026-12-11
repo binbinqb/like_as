@@ -19,16 +19,31 @@
  *          3. **TX 池只在 `CAN_BUSY` 时使用**，且长度必须装得下；入池后由
  *             `CanIf_MainFunction_Fast` 重投。池满就返回原错误，不丢数据也不假成功。
  *
+ *          @section CANIF_PDUMODE PDU 通道模式对回调的约束
+ *          SWS_CANIF_00137 的模式矩阵（①发送请求 ②向上层的发送确认 ③向上层的接收指示）：
+ *
+ *          | 模式 | ① CanIf_Transmit | ② TxConfirmation 上报 | ③ RxIndication 上报 |
+ *          |------|------------------|------------------------|----------------------|
+ *          | OFFLINE           | 拒绝 E_NOT_OK | 禁止（SWS_CANIF_00073） | 禁止（SWS_CANIF_00073） |
+ *          | TX_OFFLINE        | 拒绝 E_NOT_OK | 禁止（SWS_CANIF_00489） | **允许**（SWS_CANIF_00489） |
+ *          | TX_OFFLINE_ACTIVE | 本工程未启用模拟确认，按 TX_OFFLINE 拒绝 | 禁止（真实总线不应存在该模式的确认） | **允许**（SWS_CANIF_00137） |
+ *          | ONLINE            | 允许 | 允许（SWS_CANIF_00075） | 允许（SWS_CANIF_00075） |
+ *
+ *          @note 模式切换时已在 TX 池里的帧会被清空（SWS_CANIF_00073 / 00489
+ *                要求 clear transmit buffers）；在途总线帧的晚到确认按新模式的
+ *                矩阵丢弃，上层靠自身超时（CanTp N_As/N_Cr、PduR 确认管理）恢复。
+ *
  * @note  发送/接收回调（`txConfirm` / `rxInd`）来自配置表，CanIf 不关心上层是谁；
  *        PDU 编号与回调的对应关系全部在 `CanIf_Cfg.c`。
  *
  * @author  binbina
- * @version V2.0.0
+ * @version V2.1.0
  *
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
  * |--------|------------|---------|----------|
  * | V2.0.0 | 2026-12-09 | binbina | 重写：行为保持、修复 TX 池条件编译、补齐 4 个回调与 2 个查询 API |
+ * | V2.1.0 | 2026-12-11 | binbina | P7-H7：RX indication / TX confirmation 按 PDU 模式门控（SWS_CANIF_00073/00489） |
  */
 
 #include "CanIf.h"
@@ -120,6 +135,15 @@ static void CanIf_RxDispatch(const Can_HwType *mailbox, const PduInfoType *pdu)
 	DET_VALIDATE(mailbox->ControllerId < CANIF_CONFIG->numOfCtrls,
 	             0xFF, CANIF_E_PARAM_POINTER, return);
 
+	/* @SWS_CANIF_00073：切到 CANIF_OFFLINE 的通道禁止调用上层接收指示回调；
+	 * CANIF_TX_OFFLINE / CANIF_TX_OFFLINE_ACTIVE 只关发送，接收保持
+	 * （@SWS_CANIF_00489 / @SWS_CANIF_00137）。检查放在分发汇聚点，
+	 * 同时覆盖"同步分发"和"进 RX 池后模式才切到 OFFLINE"两条路径。 */
+	if (CANIF_OFFLINE == CANIF_CONFIG->CtrlContexts[mailbox->ControllerId].PduMode)
+	{
+		return;
+	}
+
 	config = &CANIF_CONFIG->CtrlConfigs[mailbox->ControllerId];
 	canId = mailbox->CanId & CAN_CANID_MASK;
 
@@ -200,6 +224,10 @@ static Std_ReturnType CanIf_TransmitOne(PduIdType txPduId, const PduInfoType *pd
 
 	txPdu = &CANIF_CONFIG->txPdus[txPduId];
 	context = &CANIF_CONFIG->CtrlContexts[txPdu->ControllerId];
+	/* @SWS_CANIF_00073 / @SWS_CANIF_00489：OFFLINE 与 TX_OFFLINE 禁止把发送请求
+	 * 转给 CanDrv，返回 E_NOT_OK 给上层。TX_OFFLINE_ACTIVE 的"模拟发送"按
+	 * @SWS_CANIF_00072 需要 CanIfTxOfflineActiveSupport=TRUE；本工程没有该配置，
+	 * 按 TX_OFFLINE 处理（不发送、不产生确认），接收路径不受影响。 */
 	if (CANIF_ONLINE != context->PduMode)
 	{
 		return E_NOT_OK;
@@ -381,7 +409,10 @@ Std_ReturnType CanIf_SetPduMode(uint8_t controllerId,
 #if CANIF_TX_PACKET_POOL_SIZE > 0
 	if (CANIF_ONLINE != pduModeRequest)
 	{
-		/* 离线后丢弃已在队列里的帧，避免上线瞬间发旧数据 */
+		/* @SWS_CANIF_00073 / @SWS_CANIF_00489：切离 ONLINE 必须清空 CanIf 的
+		 * 发送缓冲，避免上线瞬间把旧帧发出去。清空只动"还没交给 CanDrv"的帧；
+		 * 已经在硬件里的帧无法撤回，其晚到确认由 CanIf_TxConfirmation() 按
+		 * 新模式丢弃（见那里的说明）。 */
 		EnterCritical();
 		STAILQ_INIT(&s_txPackets);
 		mp_init(&s_txPool, (uint8_t *)&s_txSlots, sizeof(CanIf_TxPacketType),
@@ -389,6 +420,10 @@ Std_ReturnType CanIf_SetPduMode(uint8_t controllerId,
 		ExitCritical();
 	}
 #endif
+
+	/* RX 池里的帧不在这里清：切到 OFFLINE 时由分发前的模式检查丢弃，
+	 * 切到 TX_OFFLINE/TX_OFFLINE_ACTIVE 时接收仍应放行（@SWS_CANIF_00489/00137），
+	 * 排队中的帧正好继续上报。这保证"模式切换瞬间"不会把仍在接收的通道误关。 */
 
 	return E_OK;
 }
@@ -461,6 +496,22 @@ void CanIf_TxConfirmation(PduIdType txPduId)
 	             CANIF_E_PARAM_LPDU, return);
 
 	txPdu = &CANIF_CONFIG->txPdus[txPduId];
+
+	/* @SWS_CANIF_00073 / @SWS_CANIF_00489：OFFLINE 与 TX_OFFLINE 通道禁止调用
+	 * 上层发送确认回调。切模式前已经交给硬件的帧可能在总线上继续发出、之后才
+	 * 产生确认，这里同样丢弃 —— 这是 SWS 的明确要求，不能为了"让上层不卡死"
+	 * 而补报确认。上层的恢复靠自身超时（CanTp 的 N_As/N_Cr、PduR 的确认管理），
+	 * 超时到点会按传输失败收尾，不会永久等待。
+	 *
+	 * TX_OFFLINE_ACTIVE 的确认按 @SWS_CANIF_00072 应在 CanIf_Transmit() 内同步
+	 * 模拟，不经过本回调；本工程没有启用 CanIfTxOfflineActiveSupport（无可配的
+	 * CanIfTxOfflineActiveSupport 参数，模式按 TX_OFFLINE 处理，CanIf_Transmit
+	 * 返回 E_NOT_OK、不产生确认），因此真实总线上的该模式晚到确认也一律丢弃。 */
+	if (CANIF_ONLINE != CANIF_CONFIG->CtrlContexts[txPdu->ControllerId].PduMode)
+	{
+		return;
+	}
+
 	if (NULL != txPdu->txConfirm)
 	{
 		txPdu->txConfirm(txPdu->txPduId, E_OK);
@@ -478,6 +529,15 @@ void CanIf_RxIndication(const Can_HwType *mailbox, const PduInfoType *pdu)
 	DET_VALIDATE(NULL != CANIF_CONFIG, 0x14, CANIF_E_UNINIT, return);
 	DET_VALIDATE((NULL != mailbox) && (NULL != pdu) && (NULL != pdu->SduDataPtr),
 	             0x14, CANIF_E_PARAM_POINTER, return);
+
+	/* @SWS_CANIF_00073：OFFLINE 通道不向上层指示接收。
+	 * 这里先挡一次，避免离线帧占用 RX 池；CanIf_RxDispatch() 里还有一次，
+	 * 用于覆盖"入池之后模式才切到 OFFLINE"的窗口。 */
+	if ((mailbox->ControllerId < CANIF_CONFIG->numOfCtrls) &&
+	    (CANIF_OFFLINE == CANIF_CONFIG->CtrlContexts[mailbox->ControllerId].PduMode))
+	{
+		return;
+	}
 
 #ifdef CANIF_USE_RX_CALLOUT
 	if (E_OK != CanIf_UserRxCallout(mailbox, pdu))
