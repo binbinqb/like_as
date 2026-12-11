@@ -11,9 +11,9 @@
 | F-01 CanSM 窗口函数自调用 | P1 | **已修** | `CanSM_ServicePduModeRepair` 误调用自身，改为 `CanSM_EnsurePduMode` + 前向声明；复验：干净构建无 unused 警告、`busoff_recover 2 循环 8/8`、`m2 39/39`、`m3 18/18`、静态 15/15 | P7-H0（本次提交） |
 | F-02 Com 短帧长度检查依赖 DET | P1 | **已修（H1）** | `Com_RxIndication` 长度检查改为无条件（DET 只上报）；新增 `test_com_short`（不定义 USE_DET）8 断言；`com_pack`(DET 开) 与 `com_short`(DET 关) 双配置；台架 m10 22/22、m2 39/39、m23 通过 | P7-H1 |
 | F-03 Com 接收中断与主循环解包并发 | P1 | 待修（H2，需设计） | 短临界区取一致快照（帧缓冲+更新位），区外解包；Host 构造受控交错（两组帧值），记录最长关中断时间；不改变信号 API | P7-H2 |
-| F-04 NvM/Dem 受理后清脏 | P1 | 待修（H3） | 在途块 + 修改代次跟踪，最终写成功才清对应代次；fake 后端增加“受理成功、最终失败”模式；补测再次 WriteAll 与等待期同块再改；保留异步受理 API | P7-H3 |
+| F-04 NvM/Dem 受理后清脏 | P1 | **已修（H3）** | 在途块 + 修改代次跟踪：受理只登记在途、保持脏；引擎排空且块状态 OK、在途代次 == 当前代次才清脏；失败/等待期再改保留脏，下一次 `WriteAll` 重投；Dem 同原则（NvM 最终成功才清）并保留重试。Host `test_nvm` 108→132 断言全通过；独立 gcc 编 `NvM.c`/`Dem.c` 通过；证据见 §6.1 | P7-H3 |
 | F-05 增量发布沿用旧对象 | P2 | 待修（H4） | 把 reproducible 模式/epoch 纳入编译依赖或独立构建目录；验收：普通构建切固定 epoch 后四镜像与归档 SAME | P7-H4 |
-| F-06 CanTp STmin 0xF1–0xF9 解为 0 | P2 | 随 R1 修 | 按 ISO 映射保留值/亚毫秒（保证下限，不用 0），Host 覆盖 0、0x7F、0xF1、0xF9、保留值；低分辨率时基向上取整并复核吞吐/超时余量 | P7-R1 |
+| F-06 CanTp STmin 0xF1–0xF9 解为 0 | P2 | **已修（R1）** | 按 ISO 解码 0x00–0x7F=ms、0xF1–0xF9=100–900us、保留值按 0x7F=127ms；按 Fast 实际周期（本工程 10 ms）向上取整成拍数、保证下限。Host `cantp` 覆盖 0/5ms/0xF1/0xF9/0x7F/保留值 0x80/0xF0/0xFA/0xFF（450 断言全绿）；`tool.py drift` 16/16、静态 15/15 | P7-R1 |
 | F-07 三份 .ld 的 CVA 版权未登记 | P2 | **已修（H5）** | `THIRD_PARTY_NOTICES.md` CVA 位置清单补 `app/linker/*.ld`、`boot/linker/*.ld`；license_check 仍只查 AS 标记的口径已在文档说明 | P7-H5 |
 | F-08 a4 检查可能改写现场 | P2 | 待修（H6） | `a4_gen_check` 在临时副本生成/比较，原树只读；预置漂移验证“返回非零且原文件哈希不变”；保留退出码契约 | P7-H6 |
 
@@ -47,19 +47,19 @@
 
 | ID | 结论 | 验收要点 |
 |---|---|---|
-| INT-01 Boot 缺 CanTp Fast 调度 | 进 R1 | Boot 主循环补 Fast 调用（与 App 调度组合一致）；Boot 配置验证一次暂时忙恢复 + 非零 STmin 多帧 |
-| CanTp 持续忙无限续 N_As | 进 R1 | 等待预算从首次受理起算；持续拒后仅一次失败确认、下一笔可受理；缓存帧不重复取数 |
-| WAIT_FC/CF_GAP 旧超时抢跑 | 进 R1 | 状态切换时取消旧截止并装新截止；CTS 临界点用序贯用例验证 |
-| STmin 亚毫秒/时基 | 进 R1（F-06） | 保证下限、按实际调度时间；0/5ms/0xF1/0xF9/保留值覆盖 |
-| FC 发送确认失败处理 | 进 R1 | 失败确认按方向中止、只通知一次 |
+| INT-01 Boot 缺 CanTp Fast 调度 | **已修（R1）** | `boot/src/main.c` 在 10 ms 节拍里补 `CanTp_MainFunction_Fast()`，与 App 的 Main+Fast 组合一致；`CANTP_CFG_FAST_FUNCTION_PERIOD=10` 与真实节拍一致。证据：三镜像 rc=0、Boot 刷写链 `uds_flash --verify`（见 R1 交付记录） |
+| CanTp 持续忙无限续 N_As | **已修（R1）** | `CanTp_Transmit` 受理时装 N_As 预算，CAN_BUSY 重试不重装；预算耗尽只回一次 `E_NOT_OK`、清缓存回 IDLE、下一笔可受理。Host `cantp` O 组断言（含"只一次""再受理"） |
+| WAIT_FC/CF_GAP 旧超时抢跑 | **已修（R1）** | 状态切换取消旧截止再装新截止；CF_GAP 只由 STmin 推进。Host `cantp` P 组：N_Bs 剩 1 拍收到 CTS 后下一次 Main 不中止、CF_GAP 期间 Main 不改 STmin 倒计时 |
+| STmin 亚毫秒/时基 | **已修（R1，F-06）** | 见分诊表 F-06；Host `cantp` Q 组逐编码校验拍数与到期时刻 |
+| FC 发送确认失败处理 | **已修（R1）** | FC 的 `TxConfirmation` 失败→中止接收会话并只通知一次；从未受理的 WAIT 会话静默放弃。Host `cantp` Q 组断言 `lastResult=ERR_FC`、不继续等 CF |
 | Dcm 非 owner 回调清状态（DM-5） | 进 R2 | 非 owner 仅拒绝；双通道/交错回调用例 |
 
 ### 5.2 另立热修（与 CanTp/Dcm 重构解耦，按 P1 优先）
 
 | ID | 级别 | 处置 |
 |---|---|---|
-| CanIf OFFLINE 未隔离 RX/TX 回调 | P1 | H7：按各 PDU 模式门控 RX indication/TX confirmation，保留 TX_OFFLINE 收能力；台架模式矩阵 |
-| NvM/Dem 受理后清脏（DM-1，同 F-04） | P1 | H3（已排期） |
+| CanIf OFFLINE 未隔离 RX/TX 回调 | P1 | **已修（H7）**：OFFLINE 禁止向上层调用 RX indication 与 TX confirmation，TX_OFFLINE/TX_OFFLINE_ACTIVE 保留接收；SWS 条款/模式矩阵/验证见 §6.2；台架 m2/m3/m23 待 R1 释放台架后执行 | H7 |
+| NvM/Dem 受理后清脏（DM-1，同 F-04） | P1 | **已修（H3）**，与 F-04 同一提交；证据见 §6.1 | H3 |
 | CanTp FC 失败/Dcm 其余（DM-3/DM-6） | P2 | 排期或登记 |
 | SYS-01 Port_Refresh / SYS-02 Dio 组 | P1（接口复用，当前无业务调用） | H8：最小 Host 用例 + 修复（Dio 组掩码先掩后移；Port 刷新排除可变方向） |
 | SYS-03 EcuM 单 user / SYS-04 Can 中断嵌套 / SYS-05 Det 并发 | P2 | 登记：当前单用户/单调用者/串行断言，复用前需补边界校验 |
@@ -72,4 +72,153 @@
 R1 验收必须包含第二轮评审的 CanTp 条目（持续忙预算/Boot Fast/旧超时/STmin/FC 确认）；
 其余 P1 走 H3/H7/H8 独立提交；P2 登记，不阻塞 CanTp/Dcm 重构。评审报告为只读外部输入，
 其“未上板/未穷举”边界与我们的台架证据互补。
+
+## 6. P7 热修 H3 / H7 执行记录（2026-12-11）
+
+> 约束：R1 的 CanTp 重构代理独占 ARM 构建/刷写/台架，本批热修未运行
+> `tools/build/build.py`、J-Link、COM4 与台架脚本；编译验证全部用独立 gcc
+> 输出到 `build/h3h7/`（未跟踪），或 `-fsyntax-only`。未 commit/push。
+
+### 6.1 H3：NvM/Dem 受理后清脏（F-04 / DM-1）
+
+**根因**：`NvM.c` 在 `NvM_WriteBlock()` / `WriteAll` 投递成功时立即清脏，
+`Dem.c:574` 在 `NvM_WriteBlock()` 返回 `E_OK` 时清 `s_dirty`。厂商引擎是异步的
+（`Nvm_Write()` 只入队，FEE 写/回读在后续 `NvM_MainFunction()` 推进），
+受理后失败会让该块再也不会被 `WriteAll` 选中，RAM 最新数据掉电丢失。
+
+**改动文件与逻辑**：
+
+- `src/infras/memory/NvM/NvM.c`
+  - 新增每块 `NvM_Generation[]`（RAM 修改代次）与 `NvM_InFlightGen[]` +
+    `NvM_InFlightMask`（已受理写的代次快照）；
+  - `NvM_WriteBlock()`：受理后 `代次+1`、登记在途并**保持脏**，不再直接清脏；
+  - `NvM_WriteAll()`：每投递一块只登记在途，不清脏；游标“投一个、等一个”与
+    “受理失败游标不前进”语义保持不变；
+  - 新增 `NvM_UpdateCompletedWrites()`，在 `NvM_MainFunction()` 顶部、WriteAll
+    推进之前调用：`NvM_PortIsBusy()==false`（队列已排空）后读
+    `NvM_PortBlockState()` 最终状态——OK 且 `在途代次==当前代次` 才清脏；
+    OK 但代次不等（等待期再改）或失败（NOT_OK/INTEGRITY_FAILED/ERROR）保留脏与代次；
+  - `NvM_Port.h`、`NvM.h`、`NvM_Cfg.c`、vendor 源码均未改；`NvM_GetErrorStatus()`/
+    `NvM_GetStatus()`/`NvM_GetBlockDataPtrAndLength()` 契约不变。
+  - `NvM_JobEnd/JobErrorNotification()` 在本栈无人调用（`NvM_Cfg.c` 给引擎的
+    notification 传 NULL），完成判定改用“引擎空闲 + 块最终状态”轮询，语义等价。
+- `src/infras/diagnostic/Dem/Dem.c`
+  - 新增 `s_writePending`（已提交等结果）、`s_generation`/`s_submitGen`；
+  - `Dem_MainFunction()` 改为三段：空闲且无在等 → 提交（只置 `s_writePending`，
+    不清脏）；引擎忙 → 等；空闲且在等 → 用 `NvM_GetErrorStatus()` 最终结果判定，
+    `NVM_REQ_OK` 且提交后无新修改才清 `s_dirty`；失败/再改保留并下一拍重投；
+  - 未引入不存在的回调（Dem 侧没有可用的 NvM 完成回调）。
+
+**Host 断言（前/后）**：`test_nvm.c` 原 **108 passed / 0 failed**；扩展 fake 后端为
+“同步成功 / 受理后异步成功 / 受理后异步失败”三种模式，新增用例
+I（受理成功、最终失败：脏保留 + 下一次 `WriteAll` 重投 + 成功清脏不再重投）与
+J（在途期间同块再修改：旧写成功后不清新修改，下一次 `WriteAll` 重投新内容），
+现 **132 passed / 0 failed**（新增 24 条，原 108 条全部保留）。
+
+**独立编译/运行**（未使用 `tools/host/host_build.py`）：
+
+```text
+gcc -std=c99 -Wall -Wextra -DUSE_DET \
+  -Isrc/infras/memory/NvM/include -Isrc/infras/memory/NvM \
+  -Isrc/infras/memory/MemIf/include -Isrc/infras/system/Det/include \
+  -Isrc/infras/common/include -Isrc/platform/include -Iproject/cvm0146_evb/config \
+  src/platform/host/test/test_nvm.c src/infras/memory/NvM/NvM.c \
+  -o build/h3h7/nvm_test.exe   # exit 0
+build/h3h7/nvm_test.exe        # -- nvm: 132 passed, 0 failed
+```
+
+`gcc -fsyntax-only` 单编 `NvM.c`、`Dem.c` 均 exit 0（`Dem_StorePassed` 的
+unused-parameter 为既有警告）。另用 `build/h3h7/test_dem.c`（未跟踪的独立验证程序，
+真编 `Dem.c` + NvM 四个 API 的 stub）验证 Dem 脏标志时序：**10 passed / 0 failed**
+（最终成功才清；失败后下一拍重投；提交后写完成前又修改则保留并重投）。
+
+**未验证项 / 残余风险**：
+
+- 厂商引擎的 immediate-write 失败会走 `NVM_WRITEFSM_NORMAL` 回退（把数据写回
+  RAM 块并把外部状态置 OK），此时轮询无法区分“真落盘”和“仅回写 RAM”。这是
+  vendor 内部路径，本批不改 vendor；若该路径在台架上被观察到，需要在
+  `NvM_Port` 增加“本次作业结果”查询（会动 `NvM_Port.h` 接口，留待评审）。
+- Dem 持续失败时每 10 ms 重试一次（无退避），依赖 FEE 底层对持续擦写失败的自保护；
+  台架掉电/FEE 错误注入未验证。
+- `NvM_GetStatus()` 未把“包装层在途但引擎刚排空”的那一拍计入 BUSY；此时脏位仍由
+  包装层保留、`WriteAll` 会重投，功能安全上无损，但若上层用“IDLE 即全部落盘”做
+  更严格断言，需在台架确认下电时序。
+
+### 6.2 H7：CanIf OFFLINE / TX_OFFLINE 回调隔离（第二轮评审 P1）
+
+**SWS 依据**（本地 `doc/AUTOSAR-CP_R25-11官方资料/AUTOSAR_CP_SWS_CANInterface.pdf`，
+pypdf 提取）：
+
+| 条款 | 页码 | 要求 |
+|------|------|------|
+| SWS_CANIF_00137 | 79 | `CanIf_PduModeType`：OFFLINE=收发全关；TX_OFFLINE=只关发送、接收使能；TX_OFFLINE_ACTIVE=发送离线模拟、接收使能；ONLINE=全开 |
+| SWS_CANIF_00073 | 59 | 切到 OFFLINE：拒绝 `CanIf_Transmit`、清发送缓冲、**禁止**上层 RX indication 与 TX confirmation 回调 |
+| SWS_CANIF_00489 | 60 | 切到 TX_OFFLINE：拒绝发送、清发送缓冲、**禁止** TX confirmation、**使能** RX indication |
+| SWS_CANIF_00075 | 60–61 | 切到 ONLINE：使能发送、RX indication、TX confirmation |
+| SWS_CANIF_00072 | 61 | TX_OFFLINE_ACTIVE 的“模拟发送成功”需 `CanIfTxOfflineActiveSupport=TRUE`，在 `CanIf_Transmit()` 内同步调确认 |
+| SWS_CANIF_00864 | 59 | 初始化时所有通道进入 OFFLINE |
+
+**模式矩阵（本工程实现）**：
+
+| PDU 模式 | ① 发送请求 | ② 向上层 TX confirmation | ③ 向上层 RX indication |
+|----------|-----------|--------------------------|------------------------|
+| OFFLINE | 拒绝 `E_NOT_OK` | 丢弃 | 丢弃 |
+| TX_OFFLINE | 拒绝 `E_NOT_OK` | 丢弃 | **允许** |
+| TX_OFFLINE_ACTIVE | 按 TX_OFFLINE 拒绝（未启用模拟发送配置） | 丢弃（真实总线不该有该模式确认） | **允许** |
+| ONLINE | 允许 | 上报 | 允许 |
+
+**改动文件与逻辑**：`src/infras/communication/CanIf/CanIf.c`（未改 `CanIf.h` 公共
+API/配置 ABI，未改 `CanIf_Cfg.c/h`）：
+
+- `CanIf_RxDispatch()`：模式为 `CANIF_OFFLINE` 时直接返回，不调 `rxInd`；该函数是
+  同步分发与 RX 池分发的唯一汇聚点，因此也覆盖“入池后模式才切 OFFLINE”的窗口；
+- `CanIf_RxIndication()`：校验后、入池/回调前提前丢弃 OFFLINE 通道的帧（避免占用
+  RX 池），TX_OFFLINE/TX_OFFLINE_ACTIVE 不受影响；
+- `CanIf_TxConfirmation()`：仅 `CANIF_ONLINE` 允许上报 `txConfirm`；OFFLINE
+  （SWS_CANIF_00073）与 TX_OFFLINE（SWS_CANIF_00489）丢弃。**在途 TX 的晚到确认
+  策略**：切模式前已交给硬件的帧可能仍发出、之后才产生确认，同样丢弃；上层恢复
+  依赖自身超时（CanTp N_As/N_Cr、PduR 确认管理），不补报确认，避免与 SWS 冲突；
+- `CanIf_SetPduMode()`：切离 ONLINE 时清 TX 池（SWS_CANIF_00073/00489 的
+  “clear transmit buffers”，原实现保留）；RX 池不清——OFFLINE 时由分发检查丢弃，
+  TX_OFFLINE/TX_OFFLINE_ACTIVE 时接收仍应放行；补注释说明策略；
+- `CanIf_TransmitOne()` 的模式判断保持“仅 ONLINE 受理”，TX_OFFLINE_ACTIVE 按
+  TX_OFFLINE 处理并注释 SWS_CANIF_00072 的配置前提。
+
+**独立编译/行为验证**（无硬件，未用 `tools/build/build.py`）：
+
+- `gcc -std=c99 -Wall -Wextra -fsyntax-only` 编 `CanIf.c`（App 配置，无 `USE_CANSM`）
+  与 Boot 配置（`-DUSE_CANSM -DUSE_DET`）均 exit 0；仅既有 unused-parameter 警告；
+  真实项目配置 `project/cvm0146_evb/config/CanIf_Cfg.c` 同样 `-fsyntax-only` exit 0；
+- `build/h3h7/test_canif.c`（未跟踪的独立验证程序）：真实 `CanIf.c` + fake 配置
+  + stub Can 驱动，池大小 0（同步路径）**35 passed / 0 failed**；
+  `-DCANIF_RX_PACKET_POOL_SIZE=2 -DCANIF_TX_PACKET_POOL_SIZE=2`（排队路径，链接
+  `mempool.c`）**43 passed / 0 failed**。覆盖：四模式矩阵、TX_OFFLINE 仍收、
+  在途 TX 晚到确认丢弃、切 OFFLINE 后 RX 池帧丢弃、切 OFFLINE 清 TX 池不补发旧帧、
+  DET 参数错误（`USE_DET` 下）。
+
+**台架待验证项（R1 释放台架后执行，必须回归）**：
+
+1. **m2 pdu offline/online**：`can offline` / `can online` 后，RX 是否按矩阵停/开；
+   OFFLINE 期间 TX 拒绝，TX_OFFLINE 期间仍能收；
+2. **can_restart / BusOff 恢复**：bus-off → CanSM 置 TX_OFFLINE → 恢复 ONLINE；
+   重点看 CanTp 在途发送的确认被丢弃后，N_As/N_Cr 超时是否按预期收尾、恢复后
+   能否正常重发（不能被误判为永久卡死）；
+3. **m3 诊断**：0x7E0/0x7E8 在 OFFLINE/ONLINE 切换时的收发与确认；
+4. **m23 全量回归**：确认无新增超时/丢帧；对照 `git status --short` 无 CanIf 配置改动。
+
+**风险 / 影响面**：TX confirmation 的丢弃只发生在非 ONLINE 模式，属 SWS 要求；
+若上层（CanTp、PduR Com、CanNm）在 TX_OFFLINE 期间依赖确认推进，会观察到超时而非
+假确认——这是正确的失败路径，但台架必须确认其能恢复。RX 丢弃仅发生在 OFFLINE
+（默认初始化态、Shell `can offline`），因此 M2 的 pdu offline/online 用例结果会
+“变正确”而非回归。另：SWS_CANIF_00865/00866（SetControllerMode SLEEP/STOPPED、
+BusOff 时由 CanIf 自动改 PDU 模式）不在本次范围，当前由 CanSM 显式设置 PDU 模式，
+登记为后续项。
+
+
+**R1 落地（2026-12-11）**：§5.1 的 5 条 CanTp 条目与 F-06 已全部修复，证据见
+[CanTp与Dcm重构方案（CVA参考）.md](../设计评审/CanTp与Dcm重构方案（CVA参考）.md)
+的“R1 落地记录”：CanTp 内核重构（持续忙预算/超时边界/STmin 时基/长度与容量校验/
+BUSY→WAIT/FC 失败确认/`USE_CANTP_CRITICAL` 真实开关）、Boot 补 Fast 调度、
+Host `cantp` 450 断言全绿、静态 15/15、`tool.py drift` 16/16、三镜像构建与台架/刷写链路验收。
+DM-5 仍在 R2。
 
