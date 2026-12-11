@@ -77,7 +77,8 @@ R1 验收必须包含第二轮评审的 CanTp 条目（持续忙预算/Boot Fast
 
 > 约束：R1 的 CanTp 重构代理独占 ARM 构建/刷写/台架，本批热修未运行
 > `tools/build/build.py`、J-Link、COM4 与台架脚本；编译验证全部用独立 gcc
-> 输出到 `build/h3h7/`（未跟踪），或 `-fsyntax-only`。未 commit/push。
+> 输出到 `build/h3h7/`（未跟踪），或 `-fsyntax-only`。两项验证程序后来已转正
+> 进 `src/platform/host/test/` 与 host_build（见 §6.3）。
 
 ### 6.1 H3：NvM/Dem 受理后清脏（F-04 / DM-1）
 
@@ -128,9 +129,10 @@ build/h3h7/nvm_test.exe        # -- nvm: 132 passed, 0 failed
 ```
 
 `gcc -fsyntax-only` 单编 `NvM.c`、`Dem.c` 均 exit 0（`Dem_StorePassed` 的
-unused-parameter 为既有警告）。另用 `build/h3h7/test_dem.c`（未跟踪的独立验证程序，
-真编 `Dem.c` + NvM 四个 API 的 stub）验证 Dem 脏标志时序：**10 passed / 0 failed**
-（最终成功才清；失败后下一拍重投；提交后写完成前又修改则保留并重投）。
+unused-parameter 为既有警告，已在收尾时显式忽略）。Dem 脏标志时序的独立验证
+（真编 `Dem.c` + NvM 四个 API 的 stub，**10 passed / 0 failed**：最终成功才清；
+失败后下一拍重投；提交后写完成前又修改则保留并重投）已转正为
+`src/platform/host/test/test_dem.c`，由 host_build 的 `dem` 套件执行，见 §6.3。
 
 **未验证项 / 残余风险**：
 
@@ -189,12 +191,12 @@ API/配置 ABI，未改 `CanIf_Cfg.c/h`）：
 - `gcc -std=c99 -Wall -Wextra -fsyntax-only` 编 `CanIf.c`（App 配置，无 `USE_CANSM`）
   与 Boot 配置（`-DUSE_CANSM -DUSE_DET`）均 exit 0；仅既有 unused-parameter 警告；
   真实项目配置 `project/cvm0146_evb/config/CanIf_Cfg.c` 同样 `-fsyntax-only` exit 0；
-- `build/h3h7/test_canif.c`（未跟踪的独立验证程序）：真实 `CanIf.c` + fake 配置
+- `src/platform/host/test/test_canif.c`（已转正进 host_build）：真实 `CanIf.c` + fake 配置
   + stub Can 驱动，池大小 0（同步路径）**35 passed / 0 failed**；
   `-DCANIF_RX_PACKET_POOL_SIZE=2 -DCANIF_TX_PACKET_POOL_SIZE=2`（排队路径，链接
   `mempool.c`）**43 passed / 0 failed**。覆盖：四模式矩阵、TX_OFFLINE 仍收、
   在途 TX 晚到确认丢弃、切 OFFLINE 后 RX 池帧丢弃、切 OFFLINE 清 TX 池不补发旧帧、
-  DET 参数错误（`USE_DET` 下）。
+  DET 参数错误（`USE_DET` 下）。套件名 `canif` / `canif_pool`，证据见 §6.3。
 
 **台架待验证项（R1 释放台架后执行，必须回归）**：
 
@@ -221,4 +223,20 @@ BusOff 时由 CanIf 自动改 PDU 模式）不在本次范围，当前由 CanSM 
 BUSY→WAIT/FC 失败确认/`USE_CANTP_CRITICAL` 真实开关）、Boot 补 Fast 调度、
 Host `cantp` 450 断言全绿、静态 15/15、`tool.py drift` 16/16、三镜像构建与台架/刷写链路验收。
 DM-5 已在 R2 闭环（Dcm 四个 PduR 回调加临界区 + SID 快照）；另在 R2 台架发现并修复“长挂起 S3 未暂停导致 Boot 刷写中途退出”的回归。
+
+### 6.3 证据转正与收尾（2026-12-11）
+
+- **H7 CanIf 用例转正**：`build/h3h7/test_canif.c` → `src/platform/host/test/test_canif.c`，
+  纳入 `tools/host/host_build.py` 的 `canif`（池 0，35 断言）与 `canif_pool`
+  （RX/TX 池各 2，43 断言，链接 `mempool.c`）两个套件；两个套件都带 `-DUSE_DET`。
+- **H3 Dem 用例转正**：`build/h3h7/test_dem.c` → `src/platform/host/test/test_dem.c`，
+  新增 `dem` 套件（10 断言，真编 `Dem.c` + NvM stub）。
+- **告警清理**：`CanAc.c` 补 `<string.h>`；`CanSM_ControllerModeIndication` 用循环索引
+  判定控制器存在，删掉只在 DET 打开时才被使用的 `found`；`ComM_NoComRequestPending`
+  删除未用 `ret`；`Dem_StorePassed` 显式忽略 `channel`；`Dcm.c` 的两个主函数原型
+  已在 R2 并入 `Dcm_Priv.h`。干净构建剩余 vendor `fee_sector.h` 布尔自增（App/Boot）
+  与 SDK `flexcan_drv.c` 未初始化告警（Boot）两条，登记不改。
+- **验证**：host **20/20**、静态 15/15、App/AppB/Boot/no-shell rc=0；干净构建自有代码 0 告警。
+- **roadmap 退役**：删除 `doc/roadmap.json` 与 `doc/like_as_development_roadmap.html`；
+  历史验收记录与设计评审中的旧引用按“历史快照不追改”保留。
 
