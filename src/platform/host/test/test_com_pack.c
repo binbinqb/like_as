@@ -926,6 +926,7 @@ static void Phase_UpdateBitTx(void)
 	Check("Fast 重试成功 → 更新位被清", 0u == (s_updBuf[1] & 0x80u));
 	CheckEq("Fast 重试成功 → bTxRetry = FALSE", (uint32_t)FALSE,
 	        (uint32_t)s_txUpdCtx.bTxRetry);
+	CheckEq("Fast 重试成功 → timer 重装为 CycleTime(4)", 4u, s_txUpdCtx.timer);
 	Com_MainFunction_Fast();
 	CheckEq("无待重试时 Fast 不再调 PduR", 1, s_pduCalls);
 

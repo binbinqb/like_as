@@ -1163,6 +1163,10 @@ void Com_MainFunctionTx(void)
 				if (E_OK == ret)
 				{
 					ipdu->txConfig->context->timer = ipdu->txConfig->CycleTime;
+#ifdef COM_USE_MAIN_FAST
+					/* 周期路径已把这一帧发出去，别再让 Fast 用同一缓冲重发一次 */
+					ipdu->txConfig->context->bTxRetry = FALSE;
+#endif
 #ifdef COM_USE_SIGNAL_UPDATE_BIT
 					comTxClearUpdateBit(ipdu);
 #endif
@@ -1209,6 +1213,9 @@ static void Com_MainFunctionTxFast(void)
 #ifdef COM_USE_SIGNAL_UPDATE_BIT
 			comTxClearUpdateBit(ipdu);
 #endif
+			/* 重试成功即视作本周期已发送：重装周期定时器，避免周期路径
+			 * 在同一拍/下一拍用同一 Com 缓冲再发一帧（计数器未变 → 重复帧）。 */
+			ipdu->txConfig->context->timer = ipdu->txConfig->CycleTime;
 			ipdu->txConfig->context->bTxRetry = FALSE;
 		}
 	}
