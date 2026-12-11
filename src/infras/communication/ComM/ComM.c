@@ -190,7 +190,6 @@ static void ComM_NoComNoPending(NetworkHandleType channel)
 static void ComM_NoComRequestPending(NetworkHandleType channel)
 {
 	ComM_ChannelContextType *context = &COMM_CFG->channelContexts[channel];
-	Std_ReturnType ret;
 	ComM_ModeType mode = COMM_NO_COMMUNICATION;
 	uint8_t action;
 

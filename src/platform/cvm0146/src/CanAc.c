@@ -46,6 +46,8 @@
 #include "CanIf.h"
 #include "CanIf_Can.h"   /* CanAc 上行：RxIndication / TxConfirmation / ControllerBusOff */
 
+#include <string.h>      /* memset / memcpy：邮箱配置清零与帧数据拷贝 */
+
 /* ============================ [ 常量 ] ============================ */
 
 /** @brief 位时序采样跳宽：相对位时间 0.01% 单位 */

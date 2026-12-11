@@ -681,14 +681,12 @@ void CanSM_ControllerModeIndication(uint8_t controllerId,
                                     Can_ControllerStateType controllerMode)
 {
 	uint8_t index;
-	boolean found = FALSE;
 
 	DET_VALIDATE(NULL != CANSM_CFG, 0x07, CANSM_E_UNINIT, return);
 	for (index = 0u; index < CANSM_CFG->numOfNetworks; index++)
 	{
 		if (CANSM_CFG->networks[index].ControllerId == controllerId)
 		{
-			found = TRUE;
 			CANSM_CFG->contexts[index].controllerMode = controllerMode;
 			if (CAN_CS_STARTED == controllerMode)
 			{
@@ -700,7 +698,7 @@ void CanSM_ControllerModeIndication(uint8_t controllerId,
 			break;
 		}
 	}
-	DET_VALIDATE(TRUE == found, 0x07, CANSM_E_PARAM_CONTROLLER, return);
+	DET_VALIDATE(index < CANSM_CFG->numOfNetworks, 0x07, CANSM_E_PARAM_CONTROLLER, return);
 }
 
 void CanSM_TxTimeoutException(NetworkHandleType channel)

@@ -261,6 +261,7 @@ static void Dem_StorePassed(uint8_t channel)
 {
 	Dem_DtcRecordType *rec;
 
+	(void)channel;   /* 当前单事件实现不区分通道；保留签名与 AUTOSAR 事件回调一致 */
 	rec = Dem_Find(DEM_CFG_DTC_CAN_BUSOFF);
 	if (rec == NULL) {
 		return;
