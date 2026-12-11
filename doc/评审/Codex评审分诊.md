@@ -37,3 +37,39 @@
 
 每完成一项，在本表更新“结论/验收证据/提交号”；P7 结束时在 P7 验收文档汇总
 “Codex 发现闭环表”，未闭环项必须写明原因与风险。
+
+## 5. 第二轮：Infras 专项评审（快照 83afe2e，2026-12-11）
+
+> 输入：[Infras代码评审报告_83afe2e.md](Infras代码评审报告_83afe2e.md)（Verdict: REQUEST_CHANGES）
+> 范围：`src/infras/` 188 跟踪文件；未上板。以下按“进 P7/R1 / 另立热修 / 接受登记”处置。
+
+### 5.1 进 R1（CanTp，全部为 P1/P2 且与本次重构直接相关）
+
+| ID | 结论 | 验收要点 |
+|---|---|---|
+| INT-01 Boot 缺 CanTp Fast 调度 | 进 R1 | Boot 主循环补 Fast 调用（与 App 调度组合一致）；Boot 配置验证一次暂时忙恢复 + 非零 STmin 多帧 |
+| CanTp 持续忙无限续 N_As | 进 R1 | 等待预算从首次受理起算；持续拒后仅一次失败确认、下一笔可受理；缓存帧不重复取数 |
+| WAIT_FC/CF_GAP 旧超时抢跑 | 进 R1 | 状态切换时取消旧截止并装新截止；CTS 临界点用序贯用例验证 |
+| STmin 亚毫秒/时基 | 进 R1（F-06） | 保证下限、按实际调度时间；0/5ms/0xF1/0xF9/保留值覆盖 |
+| FC 发送确认失败处理 | 进 R1 | 失败确认按方向中止、只通知一次 |
+| Dcm 非 owner 回调清状态（DM-5） | 进 R2 | 非 owner 仅拒绝；双通道/交错回调用例 |
+
+### 5.2 另立热修（与 CanTp/Dcm 重构解耦，按 P1 优先）
+
+| ID | 级别 | 处置 |
+|---|---|---|
+| CanIf OFFLINE 未隔离 RX/TX 回调 | P1 | H7：按各 PDU 模式门控 RX indication/TX confirmation，保留 TX_OFFLINE 收能力；台架模式矩阵 |
+| NvM/Dem 受理后清脏（DM-1，同 F-04） | P1 | H3（已排期） |
+| CanTp FC 失败/Dcm 其余（DM-3/DM-6） | P2 | 排期或登记 |
+| SYS-01 Port_Refresh / SYS-02 Dio 组 | P1（接口复用，当前无业务调用） | H8：最小 Host 用例 + 修复（Dio 组掩码先掩后移；Port 刷新排除可变方向） |
+| SYS-03 EcuM 单 user / SYS-04 Can 中断嵌套 / SYS-05 Det 并发 | P2 | 登记：当前单用户/单调用者/串行断言，复用前需补边界校验 |
+| CanNm 短帧 CBV / TriggerTransmit 容量 | P2 | H8/H9 排期 |
+| DM-2..DM-4 NvM 边界/厂商队列 | P2 | 登记，扩展配置前处理 |
+| Host build 依赖 Board 生成物 | P2（文档） | 在 README 标明先跑一次构建；作为交付说明 |
+
+### 5.3 结论
+
+R1 验收必须包含第二轮评审的 CanTp 条目（持续忙预算/Boot Fast/旧超时/STmin/FC 确认）；
+其余 P1 走 H3/H7/H8 独立提交；P2 登记，不阻塞 CanTp/Dcm 重构。评审报告为只读外部输入，
+其“未上板/未穷举”边界与我们的台架证据互补。
+
