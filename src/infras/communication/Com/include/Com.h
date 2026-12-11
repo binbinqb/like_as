@@ -93,6 +93,19 @@ Com_StatusType Com_GetStatus(void);
 Std_ReturnType Com_SendSignal(Com_SignalIdType signalId, const void *signalDataPtr);
 Std_ReturnType Com_SendDynSignal(Com_SignalIdType signalId, const void *signalDataPtr,
                                  uint16_t length);
+/**
+ * @brief Read the latest value of one signal from its I-Pdu buffer.
+ * @param[in]  signalId      Signal array index.
+ * @param[out] signalDataPtr Caller result buffer; must not overlap the signal's
+ *                           I-Pdu buffer.
+ * @return E_OK / E_NOT_OK (update bit not set, parameter out of range, raw signal
+ *         length larger than its I-Pdu, or unsupported endianness).
+ * @note Snapshot consistency covers a single call only: the signal update bit and
+ *       this signal's bytes are taken from the same received frame. Reading several
+ *       signals of one frame through separate calls is not guaranteed to return the
+ *       same frame, and a caller buffer that overlaps the I-Pdu buffer is outside
+ *       the guarantee.
+ */
 Std_ReturnType Com_ReceiveSignal(Com_SignalIdType signalId, void *signalDataPtr);
 Std_ReturnType Com_ReceiveDynSignal(Com_SignalIdType signalId, void *signalDataPtr,
                                     uint16_t *length);

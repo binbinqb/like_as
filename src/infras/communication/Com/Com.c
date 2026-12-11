@@ -289,7 +289,7 @@ static Std_ReturnType comGetSignalValue(const Com_SignalConfigType *signal, uint
  *
  *          - 数值信号：拷到栈快照（≤9 B），解锁后按位换算，关中断上限是一次小 memcpy；
  *          - UINT8N/OPAQUE：直接拷到调用方缓冲，长度由信号自身决定（不设 9 B 上限），
- *            保持旧行为。
+ *            保持旧行为；进入临界区前校验 `BitSize>>3` 不超过所属 IPdu 的 `length`。
  *
  *          一致性的边界是**单次调用**：同一帧的多个信号分多次读，不保证跨调用同帧。
  *
@@ -298,7 +298,8 @@ static Std_ReturnType comGetSignalValue(const Com_SignalConfigType *signal, uint
  *                            （与旧实现 `ptr+(BitPosition>>3)` 语义一致）。
  *                            UINT8N/OPAQUE 忽略 `BitPosition`，按字节对齐。
  * @param[out] signalDataPtr 调用方结果缓冲（不得与 IPdu 缓冲重叠）
- * @return E_OK / E_NOT_OK（更新位未置、参数越界或字节序不支持）
+ * @return E_OK / E_NOT_OK（更新位未置、参数越界、raw 长度超过所属 IPdu
+ *         或字节序不支持）
  */
 static Std_ReturnType comReceiveSignal(const Com_SignalConfigType *signal, void *signalDataPtr)
 {
@@ -313,6 +314,22 @@ static Std_ReturnType comReceiveSignal(const Com_SignalConfigType *signal, void 
 	firstBit = (uint16_t)(signal->BitPosition & 0x07u);
 	baseByte = (uint16_t)(signal->BitPosition >> 3);
 	rawCopy = ((COM_UINT8N == signal->type) || (COM_OPAQUE == signal->Endianness)) ? TRUE : FALSE;
+
+	/* raw 拷贝长度只由配置约束；一旦 BitSize 与所属 IPdu 长度错位，会写穿调用方缓冲。
+	 * 校验必须在进入临界区之前，失败路径也不在锁内 return。短路求值保证 PduId
+	 * 越界时不会解引用 IPduConfigs。 */
+	if (TRUE == rawCopy)
+	{
+		if ((signal->PduId >= COM_CONFIG->numOfIPdus) ||
+		    ((uint16_t)(signal->BitSize >> 3u) >
+		     COM_CONFIG->IPduConfigs[signal->PduId].length))
+		{
+#ifdef USE_DET
+			(void)Det_ReportError((uint16_t)DET_THIS_MODULE_ID, 0u, 0x0Bu, COM_E_PARAM);
+#endif
+			return E_NOT_OK;
+		}
+	}
 
 	/* 防呆：即使后续 byteCount 算错，解包读到的也是确定值而不是栈残留 */
 	(void)memset(snapshot, 0, sizeof(snapshot));
@@ -695,8 +712,17 @@ Std_ReturnType Com_ReceiveSignalGroup(Com_SignalGroupIdType signalGroupId)
 	signal = &COM_CONFIG->SignalConfigs[signalGroupId];
 	DET_VALIDATE(COM_UINT8N == signal->type, 0x0Eu, COM_E_PARAM, return E_NOT_OK);
 
-	/* 项目未配置信号组；将来启用时需与 comReceiveSignal 一样加短临界区 */
-	(void)memcpy((void *)signal->initPtr, signal->ptr, (size_t)(signal->BitSize >> 3));
+	/* 项目未配置信号组；API 要可复用：shadow ← IPdu 的拷贝与 comReceiveSignal 一样
+	 * 放进短临界区，避免 ISR 整帧覆盖中途取到撕裂数据（锁内只做 memcpy）。 */
+	{
+		void *const shadow = (void *)signal->initPtr;
+		const void *const source = signal->ptr;
+		const size_t length = (size_t)(signal->BitSize >> 3);
+
+		EnterCritical();
+		(void)memcpy(shadow, source, length);
+		ExitCritical();
+	}
 	return E_OK;
 }
 

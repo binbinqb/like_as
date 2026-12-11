@@ -10,7 +10,8 @@
  *          - 入口投递：快照尚未取，读到的必须是新帧；
  *          - 若去掉临界区（hook 不再触发）、去掉快照（直接读原缓冲），
  *            或把更新位读/清挪到锁外，用例必红。
- *          覆盖：小端/大端跨字节、更新位一次性、OPAQUE 10 字节（原始拷贝不设上限）。
+ *          覆盖：小端/大端跨字节、更新位一次性、OPAQUE 10 字节（原始拷贝不设上限）、
+ *          raw 信号长度超过 IPdu 时拒绝（含 PduId 越界）、信号组接收在锁内拷贝。
  *
  * @author  binbina
  * @version V1.0.0
@@ -110,16 +111,23 @@ void Std_ExitCritical(imask_t mask)
 #define TST_IPDU_RX    ((PduIdType)0u)
 #define TST_IPDU_UPD   ((PduIdType)1u)
 #define TST_IPDU_OPQ   ((PduIdType)2u)
+#define TST_IPDU_RAW   ((PduIdType)3u)
 #define TST_SIG_LE16   ((Com_SignalIdType)0u)
 #define TST_SIG_BE16   ((Com_SignalIdType)1u)
 #define TST_SIG_UPD    ((Com_SignalIdType)2u)
 #define TST_SIG_OPQ8   ((Com_SignalIdType)3u)
 #define TST_SIG_OPQ80  ((Com_SignalIdType)4u)
 #define TST_SIG_ABS    ((Com_SignalIdType)5u)
+#define TST_SIG_RAWOV  ((Com_SignalIdType)6u)
+#define TST_SIG_BADPDU ((Com_SignalIdType)7u)
 
 static uint8_t s_rxBuf[8];
 static uint8_t s_updBuf[2];
 static uint8_t s_opqBuf[10];
+/* IPdu 声明 2 B，缓冲留 3 B：修复前读路径会整段拷 3 B，用例因此只断言返回值，
+ * 不靠越界读制造崩溃。 */
+static uint8_t s_rawBuf[3];
+static uint8_t s_groupShadow[10];
 static const uint8_t s_initZero[10] = { 0u };
 
 static Com_GlobalContextType   s_globalCtx;
@@ -142,7 +150,7 @@ static const Com_IPduRxConfigType s_rx1Cfg =
 
 /* LE16 从 bit4 起跨字节；BE16 从 bit7（字节 0 的 MSB）起；UPD 用 bit7 做更新位；
  * ABS 用绝对位号 12（ptr 指向 PDU 起点），钉住 ptr+(BitPosition>>3) 兼容路径。 */
-static const Com_SignalConfigType s_signals[6] =
+static const Com_SignalConfigType s_signals[8] =
 {
 	[TST_SIG_LE16] = {
 		.ptr = s_rxBuf, .initPtr = &s_initZero[0],
@@ -170,7 +178,7 @@ static const Com_SignalConfigType s_signals[6] =
 	},
 	/* OPAQUE 走锁内原始拷贝：8 位钉分支，80 位（10 B）钉"不设 9 B 上限"。 */
 	[TST_SIG_OPQ8] = {
-		.ptr = &s_updBuf[1], .initPtr = &s_initZero[0],
+		.ptr = &s_updBuf[1], .initPtr = &s_groupShadow[0],
 		.HandleId = TST_SIG_OPQ8, .PduId = TST_IPDU_UPD,
 		.BitPosition = 0u, .BitSize = 8u, .UpdateBit = COM_UPDATE_BIT_NOT_USED,
 		.type = COM_UINT8N, .Endianness = COM_OPAQUE, .isGroupSignal = FALSE,
@@ -181,6 +189,20 @@ static const Com_SignalConfigType s_signals[6] =
 		.BitPosition = 0u, .BitSize = 80u, .UpdateBit = COM_UPDATE_BIT_NOT_USED,
 		.type = COM_UINT8N, .Endianness = COM_OPAQUE, .isGroupSignal = FALSE,
 	},
+	/* raw 长度防御：IPdu 只有 2 B，信号要拷 3 B；BADPDU 的 PduId 越界，
+	 * 钉"先判下标再解引用 IPduConfigs"的短路分支。 */
+	[TST_SIG_RAWOV] = {
+		.ptr = s_rawBuf, .initPtr = &s_initZero[0],
+		.HandleId = TST_SIG_RAWOV, .PduId = TST_IPDU_RAW,
+		.BitPosition = 0u, .BitSize = 24u, .UpdateBit = COM_UPDATE_BIT_NOT_USED,
+		.type = COM_UINT8N, .Endianness = COM_OPAQUE, .isGroupSignal = FALSE,
+	},
+	[TST_SIG_BADPDU] = {
+		.ptr = s_rawBuf, .initPtr = &s_initZero[0],
+		.HandleId = TST_SIG_BADPDU, .PduId = (PduIdType)(TST_IPDU_RAW + 9u),
+		.BitPosition = 0u, .BitSize = 8u, .UpdateBit = COM_UPDATE_BIT_NOT_USED,
+		.type = COM_UINT8N, .Endianness = COM_OPAQUE, .isGroupSignal = FALSE,
+	},
 };
 
 static const Com_SignalConfigType *s_rx0Signals[3] =
@@ -189,8 +211,9 @@ static const Com_SignalConfigType *s_rx0Signals[3] =
 };
 static const Com_SignalConfigType *s_updSignals[2] = { &s_signals[TST_SIG_UPD], &s_signals[TST_SIG_OPQ8] };
 static const Com_SignalConfigType *s_opqSignals[1] = { &s_signals[TST_SIG_OPQ80] };
+static const Com_SignalConfigType *s_rawSignals[1] = { &s_signals[TST_SIG_RAWOV] };
 
-static const Com_IPduConfigType s_ipdus[3] =
+static const Com_IPduConfigType s_ipdus[4] =
 {
 	[TST_IPDU_RX] = {
 		.ptr = s_rxBuf, .dynLen = NULL, .signals = s_rx0Signals,
@@ -207,6 +230,11 @@ static const Com_IPduConfigType s_ipdus[3] =
 		.rxConfig = &s_rx1Cfg, .txConfig = NULL,
 		.GroupRefMask = 1u, .length = 10u, .numOfSignals = 1u,
 	},
+	[TST_IPDU_RAW] = {
+		.ptr = s_rawBuf, .dynLen = NULL, .signals = s_rawSignals,
+		.rxConfig = &s_rx1Cfg, .txConfig = NULL,
+		.GroupRefMask = 1u, .length = 2u, .numOfSignals = 1u,
+	},
 };
 
 const Com_ConfigType Com_Config =
@@ -214,8 +242,8 @@ const Com_ConfigType Com_Config =
 	.IPduConfigs = s_ipdus,
 	.SignalConfigs = s_signals,
 	.context = &s_globalCtx,
-	.numOfIPdus = 3u,
-	.numOfSignals = 6u,
+	.numOfIPdus = 4u,
+	.numOfSignals = 8u,
 	.numOfGroups = 1u,
 };
 
@@ -244,6 +272,8 @@ static void ResetAll(void)
 	(void)memset(s_rxBuf, 0, sizeof(s_rxBuf));
 	(void)memset(s_updBuf, 0, sizeof(s_updBuf));
 	(void)memset(s_opqBuf, 0, sizeof(s_opqBuf));
+	(void)memset(s_rawBuf, 0, sizeof(s_rawBuf));
+	(void)memset(s_groupShadow, 0, sizeof(s_groupShadow));
 	s_hookMode = HOOK_NONE;
 	s_hookFired = FALSE;
 	s_pendingPdu = 0u;
@@ -432,6 +462,50 @@ static void Test_OpaqueLongCopy(void)
 	}
 }
 
+/** @brief raw 信号长度超过所属 IPdu：必须 E_NOT_OK，且校验在进入临界区之前 */
+static void Test_RawLengthDefense(void)
+{
+	static const uint8_t shortFrame[2] = { 0x01u, 0x02u };
+	uint8_t out[3];
+	uint8_t byte = 0u;
+
+	(void)printf("-- raw 长度防御：BitSize 超出 IPdu 长度 --\n");
+
+	ResetAll();
+	(void)memset(out, 0xEE, sizeof(out));
+	/* IPdu 声明 2 B 且 dynLen 为 NULL：comGetMinimumLength 返回 length，2 B 帧会被接收；
+	 * 于是 3 B 的 raw 信号只能在 Com_ReceiveSignal 处被拦住。 */
+	Deliver(TST_IPDU_RAW, shortFrame, 2u);
+	CheckEq("2 B 短帧按 length 接收（最小长度不拦）", 0x0102u,
+	        ((uint32_t)s_rawBuf[0] << 8) | (uint32_t)s_rawBuf[1]);
+	CheckEq("raw 3 B > IPdu 2 B：返回 E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)Com_ReceiveSignal(TST_SIG_RAWOV, out));
+	CheckEq("拒绝路径不进入临界区（校验在锁前）", 0u, (uint32_t)s_enterCount);
+	CheckEq("拒绝路径不写调用方缓冲", 0xEEEEEEu,
+	        ((uint32_t)out[0] << 16) | ((uint32_t)out[1] << 8) | (uint32_t)out[2]);
+
+	CheckEq("PduId 越界：返回 E_NOT_OK（先判下标再解引用）", (uint32_t)E_NOT_OK,
+	        (uint32_t)Com_ReceiveSignal(TST_SIG_BADPDU, &byte));
+	CheckEq("PduId 越界同样不进临界区", 0u, (uint32_t)s_enterCount);
+}
+
+/** @brief 信号组接收：shadow 拷贝在临界区内（项目未配置组，API 保持可复用） */
+static void Test_SignalGroupReceive(void)
+{
+	(void)printf("-- 信号组接收：shadow 拷贝在锁内 --\n");
+
+	/* 组 API 的类型门控是 DET_VALIDATE；本套件不定义 USE_DET，故只走合法组信号，
+	 * 用 enter/exit 计数钉住"拷贝必须在临界区内"。 */
+	ResetAll();
+	Deliver(TST_IPDU_UPD, s_updA, 2u);
+	(void)memset(s_groupShadow, 0, sizeof(s_groupShadow));
+	CheckEq("组信号拷贝返回 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Com_ReceiveSignalGroup(TST_SIG_OPQ8));
+	CheckEq("shadow 拿到 IPdu 字节 0xAA", 0xAAu, (uint32_t)s_groupShadow[0]);
+	CheckEq("shadow ← IPdu 拷贝进了一次临界区", 1u, (uint32_t)s_enterCount);
+	CheckEq("临界区成对退出", 1u, (uint32_t)s_exitCount);
+}
+
 int main(void)
 {
 	(void)printf("== Com 接收快照一致性（Host）==\n");
@@ -444,6 +518,8 @@ int main(void)
 	Test_UpdateBitInsideLock();
 	Test_OpaqueSnapshot();
 	Test_OpaqueLongCopy();
+	Test_RawLengthDefense();
+	Test_SignalGroupReceive();
 
 	(void)printf("-- com_snapshot: %d passed, %d failed\n", s_pass, s_fail);
 	return (0 == s_fail) ? 0 : 1;
