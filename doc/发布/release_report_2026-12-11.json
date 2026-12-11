@@ -1,0 +1,76 @@
+{
+  "schema": "likeas.release_build/1",
+  "tool": "tools/build/release_build.py",
+  "generated_at": "2026-12-11T16:19:55+08:00",
+  "mode": "build",
+  "project": "cvm0146_evb",
+  "reproducible": true,
+  "source_date_epoch": 0,
+  "clean": true,
+  "jobs": null,
+  "git": {
+    "head": "a9bd725e5549e53ebe3c1d09a8d4c5a1423d5db7",
+    "branch": "HEAD",
+    "subject": "docs: R3 验收、Com TX 重复帧修复与 payload 更新",
+    "dirty": false
+  },
+  "environment": {
+    "python": "3.12.10",
+    "cmake": "cmake version 4.2.3",
+    "ninja": "1.11.1",
+    "arm_gcc": "arm-none-eabi-gcc.exe (GNU Arm Embedded Toolchain 10.3-2021.10) 10.3.1 20210824 (release)"
+  },
+  "commands": [
+    "python -B tools/build/build.py --project cvm0146_evb --app App --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app AppB --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app AppB --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --profile no-shell --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app App --profile no-shell --reproducible --source-date-epoch 0",
+    "python -B tools/build/build.py --project cvm0146_evb --app Boot --reproducible --source-date-epoch 0 --clean",
+    "python -B tools/build/build.py --project cvm0146_evb --app Boot --reproducible --source-date-epoch 0"
+  ],
+  "images": [
+    {
+      "name": "App",
+      "image": "App",
+      "profile": null,
+      "path": "project/cvm0146_evb/app/build/app_a/firmware/App.s19",
+      "sha256": "eae0ed2759f1ea592c9afc5c1a7ffc8cba1e295dfa03cf8c5ea1f0f30d84e700",
+      "payload_bytes": 255376,
+      "records": 7983
+    },
+    {
+      "name": "AppB",
+      "image": "AppB",
+      "profile": null,
+      "path": "project/cvm0146_evb/app/build/app_b/firmware/AppB.s19",
+      "sha256": "3b26ee7177b15a3826fd7b9e5586e28681bff696f69a904cddd6204c33fefa78",
+      "payload_bytes": 255376,
+      "records": 7983
+    },
+    {
+      "name": "App-no-shell",
+      "image": "App",
+      "profile": "no-shell",
+      "path": "project/cvm0146_evb/app/build/app_a-no-shell/firmware/App.s19",
+      "sha256": "450290430dcfebff3ee157f80320a2d4c773649c3e90f6965117dcc7c4af41cc",
+      "payload_bytes": 209464,
+      "records": 6547
+    },
+    {
+      "name": "Boot",
+      "image": "Boot",
+      "profile": null,
+      "path": "project/cvm0146_evb/boot/build/firmware/Boot.s19",
+      "sha256": "6f9b622408cb9806607d4beaf4eaf7b5a470df78b546a05f06a8ed0fd4c4cca4",
+      "payload_bytes": 54148,
+      "records": 1694
+    }
+  ],
+  "result": {
+    "same": null,
+    "compared": false,
+    "mismatches": []
+  }
+}

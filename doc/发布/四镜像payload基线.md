@@ -1,4 +1,4 @@
-# 四镜像 payload 基线（P6 最终，2026-12-10）
+# 四镜像 payload 基线（P7 收口，2026-12-11）
 
 > 用途：发布前对照、发布复验的 payload 基准。机器可读副本
 > [四镜像payload基线.json](四镜像payload基线.json)，可直接交给
@@ -12,24 +12,27 @@
 - 工具：`tools/checks/s19_payload_hash.py`，输出 sha256、payload 字节数、记录数；
 - 一致：sha256、payload 字节数、记录数**三项都相同**才算 SAME。
 
-## 2. 归档基线（P6 最终，release_build.py --twice 两轮清理重建一致）
+## 2. 归档基线（P7 收口，release_build.py --clean 单轮；此前 --twice 两轮同值）
 
 | 镜像 | build.py 参数 | payload 字节 | 记录数 | payload sha256（剔除 S0） |
 |---|---|---|---|---|
-| App | --app=App | 251248 | 7854 | `b67d35392e9369c90a425c5b2fd5c24bbc05cffbc0f6e69fc191408f3f533a84` |
-| AppB | --app=AppB | 251248 | 7854 | `c0f5d00e17656cd4b31ec331482f083d392afe98cb48deb7b08081c350114ee2` |
-| App-no-shell | --app=App --profile=no-shell | 204912 | 6405 | `4d4e30bb1d6d0eb6e21027c8bda4374dd4bf90d814cf9977a872cd61f909a557` |
-| Boot | --app=Boot | 51916 | 1625 | `b3f7adf2ebfe8e51d35a20eab5d387362e4d07eb8890f617759ec9ae4db42007` |
+| App | --app=App | 255376 | 7983 | `eae0ed2759f1ea592c9afc5c1a7ffc8cba1e295dfa03cf8c5ea1f0f30d84e700` |
+| AppB | --app=AppB | 255376 | 7983 | `3b26ee7177b15a3826fd7b9e5586e28681bff696f69a904cddd6204c33fefa78` |
+| App-no-shell | --app=App --profile=no-shell | 209464 | 6547 | `450290430dcfebff3ee157f80320a2d4c773649c3e90f6965117dcc7c4af41cc` |
+| Boot | --app=Boot | 54148 | 1694 | `6f9b622408cb9806607d4beaf4eaf7b5a470df78b546a05f06a8ed0fd4c4cca4` |
 
 构建条件：
 
-- `HEAD = fe7c60c`（P6 最终：CanSM 修复窗口收敛，m2 手动 pdu offline 不再被覆盖）；
+- `HEAD = a9bd725`（P7 收口：Com 快照/发送重试修复、H4/H8、CanAc 注释）；
+- 基线报告在 **干净 worktree** 中生成（`dirty=false`），避免工作树里 CanAc 平台重构的
+  未提交改动混入；该重构落地后需要重跑并更新本基线；
 - `SOURCE_DATE_EPOCH = 0`（`build.py --reproducible`，GCC 据此固定 `__DATE__/__TIME__`）；
-- 两轮均为"清理后重建"，两轮 payload 哈希相同；
-- 同批验证：`full_suite --twice` 两遍 20/20 一致（总 1402.6 s）。
+- 归档报告：[release_report_2026-12-11.json](release_report_2026-12-11.json)；
+- 同批验证：四镜像 `--twice --clean` 两轮 SAME（修复前 payload 255,352 / 255,352 /
+  209,440 / 54,148）；Com TX 重试修复后 `com_retry` 10/10、`m10` 22/22、
+  `full_suite` 第 1 遍 20/20；
 - F-05 起构建模式/epoch 还以 `LIKEAS_REPRODUCIBLE` / `LIKEAS_SOURCE_DATE_EPOCH`
-  编译宏参与命令行（用于触发增量重编）；宏不被源码引用，不进入 payload，
-  源码不变时本基线仍可直接对照。
+  编译宏参与命令行（用于触发增量重编）；宏不被源码引用，不进入 payload。
 
 ## 3. 一键验收
 
