@@ -105,6 +105,8 @@ static CanIf_PduModeType CanSM_TargetPduMode(const CanSM_ChannelContextType *con
  *       请求的通信模式；窗口结束后，`can pdu offline/online` 等外部控制
  *       应当被尊重，不能被周期任务反复覆盖。
  */
+static void CanSM_EnsurePduMode(NetworkHandleType network);
+
 static void CanSM_ServicePduModeRepair(NetworkHandleType network)
 {
 	CanSM_ChannelContextType *context = CanSM_Context(network);
@@ -112,7 +114,7 @@ static void CanSM_ServicePduModeRepair(NetworkHandleType network)
 	if (context->pduModeRepairTimer > 0u)
 	{
 		context->pduModeRepairTimer--;
-		CanSM_ServicePduModeRepair(network);
+		CanSM_EnsurePduMode(network);
 	}
 }
 
