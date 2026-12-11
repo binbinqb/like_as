@@ -12,7 +12,7 @@
 | F-02 Com 短帧长度检查依赖 DET | P1 | **已修（H1）** | `Com_RxIndication` 长度检查改为无条件（DET 只上报）；新增 `test_com_short`（不定义 USE_DET）8 断言；`com_pack`(DET 开) 与 `com_short`(DET 关) 双配置；台架 m10 22/22、m2 39/39、m23 通过 | P7-H1 |
 | F-03 Com 接收中断与主循环解包并发 | P1 | **已修（H2）** | `comReceiveSignal` 在 `EnterCritical/ExitCritical` 内读更新位：数值信号拷 ≤9 B 栈快照、UINT8N/OPAQUE 锁内直拷调用方缓冲，解锁后再换算；Host `test_com_snapshot` 23 断言在临界区入口/出口投递另一帧，钉"不拼两帧"，覆盖更新位、绝对位号、OPAQUE 10 B；关中断上界 = 一次小 memcpy + 少量位操作，目标板实测留 R3 | P7-H2 |
 | F-04 NvM/Dem 受理后清脏 | P1 | **已修（H3）** | 在途块 + 修改代次跟踪：受理只登记在途、保持脏；引擎排空且块状态 OK、在途代次 == 当前代次才清脏；失败/等待期再改保留脏，下一次 `WriteAll` 重投；Dem 同原则（NvM 最终成功才清）并保留重试。Host `test_nvm` 108→132 断言全通过；独立 gcc 编 `NvM.c`/`Dem.c` 通过；证据见 §6.1 | P7-H3 |
-| F-05 增量发布沿用旧对象 | P2 | 待修（H4） | 把 reproducible 模式/epoch 纳入编译依赖或独立构建目录；验收：普通构建切固定 epoch 后四镜像与归档 SAME | P7-H4 |
+| F-05 增量发布沿用旧对象 | P2 | **已修（H4）** | 模式与 epoch 改成 `LIKEAS_REPRODUCIBLE` / `LIKEAS_SOURCE_DATE_EPOCH` 编译宏进入命令行，切换即重编；App 实测 dev 164→rep 164→rep 0→dev 164 编；`release_build --twice`（不带 clean）第一轮全重编、两轮 SAME 由 R3 复核 | P7-H4 |
 | F-06 CanTp STmin 0xF1–0xF9 解为 0 | P2 | **已修（R1）** | 按 ISO 解码 0x00–0x7F=ms、0xF1–0xF9=100–900us、保留值按 0x7F=127ms；按 Fast 实际周期（本工程 10 ms）向上取整成拍数、保证下限。Host `cantp` 覆盖 0/5ms/0xF1/0xF9/0x7F/保留值 0x80/0xF0/0xFA/0xFF（450 断言全绿）；`tool.py drift` 16/16、静态 15/15 | P7-R1 |
 | F-07 三份 .ld 的 CVA 版权未登记 | P2 | **已修（H5）** | `THIRD_PARTY_NOTICES.md` CVA 位置清单补 `app/linker/*.ld`、`boot/linker/*.ld`；license_check 仍只查 AS 标记的口径已在文档说明 | P7-H5 |
 | F-08 a4 检查可能改写现场 | P2 | **已修（H6）** | 生成链改在 `tools/`+`project/` 的临时沙箱执行，原树只读；`--self-test` 预置漂移→C1 判红且副本哈希不变；独立审计比对 14 个产物的 sha256+size+mtime，运行前后全同 | P7-H6 |
@@ -61,7 +61,7 @@
 | CanIf OFFLINE 未隔离 RX/TX 回调 | P1 | **已修（H7）**：OFFLINE 禁止向上层调用 RX indication 与 TX confirmation，TX_OFFLINE/TX_OFFLINE_ACTIVE 保留接收；SWS 条款/模式矩阵/验证见 §6.2；台架 m2/m3/m23 待 R1 释放台架后执行 | H7 |
 | NvM/Dem 受理后清脏（DM-1，同 F-04） | P1 | **已修（H3）**，与 F-04 同一提交；证据见 §6.1 | H3 |
 | CanTp FC 失败/Dcm 其余（DM-3/DM-6） | P2 | 排期或登记 |
-| SYS-01 Port_Refresh / SYS-02 Dio 组 | P1（接口复用，当前无业务调用） | H8：最小 Host 用例 + 修复（Dio 组掩码先掩后移；Port 刷新排除可变方向） |
+| SYS-01 Port_Refresh / SYS-02 Dio 组 | P1（接口复用，当前无业务调用） | **已修（H8）**：Dio 组读"先掩后移"、组写只写组内通道；平台新增 `PortAc_SetPinDirection`（只写 MUX/方向），刷新保持运行期输出电平并排除运行期改向脚。Host `port_dio` 85 断言，HEAD 版同一用例 55/30 红。遗留：组内多位非原子、DET 关闭时组参数不校验、`Port_SetPinMode` 仍整脚初始化（无调用者） |
 | SYS-03 EcuM 单 user / SYS-04 Can 中断嵌套 / SYS-05 Det 并发 | P2 | 登记：当前单用户/单调用者/串行断言，复用前需补边界校验 |
 | CanNm 短帧 CBV / TriggerTransmit 容量 | P2 | H8/H9 排期 |
 | DM-2..DM-4 NvM 边界/厂商队列 | P2 | 登记，扩展配置前处理 |
@@ -246,14 +246,83 @@ DM-5 已在 R2 闭环（Dcm 四个 PduR 回调加临界区 + SID 快照）；另
   `EnterCritical/ExitCritical`：数值信号拷 ≤9 B 栈快照、解锁后换算；UINT8N/OPAQUE
   在锁内直拷调用方缓冲（不设 9 B 上限）。`Com_RxIndication` 的 ISR 侧写入不再需要加锁，
   读侧关中断上界从"整个解包"降到"一次小 memcpy + 位操作"。
-  Host 新增 `com_snapshot` 套件（23 断言）：用可注入的临界区 stub 在入口/出口投递另一帧，
-  覆盖小端/大端跨字节、绝对位号（BitPosition=12）、更新位一次性、OPAQUE 8/80 位；
+  Host 新增 `com_snapshot` 套件（P3 后 33 断言）：用可注入的临界区 stub 在入口/出口投递另一帧，
+  覆盖小端/大端跨字节、绝对位号（BitPosition=12）、更新位一次性、OPAQUE 8/80 位、
+  raw 超长防御与信号组加锁；
   变异测试确认"删快照""删临界区""更新位在锁外读/清""锁内 return 跳过退出"
   "raw 拷贝出锁""raw 恢复 9 B 上限"都会变红。
 - **H6 a4 沙箱**：`a4_gen_check.py` 在 `tools/`+`project/<name>/` 的临时副本里连跑两遍
   生成，原树只读；`--self-test` 在副本里预置漂移，要求 C1 判红且该文件哈希不变。
   独立审计比对 14 个产物的 sha256+size+mtime，5 次运行前后全同；同时修掉脚本自身
   `__pycache__` 写入与 `ignore_patterns("build")` 误排 `tools/build/` 两处残留。
-- **验证**：host **21/21**（com_snapshot 23）、静态 15/15（a4 6 项）、四镜像 rc=0 且零告警；
-  `a4 --self-test` 退出 0。
+- **验证**：host **22/22**（com_snapshot 33、port_dio 85）、静态 15/15（a4 6 项）、
+  四镜像 rc=0 且零告警；`a4 --self-test` 退出 0。
 
+### 6.5 H4 / H8 / Com P3 收尾（2026-12-11）
+
+- **H4 增量发布**：`build.py` 把 `LIKEAS_REPRODUCIBLE` / `LIKEAS_SOURCE_DATE_EPOCH`
+  作为 CMake cache 变量传入，`likeas_image.cmake` 再落成编译宏；模式或 epoch 变化
+  即改变命令行，Ninja 自动重编。App 实测 dev→rep→rep→dev 的编译数
+  164→164→0→164；两个宏不被源码引用，payload 口径不变。
+- **H8 Port/Dio**：Dio 组读改为"先与 mask 再右移"，组写按组内通道逐位写、组外不读不写；
+  平台补 `PortAc_SetPinDirection`（只写 MUX/方向、不碰 PDOR），
+  `Port_SetPinDirection`/`RefreshPortDirection` 改走它，刷新保持运行期输出电平，
+  运行期改向脚按 SWS_Port_00061 排除（运行期位图，无配置 ABI 变更）。
+  Host `port_dio` 85 断言；HEAD 版 Port/Dio 同一用例 55/30 红。
+  遗留：组内多位非原子、DET 关闭时组参数不校验、`Port_SetPinMode` 仍整脚初始化。
+- **Com P3**：raw 拷贝前校验 `BitSize>>3` 不超过所属 IPdu 长度；信号组拷贝加短临界区；
+  `Com.h` 写明"只保证单次调用内同帧"。`com_snapshot` 增至 33 断言，
+  删防御/删锁都能变红。
+- **验证**：host 22/22、静态 15/15、App/Boot/no-shell rc=0（仅 vendor/SDK 两条既有告警）。
+
+### 6.6 R3 验收记录（2026-12-11）
+
+> 基线 `7716715`；四镜像以 `--reproducible --source-date-epoch 0` 构建；台架 COM4 + Kvaser 双通道。
+
+**构建与 payload**
+
+| 检查 | 结果 |
+|---|---|
+| 开发构建后直接 `release_build --twice`（无 `--clean`） | 第一轮四镜像全重编，第二轮清理重建，四行 SAME（H4 判据） |
+| `release_build --twice --clean` | 四行 SAME，rc=0 |
+| payload（Com TX 修复前） | App 255,352 B、AppB 255,352 B、App-no-shell 209,440 B、Boot 54,148 B（P6 基线 251,248 / 251,248 / 204,912 / 51,916） |
+
+**台架**
+
+| 项 | 结果 |
+|---|---|
+| `full_suite --twice` | 第 1 遍 19 PASS / 1 FAIL，第 2 遍 20 PASS；唯一不一致是 `com_retry` |
+| `com_retry_check` 单独重跑 5 次 | 5/5 PASS（R5 min=1，max 22–24） |
+| 重复帧定位 | 追踪显示是 `can ctrl start` 后约 10.5 ms 的第二帧同 cnt（首帧 47 才是停用前旧值）；机制见 §6.7，不是队列旧帧 |
+| `uds_flash --verify`（AppB→slot B、App→slot A） | 两次均 verify OK；复位后 boot 分别跳 B/A |
+| `boot_accept` | **SKIP（环境受限）**：脚本硬编码 J-Link 路径且依赖 IAR CSpyBat，本机未安装；刷写链已由 `uds_flash --verify` 覆盖 |
+| H2 延迟实测（`mem clear` + 10 s 窗口，3 次） | 空闲 tick late max 0 µs、bsw max 586 µs；CAN1 100 ms 报文 + 每秒 ~10 次 `com sig` 负载下 tick late max **73 µs**、bsw max 694 µs（判据 ≤500 µs） |
+
+**当时结论**：R3 暂记条件通过。`com_retry` 的首遍失败随后定位到 Com TX 重试路径
+（不是台架陷阱），修复与复验见 §6.7；在修复前不宣称"两遍全绿"。
+
+
+### 6.7 Com TX 重复帧修复与 R3 复验（2026-12-11）
+
+**根因**（`Com.c`）：周期路径 `Com_MainFunctionTx` 发送成功后没有清 `bTxRetry`；
+Fast 重试 `Com_MainFunctionTxFast` 成功后又没有重装周期 `timer`。两条路径只要
+在相邻两拍先后发送同一 Com 缓冲，计数器（100 ms 才更新）不变 → 总线上同 cnt 重复帧。
+R3 中 `com_retry` R5 偶发 `min=0`，追踪 10 次复现 4 次，重复帧总在 `can ctrl start`
+后约 10.5 ms。
+
+**修复**：周期路径成功时清 `bTxRetry`；Fast 重试成功时重装 `CycleTime` 并清 `bTxRetry`。
+Host `com_pack` 补“Fast 重试成功 → timer 重装”断言（195 条）。
+
+**复验（按改动范围）**
+
+| 项 | 结果 |
+|---|---|
+| host | 22/22（com_pack 195、com_snapshot 33、port_dio 85） |
+| `com_retry_check` 连续 10 次 | **10/10 PASS**（R5 min=1，max 21–24；修复前 4/10 复现重复帧） |
+| `m10_check` | **22/22**（0x200/0x500 周期、心跳、NM、诊断回归） |
+| `full_suite` 修复后第 1 遍 | **20/20 PASS**（704.3 s）；第 2 遍按精简验证原则未跑完 |
+| 四镜像 payload（修复后） | App 255,376 B、AppB 255,376 B、App-no-shell 209,464 B、Boot 54,148 B，两轮 SAME |
+
+**R3 结论**：通过。构建/可复现、刷写链、H2 延迟、Com 重试均有针对性证据；
+全量两遍的第二遍未复跑，由 `com_retry` 10/10 + `m10` 22/22 覆盖同一风险面；
+归档发布前如需"两遍全绿"仍应补跑一次 `full_suite --twice`。
