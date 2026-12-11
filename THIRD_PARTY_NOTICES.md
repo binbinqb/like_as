@@ -26,6 +26,8 @@
 - `src/platform/cvm0146/sdk/`（CVA 芯片 SDK）
 - `src/infras/memory/vendor/nvm/`、`src/infras/memory/vendor/fee/`
   （MCU 厂家提供的 NvM/FEE 存储引擎，经 `NvM_Port.h` 隔离后由项目包装使用）
+- `project/cvm0146_evb/app/linker/*.ld`、`project/cvm0146_evb/boot/linker/*.ld`
+  （CVA 示例工程链接脚本，含 CVA 版权头；随工程分发时保留声明）
 
 > Copyright (c) 2022, Shenzhen CVA Innovation CO.,LTD. All rights reserved.
 > This file can be freely distributed within development tools that are

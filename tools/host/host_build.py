@@ -113,6 +113,13 @@ TESTS = [
 	  "src/infras/communication/PduR/include",
 	  "src/infras/system/Det/include"],
 	 ["-DUSE_DET"]),
+	# F-02：同一份 Com.c 在 **不定义 USE_DET** 时也必须拒收短帧（目标默认配置）。
+	("com_short", "src/platform/host/test/test_com_short.c",
+	 ["src/infras/communication/Com/Com.c"],
+	 ["src/infras/communication/Com",
+	  "src/infras/communication/PduR/include",
+	  "src/infras/system/Det/include"],
+	 []),
 	# P6c Det：真编 Det.c，测试用强符号 Det_Log 覆盖弱钩子；
 	# det_validate_off.c 在同一可执行文件里 #undef USE_DET，对照宏零开销。
 	("det", "src/platform/host/test/test_det.c",
@@ -163,7 +170,7 @@ TESTS = [
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
-                    "com_pack", "det", "nvm", "cantp", "dcm"}
+                    "com_pack", "com_short", "det", "nvm", "cantp", "dcm"}
 
 INCLUDES = [
 	"src/platform/include",

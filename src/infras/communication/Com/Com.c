@@ -724,7 +724,15 @@ void Com_RxIndication(PduIdType rxPduId, const PduInfoType *pduInfoPtr)
 	ipdu = &COM_CONFIG->IPduConfigs[rxPduId];
 	DET_VALIDATE(NULL != ipdu->rxConfig, 0x42u, COM_E_PARAM, return);
 	minLength = comGetMinimumLength(ipdu);
-	DET_VALIDATE(minLength <= pduInfoPtr->SduLength, 0x42u, COM_E_PARAM, return);
+	/* 长度校验不能依赖 DET：目标镜像默认关闭 DET，短帧必须在所有构建下拒绝，
+	 * 否则有效载荷以外的旧字节会进入信号缓冲并刷新接收超时（Codex F-02）。 */
+	if (minLength > pduInfoPtr->SduLength)
+	{
+#ifdef USE_DET
+		(void)Det_ReportError((uint16_t)DET_THIS_MODULE_ID, 0u, 0x42u, COM_E_PARAM);
+#endif
+		return;
+	}
 
 	if (0u == (COM_CONFIG->context->GroupStatus & ipdu->GroupRefMask))
 	{

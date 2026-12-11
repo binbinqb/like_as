@@ -9,12 +9,12 @@
 | ID | 级别 | 结论 | 动作与验收 | 归入 |
 |---|---|---|---|---|
 | F-01 CanSM 窗口函数自调用 | P1 | **已修** | `CanSM_ServicePduModeRepair` 误调用自身，改为 `CanSM_EnsurePduMode` + 前向声明；复验：干净构建无 unused 警告、`busoff_recover 2 循环 8/8`、`m2 39/39`、`m3 18/18`、静态 15/15 | P7-H0（本次提交） |
-| F-02 Com 短帧长度检查依赖 DET | P1 | 待修（H1） | 在 `Com_RxIndication` 把 `minLength <= SduLength` 改为无条件检查（错误上报仍走 DET）；扩展 `com_pack` 在 `USE_DET` 开/关两种编译下断言缓冲与超时不刷新；台架 m10/m23 回归 | P7-H1 |
+| F-02 Com 短帧长度检查依赖 DET | P1 | **已修（H1）** | `Com_RxIndication` 长度检查改为无条件（DET 只上报）；新增 `test_com_short`（不定义 USE_DET）8 断言；`com_pack`(DET 开) 与 `com_short`(DET 关) 双配置；台架 m10 22/22、m2 39/39、m23 通过 | P7-H1 |
 | F-03 Com 接收中断与主循环解包并发 | P1 | 待修（H2，需设计） | 短临界区取一致快照（帧缓冲+更新位），区外解包；Host 构造受控交错（两组帧值），记录最长关中断时间；不改变信号 API | P7-H2 |
 | F-04 NvM/Dem 受理后清脏 | P1 | 待修（H3） | 在途块 + 修改代次跟踪，最终写成功才清对应代次；fake 后端增加“受理成功、最终失败”模式；补测再次 WriteAll 与等待期同块再改；保留异步受理 API | P7-H3 |
 | F-05 增量发布沿用旧对象 | P2 | 待修（H4） | 把 reproducible 模式/epoch 纳入编译依赖或独立构建目录；验收：普通构建切固定 epoch 后四镜像与归档 SAME | P7-H4 |
 | F-06 CanTp STmin 0xF1–0xF9 解为 0 | P2 | 随 R1 修 | 按 ISO 映射保留值/亚毫秒（保证下限，不用 0），Host 覆盖 0、0x7F、0xF1、0xF9、保留值；低分辨率时基向上取整并复核吞吐/超时余量 | P7-R1 |
-| F-07 三份 .ld 的 CVA 版权未登记 | P2 | 待修（H5） | `THIRD_PARTY_NOTICES.md` CVA 位置清单补 `project/cvm0146_evb/{app,boot}/linker/*.ld`；核对实际分发路径；`license_check` 的 CVA 口径（当前只查 AS 标记）在文档中说明 | P7-H5 |
+| F-07 三份 .ld 的 CVA 版权未登记 | P2 | **已修（H5）** | `THIRD_PARTY_NOTICES.md` CVA 位置清单补 `app/linker/*.ld`、`boot/linker/*.ld`；license_check 仍只查 AS 标记的口径已在文档说明 | P7-H5 |
 | F-08 a4 检查可能改写现场 | P2 | 待修（H6） | `a4_gen_check` 在临时副本生成/比较，原树只读；预置漂移验证“返回非零且原文件哈希不变”；保留退出码契约 | P7-H6 |
 
 ## 2. 执行顺序
