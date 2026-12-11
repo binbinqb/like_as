@@ -147,6 +147,36 @@ TESTS = [
 	  "src/infras/communication/PduR/include",
 	  "src/infras/system/Det/include"],
 	 ["-DUSE_DET"]),
+	# P7 H3：Dem 脏标志只在 NvM 最终成功后清（失败/在途再改保留）。
+	# 真编 Dem.c，NvM 四个 API 用 stub 模拟“受理→忙→最终 OK/NOT_OK”。
+	("dem", "src/platform/host/test/test_dem.c",
+	 ["src/infras/diagnostic/Dem/Dem.c"],
+	 ["src/infras/diagnostic/Dem/include",
+	  "src/infras/diagnostic/Dem",
+	  "src/infras/memory/NvM/include",
+	  "src/infras/memory/MemIf/include",
+	  "src/infras/system/Det/include",
+	  PROJECT_REL + "/app/config"],
+	 []),
+	# P7 H7：CanIf PDU 模式门控（SWS_CANIF_00073/00489/00137/00864）。
+	# 真编 CanIf.c，fake 配置 + stub Can/Det 记录回调次数；同一源码编两次：
+	# 池大小 0 走同步分发，池大小 2 走 RX/TX 池与 MainFunction_Fast。
+	("canif", "src/platform/host/test/test_canif.c",
+	 ["src/infras/communication/CanIf/CanIf.c"],
+	 ["src/infras/communication/CanIf",
+	  "src/infras/mcal/Can/include",
+	  "src/infras/system/Det/include",
+	  "src/infras/libraries/mempool/include"],
+	 ["-DUSE_DET"]),
+	("canif_pool", "src/platform/host/test/test_canif.c",
+	 ["src/infras/communication/CanIf/CanIf.c",
+	  "src/infras/libraries/mempool/mempool.c"],
+	 ["src/infras/communication/CanIf",
+	  "src/infras/mcal/Can/include",
+	  "src/infras/system/Det/include",
+	  "src/infras/libraries/mempool/include"],
+	 ["-DUSE_DET",
+	  "-DCANIF_RX_PACKET_POOL_SIZE=2", "-DCANIF_TX_PACKET_POOL_SIZE=2"]),
 	# P7 R0 Dcm：真编 Dcm 四个 .c，测试自带最小配置表（不编 app/boot 的
 	# Dcm_Cfg.c，避免拖入 NvM/Dem/FlashLoader）；PduR/Dcm_SessionChangeIndication/
 	# Det 用测试内 stub 接住，钉会话/S3/0x78/服务分发/安全访问。R2 起 Dcm
@@ -193,7 +223,8 @@ TESTS = [
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
-                    "com_pack", "com_short", "det", "nvm", "cantp", "dcm", "dcm_services"}
+                    "com_pack", "com_short", "det", "nvm", "cantp", "canif", "canif_pool",
+                    "dem", "dcm", "dcm_services"}
 
 INCLUDES = [
 	"src/platform/include",
