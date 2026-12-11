@@ -10,12 +10,12 @@
 |---|---|---|---|---|
 | F-01 CanSM 窗口函数自调用 | P1 | **已修** | `CanSM_ServicePduModeRepair` 误调用自身，改为 `CanSM_EnsurePduMode` + 前向声明；复验：干净构建无 unused 警告、`busoff_recover 2 循环 8/8`、`m2 39/39`、`m3 18/18`、静态 15/15 | P7-H0（本次提交） |
 | F-02 Com 短帧长度检查依赖 DET | P1 | **已修（H1）** | `Com_RxIndication` 长度检查改为无条件（DET 只上报）；新增 `test_com_short`（不定义 USE_DET）8 断言；`com_pack`(DET 开) 与 `com_short`(DET 关) 双配置；台架 m10 22/22、m2 39/39、m23 通过 | P7-H1 |
-| F-03 Com 接收中断与主循环解包并发 | P1 | 待修（H2，需设计） | 短临界区取一致快照（帧缓冲+更新位），区外解包；Host 构造受控交错（两组帧值），记录最长关中断时间；不改变信号 API | P7-H2 |
+| F-03 Com 接收中断与主循环解包并发 | P1 | **已修（H2）** | `comReceiveSignal` 在 `EnterCritical/ExitCritical` 内读更新位：数值信号拷 ≤9 B 栈快照、UINT8N/OPAQUE 锁内直拷调用方缓冲，解锁后再换算；Host `test_com_snapshot` 23 断言在临界区入口/出口投递另一帧，钉"不拼两帧"，覆盖更新位、绝对位号、OPAQUE 10 B；关中断上界 = 一次小 memcpy + 少量位操作，目标板实测留 R3 | P7-H2 |
 | F-04 NvM/Dem 受理后清脏 | P1 | **已修（H3）** | 在途块 + 修改代次跟踪：受理只登记在途、保持脏；引擎排空且块状态 OK、在途代次 == 当前代次才清脏；失败/等待期再改保留脏，下一次 `WriteAll` 重投；Dem 同原则（NvM 最终成功才清）并保留重试。Host `test_nvm` 108→132 断言全通过；独立 gcc 编 `NvM.c`/`Dem.c` 通过；证据见 §6.1 | P7-H3 |
 | F-05 增量发布沿用旧对象 | P2 | 待修（H4） | 把 reproducible 模式/epoch 纳入编译依赖或独立构建目录；验收：普通构建切固定 epoch 后四镜像与归档 SAME | P7-H4 |
 | F-06 CanTp STmin 0xF1–0xF9 解为 0 | P2 | **已修（R1）** | 按 ISO 解码 0x00–0x7F=ms、0xF1–0xF9=100–900us、保留值按 0x7F=127ms；按 Fast 实际周期（本工程 10 ms）向上取整成拍数、保证下限。Host `cantp` 覆盖 0/5ms/0xF1/0xF9/0x7F/保留值 0x80/0xF0/0xFA/0xFF（450 断言全绿）；`tool.py drift` 16/16、静态 15/15 | P7-R1 |
 | F-07 三份 .ld 的 CVA 版权未登记 | P2 | **已修（H5）** | `THIRD_PARTY_NOTICES.md` CVA 位置清单补 `app/linker/*.ld`、`boot/linker/*.ld`；license_check 仍只查 AS 标记的口径已在文档说明 | P7-H5 |
-| F-08 a4 检查可能改写现场 | P2 | 待修（H6） | `a4_gen_check` 在临时副本生成/比较，原树只读；预置漂移验证“返回非零且原文件哈希不变”；保留退出码契约 | P7-H6 |
+| F-08 a4 检查可能改写现场 | P2 | **已修（H6）** | 生成链改在 `tools/`+`project/` 的临时沙箱执行，原树只读；`--self-test` 预置漂移→C1 判红且副本哈希不变；独立审计比对 14 个产物的 sha256+size+mtime，运行前后全同 | P7-H6 |
 
 ## 2. 执行顺序
 
@@ -239,4 +239,21 @@ DM-5 已在 R2 闭环（Dcm 四个 PduR 回调加临界区 + SID 快照）；另
 - **验证**：host **20/20**、静态 15/15、App/AppB/Boot/no-shell rc=0；干净构建自有代码 0 告警。
 - **roadmap 退役**：删除 `doc/roadmap.json` 与 `doc/like_as_development_roadmap.html`；
   历史验收记录与设计评审中的旧引用按“历史快照不追改”保留。
+
+### 6.4 H2 / H6 收尾（2026-12-11）
+
+- **H2 Com 接收快照**：`comReceiveSignal` 把"读更新位 + 取信号字节"放进同一个
+  `EnterCritical/ExitCritical`：数值信号拷 ≤9 B 栈快照、解锁后换算；UINT8N/OPAQUE
+  在锁内直拷调用方缓冲（不设 9 B 上限）。`Com_RxIndication` 的 ISR 侧写入不再需要加锁，
+  读侧关中断上界从"整个解包"降到"一次小 memcpy + 位操作"。
+  Host 新增 `com_snapshot` 套件（23 断言）：用可注入的临界区 stub 在入口/出口投递另一帧，
+  覆盖小端/大端跨字节、绝对位号（BitPosition=12）、更新位一次性、OPAQUE 8/80 位；
+  变异测试确认"删快照""删临界区""更新位在锁外读/清""锁内 return 跳过退出"
+  "raw 拷贝出锁""raw 恢复 9 B 上限"都会变红。
+- **H6 a4 沙箱**：`a4_gen_check.py` 在 `tools/`+`project/<name>/` 的临时副本里连跑两遍
+  生成，原树只读；`--self-test` 在副本里预置漂移，要求 C1 判红且该文件哈希不变。
+  独立审计比对 14 个产物的 sha256+size+mtime，5 次运行前后全同；同时修掉脚本自身
+  `__pycache__` 写入与 `ignore_patterns("build")` 误排 `tools/build/` 两处残留。
+- **验证**：host **21/21**（com_snapshot 23）、静态 15/15（a4 6 项）、四镜像 rc=0 且零告警；
+  `a4 --self-test` 退出 0。
 
