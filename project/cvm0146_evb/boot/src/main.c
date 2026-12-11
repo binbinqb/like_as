@@ -478,6 +478,19 @@ static uint8_t Boot_UdsLoop(uint32_t idleTimeoutMs)
 		if ((uint32_t)(Platform_NowMs() - next) >= DCM_MAIN_FUNCTION_PERIOD) {
 			next = Platform_NowMs();
 			CanTp_MainFunction();
+			/**
+			 * @brief ISO-TP 快速任务：与 App 的 EcuM 周期表保持同一组合
+			 *
+			 * @note  `TX_RETRY`（CanIf 暂时忙的重发）和 `TX_CF_GAP`（STmin 间隔）
+			 *        只在 Fast 入口推进，普通 MainFunction 只做超时。Boot 之前
+			 *        只调 Main，一旦应答进入这两个状态就只能等 N_As/N_Bs 超时，
+			 *        多帧刷写会偶发失败（INT-01）。
+			 *
+			 * @note  不单独建 1 ms 定时器：本工程只有这一个 10 ms 节拍，
+			 *        `CANTP_CFG_FAST_FUNCTION_PERIOD` 也按 10 ms 生成，
+			 *        STmin 由它换算成"实际经过拍数"。
+			 */
+			CanTp_MainFunction_Fast();
 			Dcm_MainFunction();
 		}
 

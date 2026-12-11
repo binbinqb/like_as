@@ -8,6 +8,10 @@ variants:
 
 options:
   mainFunctionPeriod: 10
+  # CanTp_MainFunction_Fast() 的实际调度周期（ms）。App/Boot 都把它放在 10 ms
+  # 周期表里，所以这里必须与真实节拍一致：STmin 按它换算成"实际经过拍数"，
+  # 亚毫秒/非整拍值向上取整到 1 拍，保证协议下限。
+  fastFunctionPeriod: 10
   dataSize: 64
   useTxConfirmation: true
   useCritical: true

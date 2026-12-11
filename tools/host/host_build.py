@@ -136,7 +136,10 @@ TESTS = [
 	# P6c CanTp：真编 CanTp.c，CanIf/PduR/Det 用本地 stub 记录帧与回调；
 	# 钉 SF/FF/CF、FC、SN 错误、N_As/N_Bs/N_Cr 超时、STmin/BS、非法长度。
 	("cantp", "src/platform/host/test/test_cantp.c",
-	 ["src/infras/communication/CanTp/CanTp.c"],
+	 ["src/infras/communication/CanTp/CanTp.c",
+	  # R1 起 CanTp 用 USE_CANTP_CRITICAL 保护 ISR 与主函数共享状态；
+	  # Host 用平台空实现接住 EnterCritical/ExitCritical。
+	  "src/platform/host/src/CriticalAc.c"],
 	 ["src/infras/communication/CanTp/include",
 	  "src/infras/communication/CanTp",
 	  "src/infras/communication/CanIf/include",

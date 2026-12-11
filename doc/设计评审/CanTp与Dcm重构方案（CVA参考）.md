@@ -172,3 +172,90 @@
 - 配置来源：`project/cvm0146_evb/config/cantp.yaml`、`app/config/Dcm_Cfg.*`、`boot/config/Dcm_Cfg.*`；
 - 厂商参考（只读，不入库）：`T:\chip-doc\...\middleware\{isotp,uds}` 与其 CVM0118 bootloader 示例；
 - CVA 许可：`...\CVA_MCU_SDK_M01xx_2\CVA_Software_License.rtf`。
+
+## 7. R1 落地记录（2026-12-11）
+
+> 基线 `main @ addd8aa`（P7 期间）。未 commit/push。配置 ABI、PduR 4 条路由
+> （path0=0）、外部 `CanTp_*` 符号与 `CanTp_Config` 均未改变。
+
+### 7.1 改动文件
+
+| 文件 | 说明 |
+|---|---|
+| `src/infras/communication/CanTp/CanTp.c` | 内核重构（见 7.2） |
+| `src/infras/communication/CanTp/CanTp_Priv.h` | 状态追加 `RX_WAIT_FC`；上下文新增 `timerActive/stMinTicks/rxWaitCount/rxPending*/lastResult`；结果码常量 |
+| `project/cvm0146_evb/config/cantp.yaml` | 新增 `options.fastFunctionPeriod: 10` |
+| `project/cvm0146_evb/config/CanTp_Cfg.h` | 生成 `CANTP_CFG_FAST_FUNCTION_PERIOD (10u)` |
+| `tools/new_config_tool/{model_cantp.py,render_cantp.py}` | 解析/渲染 Fast 周期；`cantp-compare` 回读一致 |
+| `project/cvm0146_evb/boot/src/main.c` | Boot 10 ms 节拍补 `CanTp_MainFunction_Fast()`（INT-01） |
+| `src/platform/host/test/test_cantp.c` | R1 待改断言改新期望 + O/P/Q 三组新用例 |
+| `tools/host/host_build.py` | cantp 套件加入 Host 临界区空实现 `CriticalAc.c` |
+| `doc/评审/Codex评审分诊.md` | F-06 与第二轮 §5.1 更新为已修/证据 |
+
+`CanTp_ChannelConfigType` 字段顺序未动；没有新增外部符号（内部结果码只经
+`CanTp_Priv.h` 的上下文结构供 Host 断言）。
+
+### 7.2 关键逻辑
+
+1. **持续忙预算（P1）**：`CanTp_Transmit` 受理时把 `N_As` 装入 `timer`（`timerActive=1`）；
+   CanIf 返 `CAN_BUSY`（或 `CopyTxData` 返 `BUFREQ_E_BUSY`）时只置 `TX_RETRY`，**不重装**
+   `N_As`，帧数据继续由 `txCached` 缓存。主函数按拍递减，耗尽后在同一临界区内复位并按方向
+   只回一次 `PduR_CanTpTxConfirmation(E_NOT_OK)`，下一笔即可受理；成功提交后才推进
+   `txOffset/sn`（P6 缓存重发语义保留）。
+2. **超时边界（P1）**：新增 `timerActive` 与 `timer` 分离，任何状态切换都显式取消旧截止、
+   装新截止。`TX_CF_GAP` 只装 `stMinTimer`（`timerActive=0`），主函数不参与推进；
+   CTS 在 N_Bs 最后一拍到达后旧截止已取消，下一次 Main 不会抢跑中止。`N_x=0` 配置由
+   "未启动"改为"下一拍立即到期"。
+3. **STmin 时基（F-06）**：`CanTp_DecodeStMinTicks()` 按 ISO 解码后除以
+   `CANTP_CFG_FAST_FUNCTION_PERIOD` 并向上取整（保证下限）：
+   0→0 拍、5 ms→1 拍、0xF1/0xF9→1 拍、0x7F→13 拍、保留值 0x80–0xF0/0xFA–0xFF→13 拍。
+   吞吐影响：Fast 实际 10 ms 一拍，亚毫秒与非整拍 STmin 被放大到 10 ms 的整数倍
+   （5 ms→10 ms，127 ms→130 ms，约 2.4% 额外间隔）；对端请求 STmin=0 时仍是 0 拍立即发，
+   所以 m3/m6/m7 这类 STmin=0 的台架判据不受影响。
+4. **长度/帧边界**：`CanTp_Transmit` 拒绝 0 与 >4095（FF_DL 12 位，不截断）；
+   SF/FF/CF 全部做容量校验（SF 长度 ≤ LL_DL-1 且落于本帧；FF 的 12 位总长 > 首帧载荷、
+   `StartOfReception` 返回的 buffer 不得小于总长；CF 长度必须 2..LL_DL）；CF 序号错/长度错
+   立即 `PduR_CanTpRxIndication(E_NOT_OK)` 并复位，不再挂 N_Cr。
+5. **BUSY→WAIT**：FF 的 `StartOfReception` 返 `BUFREQ_E_BUSY` 时保存首帧载荷、
+   状态进 `RX_WAIT_FC`、回 FC.WAIT；主函数逐拍重试申请缓冲，成功后再发 FC.CTS 并回
+   `RX_WAIT_CF`；WAIT 次数超过 `CanTpRxWftMax` 静默放弃。只有 `BUFREQ_E_OVFL` 才回 OVFLW。
+   SF 的 BUSY 丢弃策略保留。
+6. **FC 失败确认（第二轮 P2）**：`CanTp_TxConfirmation` 先按 `fcPending` 判方向；
+   FC 的 `E_NOT_OK` 中止接收会话并只通知一次（未受理的 WAIT 会话静默放弃）；
+   空闲/接收方向迟到的失败确认不再回调 PduR。
+7. **并发保护**：`USE_CANTP_CRITICAL` 变成真实开关，打开时用 `EnterCritical/ExitCritical`
+   保护状态/定时器的读改写；`CanIf_Transmit` 与 `PduR_CanTp*` 回调一律在临界区外；
+   主函数到期判定与上下文复位放在同一临界区，避免"成功+失败"双通知。
+8. **可查询性**：`lastResult` 记录 `N_AS/N_BS/N_CR/BUS_BUDGET/SN/FRAME/UPPER/FC/CANIF/WFT`
+   等结束原因，Host 直接断言 `CanTp_Priv.h` 的上下文；未新增公共 API。
+9. **Boot Fast 调度（INT-01）**：Boot 的 `Boot_UdsLoop()` 每 10 ms 同时调用 Main 与 Fast
+   （与 App 的 EcuM 周期表一致）；Fast 周期在配置里显式化为 10 ms，STmin 按它换算。
+
+### 7.3 验证结果
+
+| 项 | 结果 |
+|---|---|
+| `python -X utf8 tools/host/host_build.py` | 16/16 套件；cantp 由 325 → **450** 断言（0 失败）；dcm 130 保持 |
+| `regress_comm.py --static-only` | 15/15（改动后先跑 `config.py sync` 更新配置指纹，再全绿） |
+| `tool.py drift` | 16/16（含 CanTp_Cfg.h/C(app)/C(boot)） |
+| 三镜像 | App / AppB / Boot 均 rc=0（Arm GNU GCC 10.3.1） |
+| 台架（J-Link 刷最终 App 后） | m3 18/18、m6 23/23、m7 16/16、m2 39/39（双通道）、m23 24/24；全部 0 失败 |
+| 刷写链（最终 Boot） | J-Link 刷 Boot+App 后，`uds_flash.py --elf AppB.exe --slot B --verify`：254688 B、~5.3 KB/s、CRC verify OK；再按任务命令 `uds_flash.py --elf App.exe --slot A --verify`：254688 B、verify OK、复位后 boot 跳 slot A。两轮均无超时/重试卡死，证明 Boot 的 Main+Fast 调度（INT-01）与刷写链兼容 |
+| 复位后现场 | Boot 构建时间 Dec 11 2026 09:55:35；slot A CONFIRMED size=254688 crc=7C6C8086、slot B CONFIRMED size=254688 crc=1EC5FD5F；`[boot] active slot : A`，App 正常启动、m3 复跑 18/18 |
+
+### 7.4 未完成 / 风险 / 需要拍板
+
+- **未跑**：`full_suite`（脚本无 `--once` 开关，默认单轮约 20–30 min；必做的
+  m3/m6/m7/m2/m23 已分别执行并通过，故未再跑全量编排）。
+- **协议取舍**：`CanTp_Transmit` 对 CanIf 的 `E_NOT_OK` 采取立即失败（只有 `CAN_BUSY`
+  进入预算重试），与 CanIf 的"忙入池/硬失败"语义一致；若将来 CanIf 对暂时错误也返回
+  `E_NOT_OK`，需再对齐。
+- **低分辨率 STmin**：10 ms 时基下亚毫秒/非整拍被向上取整，吞吐略降但保证协议下限；
+  若将来把 Fast 拆到 1 ms 任务，只需把 `fastFunctionPeriod` 改成 1 并重生成配置。
+- **`CanTpRxWftMax` 边界**：接收侧用它限制连续 WAIT 次数（与配置语义一致）；若上层
+  `StartOfReception` 的 BUSY 可能持续超过 8×10 ms（例如响应发送期间），对端会先按
+  WFTmax 放弃，属预期。
+- **工作树其它模块**：本轮验证期间工作树同时有 H3（NvM/Dem）与 H7（CanIf/OFFLINE）
+  的并行改动；R1 只改 CanTp/配置/Boot 调度与测试，未触碰这些模块。`git status` 中
+  它们的改动不属于 R1。
+- 功能寻址只做内部语义（只发 SF、多帧拒绝），未改 CanIf 0x7DF 拓扑（按决策 5.3 另立）。

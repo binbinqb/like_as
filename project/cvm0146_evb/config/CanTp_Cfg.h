@@ -28,6 +28,15 @@
 /** @brief `CanTp_MainFunction()` 的调用周期（ms），必须与主循环一致 */
 #define CANTP_MAIN_FUNCTION_PERIOD  (10u)
 
+/**
+ * @brief `CanTp_MainFunction_Fast()` 的实际调度周期（ms）
+ *
+ * @details STmin 按它换算成"实际经过拍数"：亚毫秒值和不能被本周期整除
+ *          的值向上取整到 1 拍，保证协议下限。本工程 Fast 与 Main 同在
+ *          10 ms 周期表里，所以是 10。
+ */
+#define CANTP_CFG_FAST_FUNCTION_PERIOD (10u)
+
 /** @brief 毫秒 → 主函数周期数（向上取整，宁可多等不早超时） */
 #define CANTP_CONVERT_MS_TO_MAIN_CYCLES(x)                                         \
 	(((x) + CANTP_MAIN_FUNCTION_PERIOD - 1u) / CANTP_MAIN_FUNCTION_PERIOD)
@@ -43,7 +52,7 @@
 /** @brief N_Cr：接收方等"收到下一个连续帧"的超时 */
 #define CANTP_CFG_N_CR              CANTP_CONVERT_MS_TO_MAIN_CYCLES(1000u)
 
-/** @brief STmin：两个连续帧之间的最小间隔（ms）。0 = 尽快发 */
+/** @brief STmin：两个连续帧之间的最小间隔（ms），0 = 尽快发。接收方回给对端的编码 */
 #define CANTP_CFG_STMIN             (0u)
 
 /** @brief BS：块大小，一帧流控允许对方连发几个 CF。0 = 不再发流控 */

@@ -51,6 +51,7 @@ class Options(object):
 	def __init__(self, raw):
 		raw = raw or {}
 		self.main_function_period = _int(raw, "mainFunctionPeriod", "options", 10)
+		self.fast_function_period = _int(raw, "fastFunctionPeriod", "options", 10)
 		self.data_size = _int(raw, "dataSize", "options", 64)
 		self.use_tx_confirmation = bool(raw.get("useTxConfirmation", True))
 		self.use_critical = bool(raw.get("useCritical", True))
@@ -83,6 +84,11 @@ class CanTpModel(object):
 			raise CanTpError("stMinMs 必须在 0..127")
 		if self.options.main_function_period <= 0:
 			raise CanTpError("mainFunctionPeriod 必须 > 0")
+		if self.options.fast_function_period <= 0:
+			raise CanTpError("fastFunctionPeriod 必须 > 0")
+		if self.options.fast_function_period > self.options.main_function_period:
+			# Fast 只是主函数表里的一项；周期大于主函数周期说明配置写错了。
+			raise CanTpError("fastFunctionPeriod 不能大于 mainFunctionPeriod")
 		if not self.variants:
 			raise CanTpError("variants 不能为空（app/boot 至少一个）")
 
@@ -127,6 +133,7 @@ def to_yaml(model):
 		"",
 		"options:",
 		"  mainFunctionPeriod: %d" % model.options.main_function_period,
+		"  fastFunctionPeriod: %d" % model.options.fast_function_period,
 		"  dataSize: %d" % model.options.data_size,
 		"  useTxConfirmation: %s" % ("true" if model.options.use_tx_confirmation else "false"),
 		"  useCritical: %s" % ("true" if model.options.use_critical else "false"),
@@ -222,6 +229,7 @@ def extract(header_text, cfg_c_text):
 	}
 	options = {
 		"mainFunctionPeriod": period,
+		"fastFunctionPeriod": macros.get("FAST_FUNCTION_PERIOD", period),
 		"dataSize": macros["DATA_SIZE"],
 		"useTxConfirmation": bool(re.search(r"^\s*#define\s+CANTP_USE_TX_CONFIRMATION\b",
 		                                    header_text, re.M)),
