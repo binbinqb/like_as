@@ -35,13 +35,36 @@
  *          很难区分。所以 `NvM_MainFunction()` 每拍只在引擎空闲时投一个，
  *          投完立刻返回；下一拍再投下一个。5 个块 × 10 ms = 50 ms 写完，够快。
  *
+ *          @section NVM_INFLIGHT 为什么"受理成功"不等于"数据已落盘"
+ *          厂商引擎是异步的：`Nvm_Write()` 只把作业挂进队列，真正的 FEE 写、
+ *          CRC 校验、回读都在后面的每拍 `Nvm_MainFunction()` 里推进。如果受理时
+ *          就清脏，之后的异步失败（FEE 队列满、擦除失败、校验失败）会让这个块
+ *          永远不再被 `WriteAll` 选中 —— RAM 里最新的数据在下次掉电时丢失。
+ *
+ *          所以本文件维护两份状态（都用块 id 下标）：
+ *          - `NvM_Generation[]`：块的"修改代次"，RAM 映像每次被标记修改或入队写
+ *            都递增；
+ *          - `NvM_InFlightGen[]` + `NvM_InFlightMask`：已受理、还没拿到最终结果的
+ *            那次写的代次快照。
+ *
+ *          受理只登记在途代次并**保持脏**；`NvM_MainFunction()` 在引擎排空后
+ *          用 `NvM_PortBlockState()` 读最终结果：
+ *          - 状态 OK 且 `在途代次 == 当前代次` → 清脏；
+ *          - 状态 OK 但代次不等（等待期间又被修改）→ 保留脏，下次 `WriteAll` 重投；
+ *          - NOT_OK / INTEGRITY_FAILED / ERROR → 保留脏与代次，下次 `WriteAll` 重试。
+ *
+ *          @note 厂商引擎的作业通知回调（`NvM_Cfg.c` 里传 NULL）没有接，
+ *                `NvM_JobEndNotification()` 在当前栈里不会被调用，所以完成判定
+ *                用"引擎空闲 + 块最终状态"轮询，等价于 AUTOSAR 的作业结束通知。
+ *
  * @author  binbina
- * @version V1.0.0
+ * @version V1.1.0
  *
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
  * |--------|------------|---------|----------|
  * | V1.0.0 | 2026-11-10 | binbina | 首版：AUTOSAR 外观 + 脏块 WriteAll + DET |
+ * | V1.1.0 | 2026-12-11 | binbina | P7-H3：在途代次跟踪，最终成功才清脏（Codex F-04/DM-1） |
  */
 
 #include <stddef.h>
@@ -90,6 +113,20 @@ static bool NvM_WriteAllActive;
 /** @brief `NvM_WriteAll()` 下一个要处理的块 id */
 static uint16_t NvM_WriteAllNext;
 
+/**
+ * @brief 每块的修改代次（RAM 映像版本）
+ * @note  由 `NvM_WriteBlock()` 入队和 `NvM_SetRamBlockStatus(TRUE)` 递增。
+ *        在途写的成功回调只在"在途代次 == 当前代次"时清脏；等待期间同块又被
+ *        修改时代次不等，脏位保留到下一次 `WriteAll`。
+ */
+static uint16_t NvM_Generation[NVM_DIRTY_MASK_MAX];
+
+/** @brief 每块在途写的代次快照 */
+static uint16_t NvM_InFlightGen[NVM_DIRTY_MASK_MAX];
+
+/** @brief 在途块掩码：bit i = 1 表示块 i 已受理写、还没拿到最终结果 */
+static uint16_t NvM_InFlightMask;
+
 /* ============================ [ 私有函数 ] ============================ */
 
 /**
@@ -137,7 +174,89 @@ static NvM_RequestResultType NvM_MapBlockState(uint16_t id)
  */
 static void NvM_ClearDirty(uint16_t id)
 {
-	NvM_DirtyMask = (uint16_t)(NvM_DirtyMask & (uint16_t)~(1u << id));
+	if (id < NVM_DIRTY_MASK_MAX) {
+		NvM_DirtyMask = (uint16_t)(NvM_DirtyMask & (uint16_t)~(1u << id));
+	}
+}
+
+/**
+ * @brief 记录一次 RAM 修改：代次 +1，并保持/置脏
+ * @param[in] id 块 id
+ * @note  `NvM_WriteAll()` 重投不算修改（内容没变），只有 `NvM_WriteBlock()`
+ *        入队、`NvM_SetRamBlockStatus(TRUE)` 才递增代次。
+ */
+static void NvM_MarkModified(uint16_t id)
+{
+	if (id < NVM_DIRTY_MASK_MAX) {
+		NvM_Generation[id]++;
+		NvM_DirtyMask = (uint16_t)(NvM_DirtyMask | (uint16_t)(1u << id));
+	}
+}
+
+/**
+ * @brief 登记一次已受理的写：记下代次快照并保持脏
+ * @param[in] id 块 id
+ * @note  **不清脏**。最终结果出来之前，RAM 里的内容都还没有可靠落盘；
+ *        清脏由 `NvM_UpdateCompletedWrites()` 在确认成功后做。
+ */
+static void NvM_MarkWriteInFlight(uint16_t id)
+{
+	if (id < NVM_DIRTY_MASK_MAX) {
+		NvM_DirtyMask = (uint16_t)(NvM_DirtyMask | (uint16_t)(1u << id));
+		NvM_InFlightGen[id] = NvM_Generation[id];
+		NvM_InFlightMask = (uint16_t)(NvM_InFlightMask | (uint16_t)(1u << id));
+	}
+}
+
+/**
+ * @brief 轮询已受理写的最终结果，成功且代次一致才清脏
+ *
+ * @note  **必须等引擎排空后再判**：`NvM_PortWrite()` 只把作业挂进队列，
+ *        引擎还没取走时块状态仍是上一次的 OK，此时读状态会把"尚未开始"
+ *        误判成"已经成功"。`NvM_PortIsBusy()` 把队列非空也算忙，所以
+ *        "不忙"才意味着队列里的作业都已推进到结束。
+ *
+ *        失败（NOT_OK/INTEGRITY_FAILED/ERROR）只清在途标记，**保留脏与代次**，
+ *        由下一次 `NvM_WriteAll()` 重投。等待期间同块又被修改时
+ *        `在途代次 != 当前代次`，同样保留脏，避免把新数据当成旧数据已落盘。
+ */
+static void NvM_UpdateCompletedWrites(void)
+{
+	uint16_t id;
+	uint16_t count;
+
+	if (NvM_InFlightMask == 0u) {
+		return;
+	}
+	if (NvM_PortIsBusy()) {
+		return;
+	}
+
+	count = NvM_PortBlockCount();
+
+	for (id = 0u; (id < count) && (id < NVM_DIRTY_MASK_MAX); id++) {
+		if ((NvM_InFlightMask & (uint16_t)(1u << id)) == 0u) {
+			continue;
+		}
+
+		switch (NvM_PortBlockState(id)) {
+		case NVM_PORT_BLK_PENDING:
+		case NVM_PORT_BLK_ERASE:
+			/* 引擎已空闲却仍是中间态：保守等下一拍，不当作完成 */
+			break;
+		case NVM_PORT_BLK_OK:
+			if (NvM_InFlightGen[id] == NvM_Generation[id]) {
+				NvM_ClearDirty(id);
+			}
+			/* 代次不等 = 等待期间同块又被修改：脏位保留，下次 WriteAll 重投 */
+			NvM_InFlightMask = (uint16_t)(NvM_InFlightMask & (uint16_t)~(1u << id));
+			break;
+		default:
+			/* 失败：保留脏与代次，由下一次 WriteAll 重试 */
+			NvM_InFlightMask = (uint16_t)(NvM_InFlightMask & (uint16_t)~(1u << id));
+			break;
+		}
+	}
 }
 
 /* ============================ [ 公共接口 ] ============================ */
@@ -156,6 +275,7 @@ static void NvM_ClearDirty(uint16_t id)
 void NvM_Init(const NvM_ConfigType *ConfigPtr)
 {
 	uint16_t count = NvM_PortBlockCount();
+	uint16_t i;
 
 	(void)ConfigPtr;
 
@@ -171,6 +291,11 @@ void NvM_Init(const NvM_ConfigType *ConfigPtr)
 
 	NvM_WriteAllActive = false;
 	NvM_WriteAllNext   = 0u;
+	NvM_InFlightMask   = 0u;
+	for (i = 0u; i < NVM_DIRTY_MASK_MAX; i++) {
+		NvM_Generation[i]   = 0u;
+		NvM_InFlightGen[i]  = 0u;
+	}
 	NvM_Initialized    = true;
 }
 
@@ -187,6 +312,12 @@ void NvM_MainFunction(void)
 	uint16_t id;
 
 	NvM_PortMainFunction();
+
+	/* 先在途完成判定，再推进 WriteAll：
+	 * ① `NvM_WriteBlock()` 直接投的块也要在这里收尾，所以不能放在下面的
+	 *    `!NvM_WriteAllActive` 判断之后；
+	 * ② 先清脏再选下一个块，同一拍里刚成功的块不会被下一轮重复投递。 */
+	NvM_UpdateCompletedWrites();
 
 	if (!NvM_WriteAllActive) {
 		return;
@@ -213,7 +344,9 @@ void NvM_MainFunction(void)
 			return;
 		}
 
-		NvM_ClearDirty(id);
+		/* 只登记在途，不清脏：厂商引擎随后才真正写 Flash，最终结果由
+		 * `NvM_UpdateCompletedWrites()` 确认。 */
+		NvM_MarkWriteInFlight(id);
 		return;
 	}
 
@@ -261,10 +394,15 @@ Std_ReturnType NvM_ReadBlock(NvM_BlockIdType BlockId, void *NvM_DstPtr)
  *       就是这么写的（计数直接加在 `Dcm_NvmSecurityAccess_Ram` 上，
  *       然后 `NvM_WriteBlock(id, NULL)` 把它刷进 Flash）。
  *
- * @note 受理成功后立刻清脏标志：本工程所有块都配成立即写
- *       （`NvM_Cfg.c` 的 `immediate = true`），引擎收到就真的写 Flash，
- *       不存在"只写了 RAM"的情况。如果将来有人把某个块改成 `immediate=false`，
- *       **必须同时**去掉这里清脏标志的动作，否则那块数据永远进不了 Flash。
+ * @note 受理成功后只登记"在途代次"并保持脏，**不立刻清脏**：厂商引擎是异步的，
+ *       真正的 Flash 写、CRC 校验、回读在后续每拍 `NvM_MainFunction()` 里完成。
+ *       若之后失败，脏位与代次都还在，下一次 `WriteAll` 会重投；成功且等待期间
+ *       没有新修改时才清脏（见 `NvM_UpdateCompletedWrites()`）。
+ *
+ * @note 本工程所有块都配成立即写（`NvM_Cfg.c` 的 `immediate = true`），
+ *       所以 `NvM_WriteBlock()` 就是一次真正的写请求。将来若有人把某个块改成
+ *       `immediate=false`（只写 RAM），必须把该块的"延迟落盘"接到 WriteAll 流程，
+ *       否则那块数据永远进不了 Flash。
  */
 Std_ReturnType NvM_WriteBlock(NvM_BlockIdType BlockId, const void *NvM_SrcPtr)
 {
@@ -289,7 +427,9 @@ Std_ReturnType NvM_WriteBlock(NvM_BlockIdType BlockId, const void *NvM_SrcPtr)
 		return E_NOT_OK;
 	}
 
-	NvM_ClearDirty((uint16_t)BlockId);
+	/* 入队即一个新代次；最终成功前保持脏 */
+	NvM_MarkModified((uint16_t)BlockId);
+	NvM_MarkWriteInFlight((uint16_t)BlockId);
 
 	return E_OK;
 }
@@ -303,6 +443,8 @@ Std_ReturnType NvM_WriteBlock(NvM_BlockIdType BlockId, const void *NvM_SrcPtr)
  * @note  传 FALSE 不清除脏标志：AUTOSAR 语义是"恢复为未修改"，
  *        但那意味着丢弃用户刚写进 RAM 的数据，本工程不提供这个能力，
  *        所以按"标记 TRUE 有效、FALSE 忽略"处理。
+ * @note  TRUE 会让块代次 +1：若此时该块已有在途写，等这次写成功时
+ *        "在途代次 != 当前代次"，脏位保留，新修改不会被误清。
  */
 Std_ReturnType NvM_SetRamBlockStatus(NvM_BlockIdType BlockId, boolean BlockChanged)
 {
@@ -315,7 +457,7 @@ Std_ReturnType NvM_SetRamBlockStatus(NvM_BlockIdType BlockId, boolean BlockChang
 	}
 
 	if (TRUE == BlockChanged) {
-		NvM_DirtyMask = (uint16_t)(NvM_DirtyMask | (uint16_t)(1u << BlockId));
+		NvM_MarkModified((uint16_t)BlockId);
 	}
 
 	return E_OK;
@@ -441,8 +583,9 @@ MemIf_StatusType NvM_GetStatus(void)
 /**
  * @brief 作业结束通知
  * @note  厂商引擎用"轮询块状态"判完成，不走回调（`NvM_Cfg.c` 里给引擎的
- *        notification 传的是 NULL）。本函数保留是为了满足 `NvM.h` 的接口契约，
- *        当前无人调用。
+ *        notification 传的是 NULL）。当前栈里无人调用本函数；完成与清脏由
+ *        `NvM_MainFunction()` → `NvM_UpdateCompletedWrites()` 的轮询完成，
+ *        语义等价于 AUTOSAR 的 JobEndNotification。保留函数以满足 `NvM.h` 契约。
  */
 void NvM_JobEndNotification(void)
 {
@@ -450,6 +593,8 @@ void NvM_JobEndNotification(void)
 
 /**
  * @brief 作业错误通知（同上，保留接口）
+ * @note  失败路径由 `NvM_UpdateCompletedWrites()` 读最终块状态处理：
+ *        保留脏与代次，下一次 `WriteAll` 重试。本函数当前无人调用。
  */
 void NvM_JobErrorNotification(void)
 {

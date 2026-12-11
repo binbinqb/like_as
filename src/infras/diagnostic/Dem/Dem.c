@@ -41,12 +41,13 @@
  *          调用方一行不用改。
  *
  * @author  binbina
- * @version V1.0.0
+ * @version V1.1.0
  *
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
  * |--------|------------|---------|----------|
  * | V1.0.0 | 2026-11-11 | binbina | 首版：DTC 状态表 + Dem API 子集（供 Dcm 0x14/0x19 使用） |
+ * | V1.1.0 | 2026-12-11 | binbina | P7-H3：DTC 块写改为最终成功才清脏，失败保留重试（DM-1） |
  */
 
 #include "Dem.h"
@@ -93,6 +94,20 @@ static bool s_ready;
 
 /** @brief 有未落盘的修改 */
 static bool s_dirty;
+
+/**
+ * @brief 是否已向 NvM 提交 DTC 块写、还在等最终结果
+ * @note  提交返回 `E_OK` 只代表 NvM 受理，不代表 Flash 已写完。真正的
+ *        "写成功/失败"要在下一次 `Dem_MainFunction()` 里用 `NvM_GetErrorStatus()`
+ *        读最终块状态判断（见 `Dem_MainFunction()` 的注释）。
+ */
+static bool s_writePending;
+
+/** @brief DTC 表的修改代次（每次标记脏 +1） */
+static uint16_t s_generation;
+
+/** @brief 提交写时的代次快照，用于识别"提交后又被修改" */
+static uint16_t s_submitGen;
 
 /** @brief 最近一次 `Dem_SetDTCFilter()` 的状态掩码（0 = 不过滤） */
 static uint8_t s_filterMask;
@@ -175,6 +190,17 @@ static uint8_t Dem_EventToChannel(Dem_EventIdType eventId)
 }
 
 /**
+ * @brief 标记 DTC 表已修改：置脏并推进代次
+ * @note  代次让"提交后、写完成前"发生的新修改不会被那次写的成功回执误清；
+ *        参考 NvM 包装层的在途代次机制（`NvM.c` 的 @ref NVM_INFLIGHT）。
+ */
+static void Dem_MarkDirty(void)
+{
+	s_dirty = true;
+	s_generation++;
+}
+
+/**
  * @brief 记录一次"失败"：建条目 / 累加次数 / 置状态位 / 存现场
  * @param[in] channel  通道号
  * @param[in] errBits  现场快照（错误位图），0 表示不更新快照
@@ -222,7 +248,7 @@ static void Dem_StoreFailed(uint8_t channel, uint8_t errBits, uint8_t fltConf)
 	rec->status  |= (uint8_t)(DEM_UDS_STATUS_TF | DEM_UDS_STATUS_TFTOC |
 	                          DEM_UDS_STATUS_PDTC | DEM_UDS_STATUS_CDTC |
 	                          DEM_UDS_STATUS_WIR);
-	s_dirty = true;
+	Dem_MarkDirty();
 }
 
 /**
@@ -241,7 +267,7 @@ static void Dem_StorePassed(uint8_t channel)
 	}
 
 	rec->status &= (uint8_t)(~DEM_UDS_STATUS_TF);
-	s_dirty = true;
+	Dem_MarkDirty();
 }
 
 /** @brief 判断记录是否满足当前过滤掩码 */
@@ -265,6 +291,9 @@ void Dem_PreInit(void)
 	s_bootSeq         = 0u;
 	s_ready           = false;
 	s_dirty           = false;
+	s_writePending    = false;
+	s_generation      = 0u;
+	s_submitGen       = 0u;
 	s_filterMask      = 0u;
 	s_iterIdx         = 0u;
 	s_selectedDtc     = 0u;
@@ -534,7 +563,7 @@ Std_ReturnType Dem_ClearDTC(uint8_t ClientId)
 	}
 
 	if (cleared != 0u) {
-		s_dirty = true;
+		Dem_MarkDirty();
 	}
 
 	/* 清码成功即视为"操作循环重新开始"：遍历游标也复位 */
@@ -558,11 +587,30 @@ Std_ReturnType Dem_EnableDTCSetting(uint8_t ClientId)
 
 /**
  * @brief 周期任务：脏数据落盘
- * @note  放进 10 ms 节拍。内部判断引擎是否空闲，非空闲直接返回，不阻塞 ——
- *        与 M4 里 `Fault_MainFunction()` 的策略一致。
+ *
+ * @details 三个状态，按 10 ms 节拍推进：
+ *          1. **提交**：NvM 空闲且没有在等结果的写 → `NvM_WriteBlock(id, NULL)`；
+ *             受理成功只记 `s_writePending`，**不清脏**。
+ *          2. **等待**：NvM 不空闲（引擎队列/状态机在跑）→ 直接返回。
+ *          3. **确认**：NvM 空闲且 `s_writePending` → 用 `NvM_GetErrorStatus()`
+ *             读 DTC 块的**最终**结果：
+ *             - `NVM_REQ_OK` 且提交后没有新修改（代次一致）→ 清脏；
+ *             - 失败，或等待期间又改了表 → 保留脏，下一拍重新提交。
+ *
+ *          @note 为什么不在受理时清脏：厂商引擎异步写，受理后还可能失败
+ *                （Codex F-04 / DM-1）。受理就清脏会让失败的那次写再也没人重试，
+ *                RAM 里最新的 DTC 表在掉电后丢失。
+ *          @note 为什么不引入回调：本栈厂商引擎的通知回调传的是 NULL，
+ *                `NvM_JobEndNotification()` 不会被调用；NvM 包装层也是用
+ *                "引擎空闲 + 块最终状态"轮询判完成，Dem 沿用同一判据。
+ *          @note 持续失败时会每拍重试（10 ms）。这是"失败保留、可重试"的直接
+ *                结果；FEE 底层对持续擦写失败有自身的错误/恢复处理，
+ *                本模块不额外做退避，避免把"暂时失败"判成永久放弃。
  */
 void Dem_MainFunction(void)
 {
+	NvM_RequestResultType result = NVM_REQ_PENDING;
+
 	if ((!s_ready) || (!s_dirty)) {
 		return;
 	}
@@ -571,8 +619,20 @@ void Dem_MainFunction(void)
 		return;
 	}
 
+	if (s_writePending) {
+		/* 上一次提交已随引擎排空而结束：以最终块状态为准 */
+		if ((NvM_GetErrorStatus((NvM_BlockIdType)DEM_CFG_NVM_BLOCK_ID, &result) == E_OK) &&
+		    (result == NVM_REQ_OK) && (s_submitGen == s_generation)) {
+			s_dirty = false;
+		}
+		/* 失败或提交后又有修改：s_dirty 保留，下一拍重新提交 */
+		s_writePending = false;
+		return;
+	}
+
 	if (NvM_WriteBlock((NvM_BlockIdType)DEM_CFG_NVM_BLOCK_ID, NULL) == E_OK) {
-		s_dirty = false;
+		s_writePending = true;
+		s_submitGen    = s_generation;
 	}
 }
 
