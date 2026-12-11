@@ -11,7 +11,7 @@ App、AppB 和 Boot 使用 Kconfig、CMake（3.20 或更新）、Ninja 和 Arm G
 新电脑从 [Windows 换机搭建手册](doc/Windows换机搭建手册.md) 开始。
 
 ```powershell
-python -m pip install kconfiglib jinja2 ply cantools
+python -m pip install kconfiglib pyyaml
 .\build.bat --app=App
 .\build.bat --app=AppB
 .\build.bat --app=Boot

@@ -1,15 +1,12 @@
-# clangd 配置（可选；已装 cpptools 的话可以不用）。
-#
-# 为什么需要 Compiler：
-#   clangd 用自己的 clang 前端，默认不知道 arm-none-eabi-gcc 的系统头在哪，
-#   会满屏报 "stdint.h file not found"。指定 Compiler 后，clangd 以
-#   --query-driver 的方式向这个 gcc 查询系统 include 路径。
-#
-# 这里只写命令名，不写绝对路径：请把 %ARMGCC%\bin 加入 PATH。
-# 构建本身不依赖 PATH —— CMake 从 ARMGCC 环境变量取绝对路径。
+# App 的编译参数也用于 AppB 共用的应用与 BSW 源文件。
 CompileFlags:
   CompilationDatabase: project/cvm0146_evb/app/build/app_a
-  Compiler: arm-none-eabi-gcc
 
 Diagnostics:
   UnusedIncludes: None
+
+---
+If:
+  PathMatch: project/cvm0146_evb/boot/.*
+CompileFlags:
+  CompilationDatabase: project/cvm0146_evb/boot/build

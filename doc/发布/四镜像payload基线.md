@@ -4,7 +4,7 @@
 > [四镜像payload基线.json](四镜像payload基线.json)，可直接交给
 > `python tools/build/release_build.py --baseline <json>` 使用。
 > 判定口径：四个镜像 `.s19` 剔除 S0（文件头）后逐行 sha256，见
-> [构建框架设计方案](../架构设计/构建框架设计方案.md) G1。
+> [like_as 架构设计](../架构设计/like_as%20架构设计.md) §4.5。
 
 ## 1. 判定口径
 

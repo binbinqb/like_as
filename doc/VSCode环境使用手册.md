@@ -13,7 +13,7 @@
 | J-Link | V9（S/N 602717758），驱动 7.56 | 授权含 FlashDL / GDB |
 | 器件包 | `C:\Program Files\SEGGER\JLink\Devices\CVA_BLUE_WHALE\CVM01xx\` | `CVM0146_PFLASH.FLM` / `DFLASH.FLM` / `JLinkScript` |
 | SVD | `%LOCALAPPDATA%\CVA\CVM014x.svd` | 已写进 launch.json，调试时可看外设寄存器 |
-| 索引引擎 | **clangd（独占）** | cpptools 已卸载；靠 `project/cvm0146_evb/app/build/app_a/compile_commands.json` + `.clangd`（Compiler） |
+| 索引引擎 | **clangd（独占）** | 工作区使用 clangd，App 和 Boot 分别使用各自的编译数据库 |
 
 VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-viewer / memory-view / rtos-views / debug-tracker）、`clangd`、`hexeditor`、`gnu-mapfiles`、`python`。串口日志另装 `ms-vscode.vscode-serial-monitor`（可选）。
 
@@ -23,8 +23,9 @@ VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-v
 |---|---|
 | `.vscode/tasks.json` | `build App`（默认 Ctrl+Shift+B）/ `build Boot` / `build AppB` / `gen compdb` / `flash App (CSpyBat)` / `flash Boot (CSpyBat)` |
 | `.vscode/launch.json` | `J-Link: Debug App`（编译+下载+停 main）/ `J-Link: Debug Boot` / `J-Link: Attach (no download)` |
-| `.clangd` | `Compiler: arm-none-eabi-gcc`（需 `%ARMGCC%\bin` 在 PATH），解决 `stdint.h not found` |
-| `compile_commands.json` | CMake 输出到 `project/cvm0146_evb/app/build/app_a/`，供 clangd 索引默认 App |
+| `.clangd` | 默认用 App 编译数据库，Boot 源文件用 Boot 数据库 |
+| `.vscode/settings.json` | 启用 clangd 后台索引，允许查询编译数据库中的 ARM GCC |
+| `compile_commands.json` | CMake 分别输出到 `project/cvm0146_evb/app/build/app_a/` 和 `project/cvm0146_evb/boot/build/` |
 
 > ⚠ `tasks.json` 的 `$gcc` problem matcher 是 VSCode 内置的，不依赖 cpptools，卸载后红线报错不受影响。
 
@@ -53,7 +54,7 @@ VSCode 扩展（本工程相关）：`cortex-debug` 全家桶（含 peripheral-v
 Serial Monitor 扩展 → COM2 / 115200。**与 `boot_accept.py` 互斥**（抢 COM2）。
 
 ### 3.5 `gen compdb` 何时跑
-日常构建会刷新 App 编译数据库。只需生成配置和索引时，运行 `gen compdb` 或 `.\build.bat --generate`。
+构建会刷新对应镜像的编译数据库。只需更新索引时，运行 `gen compdb`，该任务会依次生成 App 和 Boot 的配置与编译数据库。换机后，先按构建说明设置 `ARMGCC`，再从 VS Code 打开仓库根目录。如果 clangd 未加入 PATH，在 VS Code 用户设置里将 `clangd.path` 指向本机的 `clangd.exe`，然后重载窗口。
 
 ### 3.6 日常流
 ```
@@ -88,7 +89,7 @@ Serial Monitor 扩展 → COM2 / 115200。**与 `boot_accept.py` 互斥**（抢 
 | `Cannot connect to J-Link` | 探针没插 / 被别的进程占用 | 查占用：调试会话、boot_accept、JLink.exe 别同时开 |
 | `Error while loading flash algo ELF file` | 器件包缺失 | 确认 `JLink\Devices\CVA_BLUE_WHALE\` 存在 |
 | gdb 报 `Remote doesn't know how to detach` | GDB Server 不支持远程 detach | 无害，批处理里用 `quit` 收尾 |
-| clangd 报 `stdint.h not found` | query-driver 失效 | 检查 `.clangd` 的 `Compiler:` 路径；或重跑 `gen compdb` |
+| clangd 报 `stdint.h not found` | query-driver 失效 | 检查 clangd 输出中的 GCC 查询结果和编译数据库内的 GCC 路径，再重跑 `gen compdb` |
 | 跳转/补全滞后 | compdb 过期 | Run Task → `gen compdb` |
 | 调试下载后板子不动 | CPU 停在断点 | 工具条「重启」或复位 |
 

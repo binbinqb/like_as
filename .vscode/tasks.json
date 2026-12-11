@@ -32,12 +32,27 @@
 			"presentation": { "clear": true }
 		},
 		{
-			// 重新配置 App 后，clangd 读取构建目录中的编译数据库。
 			"label": "gen compdb",
+			"dependsOrder": "sequence",
+			"dependsOn": ["gen compdb App", "gen compdb Boot"],
+			"problemMatcher": []
+		},
+		{
+			"label": "gen compdb App",
 			"type": "shell",
 			"command": "${workspaceFolder}/build.bat",
 			"args": ["--app=App", "--generate"],
 			"options": { "cwd": "${workspaceFolder}" },
+			"hide": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "gen compdb Boot",
+			"type": "shell",
+			"command": "${workspaceFolder}/build.bat",
+			"args": ["--app=Boot", "--generate"],
+			"options": { "cwd": "${workspaceFolder}" },
+			"hide": true,
 			"problemMatcher": []
 		},
 		{

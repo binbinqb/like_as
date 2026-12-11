@@ -53,9 +53,9 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
   0x10/0x22/0x27/0x3E 裁剪），配置表在 `test_dcm.c` 内按 `Dcm_Priv.h`
   字段顺序定义；app 的 0x2E/0x14/0x19/0x31 依赖 NvM/Dem/FlashLoader，
   刻意不链接，因此不需要这些后端 stub。
-- `Dcm.c` 的 `Dcm_MainFunction_Request/Response` 没有前向声明（GCC 14
-  视为错误），Host 用 `-include src/platform/host/test/Dcm_HostCompat.h`
-  只在测试套件内补齐声明，不改 `src/infras/`；R1 修运行时后应删除。
+- `Dcm.c` 的 `Dcm_MainFunction_Request/Response` 前向声明已补进
+  `Dcm_Priv.h`（P7 R2），R0 用过的 `Dcm_HostCompat.h` 与 `-include`
+  兼容垫片已删除，Host 与固件编同一份头。
 
 ## 不要做什么
 
