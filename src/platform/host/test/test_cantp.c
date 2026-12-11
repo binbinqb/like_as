@@ -19,6 +19,32 @@
  *          | G | 多帧发送：等 FC、FC(CTS/WAIT/OVFLW)、BS 重发 FC、STmin 间隔 |
  *          | H | N_As/N_Bs 超时、发送确认失败、CopyTxData 失败、功能寻址限制 |
  *          | I | 参数错误 / 非法通道 DET；1 ms 主函数与 10 ms 主函数入口 |
+ *          | J | 长度边界：SF 0/1/7、FF 8/255/256/4095/4096（FF_DL 截断现状） |
+ *          | K | padding 0/0xCC/0xA5、接收侧不校验 padding、功能寻址 RX 不区分 |
+ *          | L | FC 细节：BS 分块、STmin(0xF1..0xF9/0x7F/保留值)、非法 FS、FC 长度不足 |
+ *          | M | 超时边界（N_As/N_Bs/N_Cr=0）、CF 忙重试、FC 发送重试、上层 BUSY/OVFL 现状 |
+ *          | N | DET/非法通道/空指针补充、未知 PCI、空闲状态发送确认 |
+ *
+ *          @section CANTPTEST_R1 R0 冻结的已知偏差（R1 待改）
+ *          - **FF_DL 4096 入口接受但帧内 DL 截断**：`CanTp_SendFf()` 只把
+ *            `sduLength` 的低 12 位拼进 PCI（`(sduLength >> 8) & 0x0F`），
+ *            `4096` 发出后对端看到 `FF_DL=0`（`CanTp.c:423`），发送入口没有
+ *            按 `0xFFFF` 上限校验/拒绝。
+ *          - **StartOfReception 返 BUSY 时回 OVFLW**：`CanTp_HandleFf()`
+ *            对 `BUFREQ_E_BUSY` 与 `BUFREQ_E_NOT_OK` 一视同仁，均回
+ *            FC(OVFLW) 并复位（`CanTp.c:242-248`）；ISO 15765-2 要求
+ *            BUSY 时回 FC(WAIT) 保留接收上下文。
+ *          - **CopyTxData 返 BUSY 直接中止**：`CanTp_FetchTxData()` 把
+ *            `BUFREQ_E_BUSY` 当失败（`CanTp.c:351-356`），应等待重试。
+ *          - **STmin 保留值按 0**：`CanTp_DecodeStMin()` 把 `>0x7F` 全部当 0
+ *            （`CanTp.c:147-154`），ISO 要求保留值 `0xFA..0xFF` 按 `0x7F`。
+ *          - **N_As/N_Bs/N_Cr 配 0 时超时被静默关闭**：`timer==0` 被主函数
+ *            当作"未启动"（`CanTp.c:724-731`），配置 0 的通道永不超时。
+ *          - **空闲收到 E_NOT_OK 发送确认仍回调 PduR**：`CanTp_TxConfirmation()`
+ *            先判失败再看状态（`CanTp.c:616-620`），无在途帧时也会
+ *            `PduR_CanTpTxConfirmation(E_NOT_OK)`。
+ *
+ *          @note R0 只冻结现状：上述偏差均以 `R1 待改：` 前缀断言，不改运行时。
  *
  *          @note 本用例发现的待定夺问题：CanIf 返回 CAN_BUSY 触发
  *          `CANTP_ST_TX_RETRY` 后，`CanTp.c` 再次调
@@ -32,12 +58,13 @@
  *          接口也不声明）；真实 CanIf 队列、驱动中断上下文、总线位时序。
  *
  * @author  binbina
- * @version V1.0.0
+ * @version V1.1.0
  *
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
  * |--------|------------|---------|----------|
  * | V1.0.0 | 2026-12-10 | binbina | 首版：P6c CanTp 异常路径 Host 用例 |
+ * | V1.1.0 | 2026-12-11 | binbina | P7 R0 回归安全网：补长度/padding/功能寻址/FC/超时背压/DET 六组边界，已知偏差标 R1 待改 |
  */
 
 #include <stdio.h>
@@ -365,13 +392,20 @@ static void Tst_RxFrame(const uint8_t *data, PduLengthType len)
 static Std_ReturnType Tst_Transmit(const uint8_t *data, PduLengthType len)
 {
 	PduInfoType info;
+	PduLengthType copyLen = len;
 
-	if (len <= (PduLengthType)sizeof(s_txSource))
+	/* 大长度（FF_DL 边界用例）只保留前 64 字节：CanTp 首帧只取 6 字节，
+	 * 但 stub 的 s_txSourceLen 必须是声明的整包长度，否则取数会失败。 */
+	if (copyLen > (PduLengthType)sizeof(s_txSource))
 	{
-		(void)memmove(s_txSource, data, (size_t)len);
-		s_txSourceLen = len;
-		s_txSourceOffset = 0u;
+		copyLen = (PduLengthType)sizeof(s_txSource);
 	}
+	if (copyLen > 0u)
+	{
+		(void)memmove(s_txSource, data, (size_t)copyLen);
+	}
+	s_txSourceLen = len;
+	s_txSourceOffset = 0u;
 
 	info.SduDataPtr = (uint8_t *)data;
 	info.SduLength = len;
@@ -433,6 +467,22 @@ static void Phase_UninitAndInit(void)
 	CanTp_InitChannel((uint8_t)TST_CH);
 	CheckDet("未初始化 InitChannel 上报 CANTP_E_UNINIT（api=0x01）", 0x01u, CANTP_E_UNINIT);
 
+	/* 未初始化时接收/确认/快速主函数入口也只报 DET 不崩 */
+	s_detCount = 0;
+	CanTp_RxIndication((PduIdType)TST_CH, NULL);
+	CheckDet("未初始化 RxIndication 上报 CANTP_E_UNINIT（api=0x04）", 0x04u,
+	         CANTP_E_UNINIT);
+
+	s_detCount = 0;
+	CanTp_TxConfirmation((PduIdType)TST_CH, E_OK);
+	CheckDet("未初始化 TxConfirmation 上报 CANTP_E_UNINIT（api=0x05）", 0x05u,
+	         CANTP_E_UNINIT);
+
+	s_detCount = 0;
+	CanTp_MainFunction_Fast();
+	CheckDet("未初始化 MainFunction_Fast 上报 CANTP_E_UNINIT（api=0x07）", 0x07u,
+	         CANTP_E_UNINIT);
+
 	/* 初始化后 */
 	CanTp_Init(NULL);
 	CheckState("Init 后通道空闲", CANTP_ST_IDLE);
@@ -448,6 +498,11 @@ static void Phase_UninitAndInit(void)
 	CanTp_InitChannel((uint8_t)TST_CH_INVALID);
 	CheckDet("InitChannel 非法通道上报 CANTP_E_PARAM_ID（api=0x01）", 0x01u,
 	         CANTP_E_PARAM_ID);
+
+	s_detCount = 0;
+	CanTp_GetVersionInfo(NULL);
+	CheckDet("GetVersionInfo(NULL) 上报 CANTP_E_PARAM_POINTER（api=0x03）",
+	         0x03u, CANTP_E_PARAM_POINTER);
 }
 
 /** @brief B. SF 发送 */
@@ -951,6 +1006,582 @@ static void Phase_ApiErrors(void)
 	CheckState("空闲时主函数空转不改状态", CANTP_ST_IDLE);
 }
 
+/* ============================ [ J~N：P7 R0 边界补充 ] ============================ */
+
+/** @brief 用固定图案填发送源（0x10, 0x11, ...） */
+static void Tst_FillSource(PduLengthType len)
+{
+	PduLengthType index;
+
+	for (index = 0u; (index < len) && (index < (PduLengthType)sizeof(s_txSource)); index++)
+	{
+		s_txSource[index] = (uint8_t)(0x10u + index);
+	}
+}
+
+/** @brief 发起一条多帧发送并确认首帧（进入等 FC） */
+static void Tst_StartFf(PduLengthType len)
+{
+	Tst_Reset();
+	Tst_FillSource(len);
+	(void)Tst_Transmit(s_txSource, len);
+	Tst_TxConfirm(E_OK);
+}
+
+/** @brief J. 长度边界：SF 0/1/7、FF 8/255/256/4095/4096 */
+static void Phase_LengthBoundaries(void)
+{
+	uint8_t one[1] = { 0x42u };
+	uint8_t seven[7] = { 0xA1u, 0xA2u, 0xA3u, 0xA4u, 0xA5u, 0xA6u, 0xA7u };
+	uint8_t eight[8] = { 0xB0u, 0xB1u, 0xB2u, 0xB3u, 0xB4u, 0xB5u, 0xB6u, 0xB7u };
+
+	(void)printf("-- J. 长度边界（SF/FF 分支）--\n");
+
+	/* 长度 0：不进入发送状态机 */
+	Tst_Reset();
+	CheckEq("长度 0 Transmit → E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)Tst_Transmit(one, 0u));
+	CheckEq("长度 0 不调 CanIf", 0, s_canIfCalls);
+	CheckState("长度 0 后仍 IDLE", CANTP_ST_IDLE);
+
+	/* 长度 1：SF 最小长度 */
+	Tst_Reset();
+	CheckEq("长度 1 → SF 发送 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(one, 1u));
+	CheckEq("长度 1 PCI = 0x01", 0x01u, s_canIfLastData[0]);
+	CheckEq("长度 1 CanIf 帧长仍为 LL_DL(8)", 8u, (uint32_t)s_canIfLastLen);
+	Check("长度 1 载荷 42 + padding 填满", (0x42u == s_canIfLastData[1]) &&
+	      (0xCCu == s_canIfLastData[2]) && (0xCCu == s_canIfLastData[7]));
+	CheckState("长度 1 等发送确认", CANTP_ST_TX_SF_CONFIRM);
+	Tst_TxConfirm(E_OK);
+
+	/* 长度 7：SF 最大长度，恰好填满无 padding */
+	Tst_Reset();
+	CheckEq("长度 7 → SF 发送 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(seven, 7u));
+	CheckEq("长度 7 PCI = 0x07", 0x07u, s_canIfLastData[0]);
+	Check("长度 7 载荷 A1..A7", (0xA1u == s_canIfLastData[1]) &&
+	      (0xA7u == s_canIfLastData[7]));
+	Check("长度 7 末字节为载荷而非 padding", 0xA7u == s_canIfLastData[7]);
+	Tst_TxConfirm(E_OK);
+
+	/* 长度 8：跨入 FF 分支 */
+	Tst_Reset();
+	CheckEq("长度 8 → FF 发送 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(eight, 8u));
+	CheckEq("长度 8 转 FF（PCI 0x10）", 0x10u, s_canIfLastData[0]);
+	CheckEq("长度 8 FF_DL 低字节 = 0x08", 0x08u, s_canIfLastData[1]);
+	CheckEq("长度 8 FF 首帧载 6 字节", 6u, (uint32_t)s_chCtx[0].txOffset);
+	Check("长度 8 FF 首帧载荷 B0..B5", (0xB0u == s_canIfLastData[2]) &&
+	      (0xB5u == s_canIfLastData[7]));
+	CheckState("长度 8 FF 后等发送确认", CANTP_ST_TX_FF_CONFIRM);
+	Tst_TxConfirm(E_OK);
+	CheckState("长度 8 FF 确认后等 FC", CANTP_ST_TX_WAIT_FC);
+	CheckEq("长度 8 等 FC 超时 = N_Bs(4)", 4u, (uint32_t)s_chCtx[0].timer);
+
+	/* FF_DL = 255（0x0FF）：高 4 位为 0 */
+	Tst_Reset();
+	CheckEq("FF_DL 255 发送受理 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(s_txSource, 255u));
+	CheckEq("FF_DL 255 PCI 高 4 位 = 0x10", 0x10u, s_canIfLastData[0]);
+	CheckEq("FF_DL 255 低字节 = 0xFF", 0xFFu, s_canIfLastData[1]);
+	CheckEq("FF_DL 255 内部 sduLength", 255u, (uint32_t)s_chCtx[0].sduLength);
+
+	/* FF_DL = 256（0x100）：高 4 位 = 1 */
+	Tst_Reset();
+	CheckEq("FF_DL 256 发送受理 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(s_txSource, 256u));
+	CheckEq("FF_DL 256 PCI 高 4 位 = 0x11", 0x11u, s_canIfLastData[0]);
+	CheckEq("FF_DL 256 低字节 = 0x00", 0x00u, s_canIfLastData[1]);
+
+	/* FF_DL = 4095（0xFFF）：12 位上限 */
+	Tst_Reset();
+	CheckEq("FF_DL 4095 发送受理 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(s_txSource, 4095u));
+	CheckEq("FF_DL 4095 PCI 高 4 位 = 0x1F", 0x1Fu, s_canIfLastData[0]);
+	CheckEq("FF_DL 4095 低字节 = 0xFF", 0xFFu, s_canIfLastData[1]);
+
+	/* FF_DL = 4096：入口接受但帧内高 4 位丢失（R1 待改） */
+	Tst_Reset();
+	CheckEq("R1 待改：FF_DL 4096 发送入口受理（无 0xFFF 上限拒绝）", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(s_txSource, 4096u));
+	CheckEq("R1 待改：FF_DL 4096 帧内只保留低 12 位 → PCI 高 4 位回落 0x10",
+	        0x10u, s_canIfLastData[0]);
+	CheckEq("R1 待改：FF_DL 4096 帧内低字节被截断为 0x00", 0x00u,
+	        s_canIfLastData[1]);
+	CheckEq("R1 待改：FF_DL 4096 内部 sduLength 仍是 4096", 4096u,
+	        (uint32_t)s_chCtx[0].sduLength);
+}
+
+/** @brief K. padding / 接收侧不校验 padding / 功能寻址现状 */
+static void Phase_PaddingAndFunctional(void)
+{
+	uint8_t sf3[3] = { 0x11u, 0x22u, 0x33u };
+	uint8_t sf2[2] = { 0x44u, 0x55u };
+	uint8_t ff10[TST_LL_DL] = { 0x10u, 0x0Au, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u };
+	uint8_t sfPad[TST_LL_DL] = { 0x03u, 0xAAu, 0xBBu, 0xCCu, 0x00u, 0xFFu, 0x55u, 0xAAu };
+	uint8_t cfTail[TST_LL_DL] = { 0x21u, 0x01u, 0x02u, 0x03u, 0x04u, 0xEEu, 0xEEu, 0xEEu };
+	uint8_t sfF[2] = { 0xABu, 0xCDu };
+	uint8_t eight[8] = { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u };
+
+	(void)printf("-- K. padding / 功能寻址现状 --\n");
+
+	/* padding = 0：短帧尾部填 0 */
+	Tst_Reset();
+	s_chCfg[0].padding = 0x00u;
+	CheckEq("padding=0 SF 发送 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(sf3, 3u));
+	Check("padding=0 尾部 5 字节填 0", (0u == s_canIfLastData[4]) &&
+	      (0u == s_canIfLastData[5]) && (0u == s_canIfLastData[6]) &&
+	      (0u == s_canIfLastData[7]));
+	Tst_TxConfirm(E_OK);
+
+	/* padding = 0xA5：短帧尾部填配置值 */
+	Tst_Reset();
+	s_chCfg[0].padding = 0xA5u;
+	CheckEq("padding=0xA5 SF 发送 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(sf2, 2u));
+	Check("padding=0xA5 尾部 6 字节填 0xA5", (0xA5u == s_canIfLastData[3]) &&
+	      (0xA5u == s_canIfLastData[5]) && (0xA5u == s_canIfLastData[7]));
+	Tst_TxConfirm(E_OK);
+
+	/* 流控帧同样使用配置的 padding */
+	Tst_Reset();
+	s_chCfg[0].padding = 0x5Au;
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	CheckEq("FF 后发流控帧一次", 1, s_canIfCalls);
+	Check("FC 帧用配置 padding(0x5A) 填满", (0x30u == s_canIfLastData[0]) &&
+	      (0x5Au == s_canIfLastData[3]) && (0x5Au == s_canIfLastData[7]));
+	Tst_TxConfirm(E_OK);
+
+	/* 接收侧不校验 padding：只按 PCI 长度交付 */
+	Tst_Reset();
+	Tst_RxFrame(sfPad, (PduLengthType)TST_LL_DL);
+	CheckEq("接收 SF 只认 PCI 长度(3)", 3u, (uint32_t)s_rxAssembledLen);
+	Check("接收 SF 只交付 PCI 长度内数据", (0xAAu == s_rxAssembled[0]) &&
+	      (0xBBu == s_rxAssembled[1]) && (0xCCu == s_rxAssembled[2]));
+	CheckEq("接收 SF padding 非 0xCC 也不拒绝", (uint32_t)E_OK,
+	        (uint32_t)s_rxIndLast);
+
+	/* 接收 CF 多余字节按剩余长度截断 */
+	Tst_Reset();
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	Tst_TxConfirm(E_OK);
+	Tst_RxFrame(cfTail, (PduLengthType)TST_LL_DL);
+	CheckEq("接收 CF 按剩余长度截断（共 10）", 10u, (uint32_t)s_rxAssembledLen);
+	Check("接收 CF 尾部 3 个填充字节不进入上层",
+	      (0x01u == s_rxAssembled[6]) && (0x04u == s_rxAssembled[9]));
+	CheckEq("接收 CF 尾部多余字节不校验", (uint32_t)E_OK, (uint32_t)s_rxIndLast);
+
+	/* 功能寻址 RX：当前实现不区分物理/功能 */
+	Tst_Reset();
+	s_chCfg[0].comType = CANTP_FUNCTIONAL;
+	Tst_RxFrame(sfPad, (PduLengthType)TST_LL_DL);
+	CheckEq("功能寻址 RX 当前照收 SF（StartOfReception）", 1, s_startCalls);
+	CheckEq("功能寻址 RX 当前照收 SF（RxIndication E_OK）", (uint32_t)E_OK,
+	        (uint32_t)s_rxIndLast);
+
+	Tst_Reset();
+	s_chCfg[0].comType = CANTP_FUNCTIONAL;
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	CheckEq("功能寻址 RX 当前照收 FF（StartOfReception）", 1, s_startCalls);
+	CheckEq("功能寻址 FF 后照发 FC", 1, s_canIfCalls);
+	CheckEq("功能寻址 FF 后 FC 仍是 CTS", 0x30u, s_canIfLastData[0]);
+	CheckState("功能寻址 FF 后等 CF", CANTP_ST_RX_WAIT_CF);
+	Tst_TxConfirm(E_OK);
+
+	/* 功能寻址 TX：单帧可发，多帧拒绝 */
+	Tst_Reset();
+	s_chCfg[0].comType = CANTP_FUNCTIONAL;
+	CheckEq("功能寻址 SF 发送 E_OK", (uint32_t)E_OK,
+	        (uint32_t)Tst_Transmit(sfF, 2u));
+	CheckEq("功能寻址 SF PCI = 0x02", 0x02u, s_canIfLastData[0]);
+	Tst_TxConfirm(E_OK);
+
+	Tst_Reset();
+	s_chCfg[0].comType = CANTP_FUNCTIONAL;
+	s_detCount = 0;
+	CheckEq("功能寻址 8 字节多帧 → E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)Tst_Transmit(eight, 8u));
+	CheckEq("功能寻址多帧不调 CanIf", 0, s_canIfCalls);
+	CheckEq("功能寻址多帧拒绝不报 DET", 0, s_detCount);
+	CheckState("功能寻址多帧拒绝后 IDLE", CANTP_ST_IDLE);
+	s_chCfg[0].comType = CANTP_PHYSICAL;
+}
+
+/** @brief L. FC 细节：BS / STmin / 非法 FS / 帧长不足 / 分块 */
+static void Phase_FlowControlEdge(void)
+{
+	uint8_t fcShort[2] = { 0x30u, 0x00u };
+	uint8_t fcTiny[1] = { 0x30u };
+	uint8_t fcIdle[3] = { 0x30u, 0x00u, 0x00u };
+	uint16_t timerBefore;
+	int i;
+
+	(void)printf("-- L. FC 细节（BS/STmin/非法 FS）--\n");
+
+	/* STmin = 0xF1：当前按 0 处理，立即发 CF */
+	Tst_StartFf(10u);
+	Tst_InjFc(0x00u, 0x00u, 0xF1u);
+	CheckEq("STmin=0xF1 当前解析为 0", 0u, (uint32_t)s_chCtx[0].stMinMs);
+	CheckEq("STmin=0xF1 立即发 CF（CanIf 2 次）", 2, s_canIfCalls);
+	CheckState("STmin=0xF1 后等 CF 确认", CANTP_ST_TX_CF_CONFIRM);
+
+	/* STmin = 0xF9：同样按 0 */
+	Tst_StartFf(10u);
+	Tst_InjFc(0x00u, 0x00u, 0xF9u);
+	CheckEq("STmin=0xF9 当前解析为 0", 0u, (uint32_t)s_chCtx[0].stMinMs);
+	CheckEq("STmin=0xF9 立即发 CF", 2, s_canIfCalls);
+
+	/* STmin = 0x7F：127 个 1 ms 拍 */
+	Tst_StartFf(10u);
+	Tst_InjFc(0x00u, 0x00u, 0x7Fu);
+	CheckEq("STmin=0x7F 解析为 127ms", 127u, (uint32_t)s_chCtx[0].stMinMs);
+	CheckEq("STmin=0x7F 倒计时 = 127", 127u, (uint32_t)s_chCtx[0].stMinTimer);
+	CheckState("STmin=0x7F 进入 CF 间隔等待", CANTP_ST_TX_CF_GAP);
+	for (i = 0; i < 126; i++)
+	{
+		CanTp_MainFunction_Fast();
+	}
+	CheckEq("STmin 未到（126 个 1ms 拍）不发 CF", 1, s_canIfCalls);
+	CanTp_MainFunction_Fast();
+	CheckEq("STmin=127 到期后发 CF", 2, s_canIfCalls);
+	CheckEq("STmin 到期后倒计时清零", 0u, (uint32_t)s_chCtx[0].stMinTimer);
+
+	/* STmin 保留值 0xFA..0xFF：当前也按 0（R1 待改） */
+	Tst_StartFf(10u);
+	Tst_InjFc(0x00u, 0x00u, 0xFFu);
+	Check("R1 待改：STmin 保留值 0xFF 当前按 0 立即发 CF（ISO 要求按 0x7F）",
+	      (0u == s_chCtx[0].stMinMs) && (2 == s_canIfCalls) &&
+	      (CANTP_ST_TX_CF_CONFIRM == s_chCtx[0].state));
+
+	/* BS = 2：发满一块回等 FC，再收下一个 FC */
+	Tst_StartFf(24u);
+	Tst_InjFc(0x00u, 2u, 0x00u);
+	CheckEq("FC(CTS) BS=2 写入 bsCount", 2u, (uint32_t)s_chCtx[0].bsCount);
+	CheckEq("BS=2 发第一帧 CF", 2, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("BS=2 CF1 确认后发 CF2", 3, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckState("BS=2 发满一块后回等 FC", CANTP_ST_TX_WAIT_FC);
+	CheckEq("回等 FC 超时 = N_Bs(4)", 4u, (uint32_t)s_chCtx[0].timer);
+	Tst_InjFc(0x00u, 2u, 0x00u);
+	CheckEq("第二个 FC(CTS) 后发 CF3", 4, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("BS=2 发送完成 → PduR TxConfirmation E_OK", (uint32_t)E_OK,
+	        (uint32_t)s_txConfLast);
+	CheckState("BS=2 发送完成后 IDLE", CANTP_ST_IDLE);
+
+	/* 非法 FS：忽略，不清超时、不发帧 */
+	Tst_StartFf(10u);
+	timerBefore = s_chCtx[0].timer;
+	Tst_InjFc(0x03u, 0x00u, 0x00u);
+	CheckState("非法 FS(0x03) 被忽略仍等 FC", CANTP_ST_TX_WAIT_FC);
+	CheckEq("非法 FS 不清 N_Bs 定时器", (uint32_t)timerBefore,
+	        (uint32_t)s_chCtx[0].timer);
+	CheckEq("非法 FS 不调 CanIf", 1, s_canIfCalls);
+	CheckEq("非法 FS 不回调 TxConfirmation", 0, s_txConfCalls);
+	Tst_InjFc(0x0Fu, 0x00u, 0x00u);
+	CheckState("非法 FS(0x0F) 被忽略仍等 FC", CANTP_ST_TX_WAIT_FC);
+
+	/* CTS 清零 WAIT 计数 */
+	Tst_StartFf(10u);
+	Tst_InjFc(0x01u, 0x00u, 0x00u);
+	Tst_InjFc(0x01u, 0x00u, 0x00u);
+	CheckEq("两次 WAIT 后 wftCount = 2", 2u, (uint32_t)s_chCtx[0].wftCount);
+	Tst_InjFc(0x00u, 0x00u, 0x00u);
+	CheckEq("CTS 清零 WAIT 计数", 0u, (uint32_t)s_chCtx[0].wftCount);
+	CheckState("CTS 后发 CF", CANTP_ST_TX_CF_CONFIRM);
+
+	/* FC 帧长不足：忽略且不改定时 */
+	Tst_StartFf(10u);
+	timerBefore = s_chCtx[0].timer;
+	Tst_RxFrame(fcTiny, 1u);
+	CheckState("FC 帧长 1 被忽略仍等 FC", CANTP_ST_TX_WAIT_FC);
+	CheckEq("FC 帧长 1 不改 N_Bs 定时器", (uint32_t)timerBefore,
+	        (uint32_t)s_chCtx[0].timer);
+	Tst_RxFrame(fcShort, 2u);
+	CheckState("FC 帧长 2 被忽略仍等 FC", CANTP_ST_TX_WAIT_FC);
+	CheckEq("FC 帧长 2 不调 CanIf", 1, s_canIfCalls);
+
+	/* 非 WAIT_FC 状态收到 FC：忽略 */
+	Tst_Reset();
+	s_detCount = 0;
+	Tst_RxFrame(fcIdle, 3u);
+	CheckEq("空闲收 FC 不调 CanIf", 0, s_canIfCalls);
+	CheckEq("空闲收 FC 不回调 TxConfirmation", 0, s_txConfCalls);
+	CheckEq("空闲收 FC 不报 DET", 0, s_detCount);
+	CheckState("空闲收 FC 后仍 IDLE", CANTP_ST_IDLE);
+
+	/* BS = 0：不限块，连续发完 */
+	Tst_StartFf(24u);
+	Tst_InjFc(0x00u, 0x00u, 0x00u);
+	CheckEq("BS=0 不限块发 CF1", 2, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("BS=0 续发 CF2", 3, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("BS=0 续发 CF3", 4, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("BS=0 24 字节发送完成 E_OK", (uint32_t)E_OK, (uint32_t)s_txConfLast);
+	CheckState("BS=0 发送完成后 IDLE", CANTP_ST_IDLE);
+}
+
+/** @brief M. 超时边界 / 忙重试 / 上层 BUSY 现状 */
+static void Phase_TimeoutAndBackpressure(void)
+{
+	uint8_t ff10[TST_LL_DL] = { 0x10u, 0x0Au, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u };
+	uint8_t ff18[TST_LL_DL] = { 0x10u, 0x12u, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u };
+	uint8_t cf1[TST_LL_DL] = { 0x21u, 0xA1u, 0xA2u, 0xA3u, 0xA4u, 0xA5u, 0xA6u, 0xA7u };
+	uint8_t sf[2] = { 0x55u, 0x66u };
+	uint8_t payload[2] = { 0x66u, 0x77u };
+	uint8_t sfFrame[3] = { 0x02u, 0xABu, 0xCDu };
+
+	(void)printf("-- M. 超时边界 / 忙重试 / 上层 BUSY --\n");
+
+	/* N_Cr = 0：超时被静默关闭 */
+	Tst_Reset();
+	s_chCfg[0].N_Cr = 0u;
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	CheckState("N_Cr=0 仍进入等 CF", CANTP_ST_RX_WAIT_CF);
+	CheckEq("N_Cr=0 定时器为 0（被当作未启动）", 0u, (uint32_t)s_chCtx[0].timer);
+	Tst_RunMain(5);
+	CheckEq("R1 待改：N_Cr=0 接收永不超时（5 拍后无 RxIndication）", 0,
+	        s_rxIndCalls);
+	CheckState("R1 待改：N_Cr=0 5 拍后仍等 CF", CANTP_ST_RX_WAIT_CF);
+
+	/* N_Bs = 0 */
+	Tst_Reset();
+	s_chCfg[0].N_Bs = 0u;
+	Tst_FillSource(10u);
+	(void)Tst_Transmit(s_txSource, 10u);
+	Tst_TxConfirm(E_OK);
+	CheckState("N_Bs=0 仍进入等 FC", CANTP_ST_TX_WAIT_FC);
+	Tst_RunMain(5);
+	CheckEq("R1 待改：N_Bs=0 发送永不超时（5 拍后无 TxConfirmation）", 0,
+	        s_txConfCalls);
+	CheckState("R1 待改：N_Bs=0 5 拍后仍等 FC", CANTP_ST_TX_WAIT_FC);
+
+	/* N_As = 0 */
+	Tst_Reset();
+	s_chCfg[0].N_As = 0u;
+	(void)Tst_Transmit(sf, 2u);
+	Tst_RunMain(5);
+	CheckEq("R1 待改：N_As=0 发送确认永不超时（5 拍后无 TxConfirmation）", 0,
+	        s_txConfCalls);
+	CheckState("R1 待改：N_As=0 5 拍后仍等确认", CANTP_ST_TX_SF_CONFIRM);
+
+	/* CF 忙重试：缓存帧、不重复取数、不推进 SN/偏移 */
+	Tst_Reset();
+	Tst_FillSource(18u);
+	(void)Tst_Transmit(s_txSource, 18u);
+	Tst_TxConfirm(E_OK);
+	CheckEq("CF 忙重试前取数 1 次（FF）", 1, s_copyTxCalls);
+	s_canIfRet = CAN_BUSY;
+	Tst_InjFc(0x00u, 0x00u, 0x00u);
+	CheckState("CF 遇 CanIf 忙 → TX_RETRY", CANTP_ST_TX_RETRY);
+	CheckEq("CF 忙重试：取数 2 次（CF 只取一次）", 2, s_copyTxCalls);
+	CheckEq("CF 忙重试：CanIf 调用 2 次", 2, s_canIfCalls);
+	CheckEq("CF 忙重试：txCached=1", 1u, (uint32_t)s_chCtx[0].txCached);
+	CheckEq("CF 忙重试：SN 未推进", 1u, (uint32_t)s_chCtx[0].sn);
+	CheckEq("CF 忙重试：txOffset 未推进", 6u, (uint32_t)s_chCtx[0].txOffset);
+	CheckEq("CF 忙重试：N_As 计时", 3u, (uint32_t)s_chCtx[0].timer);
+
+	s_canIfRet = E_OK;
+	CanTp_MainFunction_Fast();
+	CheckEq("CF 重发不再向上取数", 2, s_copyTxCalls);
+	CheckEq("CF 重发 CanIf 调用 3 次", 3, s_canIfCalls);
+	CheckEq("CF 重发 PCI SN=1", 0x21u, s_canIfLastData[0]);
+	Check("CF 重发携带源数据第 6~12 字节", (0x16u == s_canIfLastData[1]) &&
+	      (0x17u == s_canIfLastData[2]) && (0x1Cu == s_canIfLastData[7]));
+	CheckState("CF 重发成功 → 等确认", CANTP_ST_TX_CF_CONFIRM);
+	CheckEq("CF 重发成功 SN 推进到 2", 2u, (uint32_t)s_chCtx[0].sn);
+	CheckEq("CF 重发成功 txOffset=13", 13u, (uint32_t)s_chCtx[0].txOffset);
+	Tst_TxConfirm(E_OK);
+	CheckEq("CF1 确认后发 CF2", 4, s_canIfCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("18 字节发送完成 E_OK", (uint32_t)E_OK, (uint32_t)s_txConfLast);
+	CheckState("CF 忙重试场景发送完成后 IDLE", CANTP_ST_IDLE);
+
+	/* 上层未取走（StartOfReception BUSY）时再来 SF：静默丢弃 */
+	Tst_Reset();
+	s_startRet = BUFREQ_E_BUSY;
+	Tst_RxFrame(sfFrame, 3u);
+	CheckEq("SF 遇上层 BUSY：StartOfReception 一次", 1, s_startCalls);
+	CheckEq("SF 遇上层 BUSY：不调 CopyRxData", 0, s_copyRxCalls);
+	CheckEq("SF 遇上层 BUSY：不发 RxIndication", 0, s_rxIndCalls);
+	CheckState("SF 遇上层 BUSY 后仍 IDLE", CANTP_ST_IDLE);
+	CheckEq("SF 遇上层 BUSY 不报 DET", 0, s_detCount);
+	s_startRet = BUFREQ_OK;
+	Tst_RxFrame(sfFrame, 3u);
+	CheckEq("上层恢复后 SF 正常交付", 1, s_rxIndCalls);
+	CheckEq("上层恢复后 RxIndication E_OK", (uint32_t)E_OK,
+	        (uint32_t)s_rxIndLast);
+
+	/* FF 遇 StartOfReception BUSY：当前回 OVFLW（R1 待改） */
+	Tst_Reset();
+	s_startRet = BUFREQ_E_BUSY;
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	CheckEq("R1 待改：FF 遇上层 BUSY 当前回 FC OVFLW", 0x32u,
+	        s_canIfLastData[0]);
+	CheckEq("FF 遇上层 BUSY 不发 RxIndication", 0, s_rxIndCalls);
+	CheckState("FF 遇上层 BUSY 后复位", CANTP_ST_IDLE);
+	CheckEq("FF 遇上层 BUSY 不报 DET", 0, s_detCount);
+
+	/* 上层 OVFL：同样回 OVFLW */
+	Tst_Reset();
+	s_startRet = BUFREQ_E_OVFL;
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	CheckEq("上层 OVFL 也回 FC OVFLW", 0x32u, s_canIfLastData[0]);
+	CheckState("上层 OVFL 后复位", CANTP_ST_IDLE);
+	s_startRet = BUFREQ_OK;
+
+	/* FC 发送失败（驱动忙）：主函数重试，不重复申请接收缓冲 */
+	Tst_Reset();
+	s_canIfRet = CAN_BUSY;
+	Tst_RxFrame(ff10, (PduLengthType)TST_LL_DL);
+	CheckState("FC 发送失败仍进入等 CF", CANTP_ST_RX_WAIT_CF);
+	CheckEq("FC 发送失败置 fcRetry=1", 1u, (uint32_t)s_chCtx[0].fcRetry);
+	CheckEq("FC 发送失败 fcPending=0", 0u, (uint32_t)s_chCtx[0].fcPending);
+	CheckEq("FC 发送失败 CanIf 调用 1 次", 1, s_canIfCalls);
+	s_canIfRet = E_OK;
+	Tst_RunMain(1);
+	CheckEq("主函数重发 FC", 2, s_canIfCalls);
+	CheckEq("重发成功 fcRetry=0", 0u, (uint32_t)s_chCtx[0].fcRetry);
+	CheckEq("重发成功 fcPending=1", 1u, (uint32_t)s_chCtx[0].fcPending);
+	CheckEq("FC 重发不重复申请缓冲", 1, s_startCalls);
+	Tst_TxConfirm(E_OK);
+	CheckEq("FC 确认后 fcPending=0", 0u, (uint32_t)s_chCtx[0].fcPending);
+	CheckState("FC 确认后仍等 CF", CANTP_ST_RX_WAIT_CF);
+
+	/* 每收一帧 CF，N_Cr 重新计时 */
+	Tst_Reset();
+	Tst_RxFrame(ff18, (PduLengthType)TST_LL_DL);
+	Tst_TxConfirm(E_OK);
+	CheckEq("FF 后 N_Cr=5", 5u, (uint32_t)s_chCtx[0].timer);
+	Tst_RunMain(3);
+	CheckEq("3 拍后 N_Cr=2", 2u, (uint32_t)s_chCtx[0].timer);
+	Tst_RxFrame(cf1, (PduLengthType)TST_LL_DL);
+	CheckEq("收到 CF 后 N_Cr 重装 5", 5u, (uint32_t)s_chCtx[0].timer);
+	Tst_RunMain(3);
+	CheckEq("重装后 3 拍不超时", 0, s_rxIndCalls);
+	Tst_RunMain(2);
+	CheckEq("重装后到期 → RxIndication E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)s_rxIndLast);
+	CheckState("N_Cr 超时后复位", CANTP_ST_IDLE);
+
+	/* 忙重试期间 N_As 到期：中止 */
+	Tst_Reset();
+	s_canIfRet = CAN_BUSY;
+	(void)Tst_Transmit(payload, 2u);
+	CheckState("SF 忙进入 TX_RETRY", CANTP_ST_TX_RETRY);
+	Tst_RunMain(2);
+	CheckEq("忙重试 N_As 未到（2 拍）不中止", 0, s_txConfCalls);
+	Tst_RunMain(1);
+	CheckEq("忙重试 N_As 到期 → TxConfirmation E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)s_txConfLast);
+	CheckState("忙重试超时后复位", CANTP_ST_IDLE);
+
+	/* CopyTxData 返 BUSY：当前直接中止（R1 待改） */
+	Tst_Reset();
+	s_copyTxRet = BUFREQ_E_BUSY;
+	CheckEq("R1 待改：CopyTxData 返 BUSY 当前 Transmit 直接 E_NOT_OK",
+	        (uint32_t)E_NOT_OK, (uint32_t)Tst_Transmit(payload, 2u));
+	CheckEq("R1 待改：CopyTxData BUSY 当前直接回调 TxConfirmation E_NOT_OK",
+	        (uint32_t)E_NOT_OK, (uint32_t)s_txConfLast);
+	CheckState("CopyTxData BUSY 后复位", CANTP_ST_IDLE);
+	s_copyTxRet = BUFREQ_OK;
+
+	/* 空闲收到失败发送确认：仍回调 PduR（R1 待改） */
+	Tst_Reset();
+	Tst_TxConfirm(E_NOT_OK);
+	CheckEq("R1 待改：空闲收到失败确认仍回调 PduR E_NOT_OK", 1, s_txConfCalls);
+	CheckEq("空闲失败确认回调结果 E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)s_txConfLast);
+	CheckState("空闲失败确认后仍 IDLE", CANTP_ST_IDLE);
+}
+
+/** @brief N. DET / 非法通道 / 空指针补充 */
+static void Phase_DetExtras(void)
+{
+	PduInfoType info;
+	uint8_t dummy = 0u;
+	uint8_t sfPad[TST_LL_DL] = { 0x03u, 0xAAu, 0xBBu, 0xCCu, 0u, 0u, 0u, 0u };
+	uint8_t weird[TST_LL_DL] = { 0x55u, 0x01u, 0x02u, 0x03u, 0u, 0u, 0u, 0u };
+
+	(void)printf("-- N. DET / 非法通道 / 空指针补充 --\n");
+
+	/* GetVersionInfo 空指针 */
+	Tst_Reset();
+	s_detCount = 0;
+	CanTp_GetVersionInfo(NULL);
+	CheckDet("GetVersionInfo(NULL) 上报 CANTP_E_PARAM_POINTER（api=0x03）", 0x03u,
+	         CANTP_E_PARAM_POINTER);
+
+	/* RxIndication 数据指针空 */
+	Tst_Reset();
+	info.SduDataPtr = NULL;
+	info.SduLength = 1u;
+	info.MetaDataPtr = NULL;
+	s_detCount = 0;
+	CanTp_RxIndication((PduIdType)TST_CH, &info);
+	CheckDet("RxIndication 数据指针空上报 CANTP_E_PARAM_POINTER（api=0x04）", 0x04u,
+	         CANTP_E_PARAM_POINTER);
+
+	/* RxIndication 长度为 0 */
+	Tst_Reset();
+	info.SduDataPtr = &dummy;
+	info.SduLength = 0u;
+	info.MetaDataPtr = NULL;
+	s_detCount = 0;
+	CanTp_RxIndication((PduIdType)TST_CH, &info);
+	CheckDet("RxIndication 长度 0 上报 CANTP_E_PARAM_POINTER（api=0x04）", 0x04u,
+	         CANTP_E_PARAM_POINTER);
+
+	/* Transmit 数据指针空 */
+	Tst_Reset();
+	info.SduDataPtr = NULL;
+	info.SduLength = 2u;
+	info.MetaDataPtr = NULL;
+	s_detCount = 0;
+	CheckEq("Transmit 数据指针空 → E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)CanTp_Transmit((PduIdType)TST_CH, &info));
+	CheckDet("Transmit 数据指针空上报 CANTP_E_PARAM_POINTER（api=0x02）", 0x02u,
+	         CANTP_E_PARAM_POINTER);
+
+	/* 非法通道 + 有效指针 */
+	Tst_Reset();
+	info.SduDataPtr = sfPad;
+	info.SduLength = 2u;
+	info.MetaDataPtr = NULL;
+	s_detCount = 0;
+	CheckEq("非法通道 Transmit（有效指针）→ E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)CanTp_Transmit((PduIdType)TST_CH_INVALID, &info));
+	CheckDet("非法通道 Transmit 上报 CANTP_E_INVALID_TX_ID（api=0x02）", 0x02u,
+	         CANTP_E_INVALID_TX_ID);
+
+	/* 合法入口不报 DET */
+	Tst_Reset();
+	s_detCount = 0;
+	CanTp_InitChannel((uint8_t)TST_CH);
+	CanTp_MainFunction_Channel((uint8_t)TST_CH);
+	CanTp_MainFunction_ChannelFast((uint8_t)TST_CH);
+	CheckEq("合法 InitChannel/MainFunction 不报 DET", 0, s_detCount);
+
+	/* 未知 PCI 类型（0x50）：忽略 */
+	Tst_Reset();
+	s_detCount = 0;
+	Tst_RxFrame(weird, (PduLengthType)TST_LL_DL);
+	CheckEq("未知 PCI(0x50) 不调 StartOfReception", 0, s_startCalls);
+	CheckEq("未知 PCI(0x50) 不报 DET", 0, s_detCount);
+	CheckState("未知 PCI(0x50) 后仍 IDLE", CANTP_ST_IDLE);
+
+	/* 空闲状态收到成功发送确认：忽略 */
+	Tst_Reset();
+	Tst_TxConfirm(E_OK);
+	CheckEq("空闲收到成功发送确认被忽略", 0, s_txConfCalls);
+	CheckState("空闲成功确认后仍 IDLE", CANTP_ST_IDLE);
+}
+
 int main(void)
 {
 	(void)printf("== like_as host test: CanTp (real CanTp.c, PduR/CanIf stubs) ==\n");
@@ -962,6 +1593,11 @@ int main(void)
 	Phase_FfCfRx();
 	Phase_TxFf();
 	Phase_ApiErrors();
+	Phase_LengthBoundaries();
+	Phase_PaddingAndFunctional();
+	Phase_FlowControlEdge();
+	Phase_TimeoutAndBackpressure();
+	Phase_DetExtras();
 
 	(void)printf("-- cantp: %d passed, %d failed\n", s_pass, s_fail);
 	return (0 == s_fail) ? 0 : 1;

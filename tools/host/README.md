@@ -30,7 +30,7 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 | `host_build.py` | 宿主构建驱动：编用例、跑用例 |
 | `source_layout.py` | 解析 `src/infras` 各模块的公共头路径（被 `host_build` 与校验脚本复用） |
 
-## 套件（14）
+## 套件（15）
 
 | 套件 | 被测代码 | 说明 |
 |---|---|---|
@@ -40,11 +40,22 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 | `com_pack` | 真 `Com.c` | 合成小配置钉位打包（小端/大端/符号扩展）、更新位一次性、首超时/超时动作、组门控、触发发送 |
 | `det` | 真 `Det.c` | 计数/最后三元组/强符号 `Det_Log`；`DET_VALIDATE` 开/关两种编译状态 |
 | `nvm` | 真 `NvM.c` | fake `NvM_Port*` 后端（4 块假 Flash）钉状态映射、脏块 WriteAll 游标/DET |
-| `cantp` | 真 `CanTp.c` | PduR/CanIf stub 钉 SF/FF/CF、FC、SN 错误、N_As/N_Bs/N_Cr 超时、STmin/BS |
+| `cantp` | 真 `CanTp.c` | PduR/CanIf stub 钉 SF/FF/CF、FC、SN 错误、N_As/N_Bs/N_Cr 超时、STmin/BS；R0 补长度/padding/功能寻址/FC 细节与已知偏差（`R1 待改：` 前缀断言） |
+| `dcm` | 真 `Dcm.c`/`Dcm_Dsl.c`/`Dcm_Dsd.c`/`Dcm_Dsp.c` | 测试内最小 `Dcm_Config` + PduR/Det stub；钉 0x10/0x22/0x27/0x3E、会话切换、S3=500 拍超时、P2 到期 0x78、响应重试/状态释放；不编 app/boot 的 `Dcm_Cfg.c` |
 
-`com_pack` / `det` / `cantp` 用 `-DUSE_DET` 编，DET 通过测试源里的
+`com_pack` / `det` / `cantp` / `dcm` 用 `-DUSE_DET` 编，DET 通过测试源里的
 `Det_ReportError` stub 断言"报了什么"；`nvm` 的 `NvM.c` 无条件调用
 `Det_ReportError`，同样由测试源 stub 接住，不把 `Det.c` 拖进无关套件。
+
+`dcm` 的两个 Host 侧约定：
+
+- 最小开关头在 `src/platform/host/test/Dcm_Cfg.h`（等价 app 的
+  0x10/0x22/0x27/0x3E 裁剪），配置表在 `test_dcm.c` 内按 `Dcm_Priv.h`
+  字段顺序定义；app 的 0x2E/0x14/0x19/0x31 依赖 NvM/Dem/FlashLoader，
+  刻意不链接，因此不需要这些后端 stub。
+- `Dcm.c` 的 `Dcm_MainFunction_Request/Response` 没有前向声明（GCC 14
+  视为错误），Host 用 `-include src/platform/host/test/Dcm_HostCompat.h`
+  只在测试套件内补齐声明，不改 `src/infras/`；R1 修运行时后应删除。
 
 ## 不要做什么
 

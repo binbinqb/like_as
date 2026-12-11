@@ -137,12 +137,33 @@ TESTS = [
 	  "src/infras/communication/PduR/include",
 	  "src/infras/system/Det/include"],
 	 ["-DUSE_DET"]),
+	# P7 R0 Dcm：真编 Dcm 四个 .c，测试自带最小配置表（不编 app/boot 的
+	# Dcm_Cfg.c，避免拖入 NvM/Dem/FlashLoader）；PduR/Dcm_SessionChangeIndication/
+	# Det 用测试内 stub 接住，钉会话/S3/0x78/服务分发/安全访问。
+	("dcm", "src/platform/host/test/test_dcm.c",
+	 ["src/infras/diagnostic/Dcm/Dcm.c",
+	  "src/infras/diagnostic/Dcm/Dcm_Dsl.c",
+	  "src/infras/diagnostic/Dcm/Dcm_Dsd.c",
+	  "src/infras/diagnostic/Dcm/Dcm_Dsp.c"],
+	 ["src/platform/host/test",
+	  "src/infras/diagnostic/Dcm",
+	  "src/infras/diagnostic/Dcm/include",
+	  "src/infras/diagnostic/Dem/include",
+	  "src/infras/memory/NvM/include",
+	  "src/infras/memory/MemIf/include",
+	  "src/infras/communication/PduR/include",
+	  "src/infras/system/Det/include"],
+	 ["-DUSE_DET",
+	  # Dcm.c 缺 Dcm_MainFunction_Request/Response 前向声明（GCC 14 视为错误），
+	  # 用 Host 侧 compat 头补齐；不改 src/infras 运行时。
+	  "-include", "src/platform/host/test/Dcm_HostCompat.h",
+	  "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]),
 ]
 
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
-                    "com_pack", "det", "nvm", "cantp"}
+                    "com_pack", "det", "nvm", "cantp", "dcm"}
 
 INCLUDES = [
 	"src/platform/include",
