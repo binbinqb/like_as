@@ -27,6 +27,9 @@
 - `SOURCE_DATE_EPOCH = 0`（`build.py --reproducible`，GCC 据此固定 `__DATE__/__TIME__`）；
 - 两轮均为"清理后重建"，两轮 payload 哈希相同；
 - 同批验证：`full_suite --twice` 两遍 20/20 一致（总 1402.6 s）。
+- F-05 起构建模式/epoch 还以 `LIKEAS_REPRODUCIBLE` / `LIKEAS_SOURCE_DATE_EPOCH`
+  编译宏参与命令行（用于触发增量重编）；宏不被源码引用，不进入 payload，
+  源码不变时本基线仍可直接对照。
 
 ## 3. 一键验收
 

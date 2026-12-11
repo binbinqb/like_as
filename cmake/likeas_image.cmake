@@ -14,6 +14,25 @@ include_guard(GLOBAL)
 
 include("${REPO_ROOT}/src/infras/cmake/image_module.cmake")
 
+# 构建模式指纹：把"是否可复现 + epoch"编码进编译命令行。
+#
+# GCC 的 __DATE__/__TIME__ 只认 SOURCE_DATE_EPOCH 环境变量（由
+# tools/build/build.py 在配置与构建子进程里设置）。但 Ninja 依赖图只认文件与
+# 命令行：环境变量变化不会让旧对象失效，普通构建后直接跑发布构建会沿用带真实
+# 时间戳的对象（Codex F-05）。所以同一组值再作为编译宏送进命令行，模式或
+# epoch 一变命令哈希就变，Ninja 自动重编，不需要手工 --clean。
+#
+# 这两个宏只改命令行、不被任何源码引用，不进入 payload；真正决定
+# __DATE__/__TIME__ 的仍是 SOURCE_DATE_EPOCH。
+option(LIKEAS_REPRODUCIBLE
+	"Fingerprint: reproducible build (SOURCE_DATE_EPOCH pinned by build.py)" OFF)
+set(LIKEAS_SOURCE_DATE_EPOCH 0 CACHE STRING
+	"Fingerprint: SOURCE_DATE_EPOCH value used by the reproducible build")
+if(LIKEAS_REPRODUCIBLE AND NOT LIKEAS_SOURCE_DATE_EPOCH MATCHES "^[0-9]+$")
+	message(FATAL_ERROR
+		"LIKEAS_SOURCE_DATE_EPOCH 必须是非负整数：${LIKEAS_SOURCE_DATE_EPOCH}")
+endif()
+
 # ---------------------------------------------------------------------------
 # likeas_kconfig(IMAGE <名> CONFIG <路径> [FRAGMENT <路径>] [PLATFORM <名>]
 #                [REQUIRE_FEATURES ...] [ALLOWED_FEATURES ...] [ALLOWED_MODULES ...])
@@ -199,6 +218,16 @@ endfunction()
 # ---------------------------------------------------------------------------
 function(likeas_image_end target)
 	cmake_parse_arguments(E "" "" "DEFINES" ${ARGN})
+	# 构建模式指纹必须落在参与编译命令行的变量里（不是环境，也不是仅 configure
+	# 期变量），否则 Ninja 认为对象仍是最新的。可复现时带上 epoch，开发模式下
+	# 只留模式位；两种取值组合互不相同，来回切换都会触发重编。
+	if(LIKEAS_REPRODUCIBLE)
+		target_compile_definitions(${target} PRIVATE
+			LIKEAS_REPRODUCIBLE=1
+			LIKEAS_SOURCE_DATE_EPOCH=${LIKEAS_SOURCE_DATE_EPOCH})
+	else()
+		target_compile_definitions(${target} PRIVATE LIKEAS_REPRODUCIBLE=0)
+	endif()
 	if(E_DEFINES)
 		target_compile_definitions(${target} PRIVATE ${E_DEFINES})
 	endif()

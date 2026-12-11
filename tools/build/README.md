@@ -57,6 +57,15 @@ python tools/build/kconfig_bridge.py list
 可用 `--source-date-epoch <秒>` 指定发行时间戳），GCC 据此固定日期宏；
 用 `python tools/checks/s19_payload_hash.py <s19>...` 比对剔除 S0 头后的 payload 哈希。
 
+构建模式与 epoch 也是**编译指纹**：`build.py` 每次 configure 都传
+`-DLIKEAS_REPRODUCIBLE=ON|OFF` 与 `-DLIKEAS_SOURCE_DATE_EPOCH=<秒>`，
+`cmake/likeas_image.cmake` 把它们落成 `LIKEAS_REPRODUCIBLE` /
+`LIKEAS_SOURCE_DATE_EPOCH` 编译宏。于是普通构建切到 `--reproducible`、切回普通
+构建、或改 `--source-date-epoch`，Ninja 都会因命令行变化重编受影响的 TU，
+**不需要手工 `--clean`**。这两个宏不被任何源码引用，只作命令行指纹，不改变
+payload。绕过 `build.py` 直接 `cmake --preset` 时，要自己传这两个 cache 变量并
+设置 `SOURCE_DATE_EPOCH` 环境变量，否则指纹与实际时间戳会对不上。
+
 `release_build.py` 是发布验收的**编排入口**：依次调 `build.py` 构建 App / AppB /
 App-no-shell / Boot，复用 `checks/s19_payload_hash.py` 的 payload 口径算哈希，
 输出报告并打印表格；它不含构建逻辑，也不改入库文件。
@@ -76,4 +85,6 @@ python tools/build/release_build.py --skip-build       # 只用现有 S19 生成
   与 [发布流程](../../doc/发布/发布流程.md)；
 - `--skip-build` 读的是当前构建目录的现成 S19：若目录被默认构建（真实时间戳）
   或台架占用，结果不代表发布件；发布复验应在构建目录空闲时跑 `--twice`。
+- `--twice` 不带 `--clean` 时，第一轮在现有（可能是开发模式）对象上增量构建，
+  第二轮清理重建；两轮 SAME 就同时验证了"开发切发布自动重编"与可复现。
 

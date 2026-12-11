@@ -73,6 +73,11 @@ def main():
         # GCC 用 SOURCE_DATE_EPOCH 固定 __DATE__/__TIME__；不设置时保持真实构建时间。
         os.environ["SOURCE_DATE_EPOCH"] = str(app.source_date_epoch)
         print("[reproducible] SOURCE_DATE_EPOCH=%d" % app.source_date_epoch)
+    # 环境变量 Ninja 看不见：只改它，对象不会被判定失效。所以同一组值再作为
+    # CMake cache 变量送进 configure，由 cmake/likeas_image.cmake 变成编译宏，
+    # 落在 ninja 命令行的 DEFINES 上；模式或 epoch 一变就会重编（Codex F-05）。
+    # 非可复现时固定传 0，避免残留上一次的 epoch 影响指纹。
+    fingerprint_epoch = app.source_date_epoch if app.reproducible else 0
 
     image = app.app or "App"
     if image not in images:
@@ -91,6 +96,8 @@ def main():
         "cmake", "--preset", preset_name(contract, image, profile),
         f"-DPython3_EXECUTABLE={sys.executable}",
         f"-DLIKEAS_APP_PRODUCTION={'ON' if app.prod else 'OFF'}",
+        f"-DLIKEAS_REPRODUCIBLE={'ON' if app.reproducible else 'OFF'}",
+        f"-DLIKEAS_SOURCE_DATE_EPOCH={fingerprint_epoch}",
         f"-DLIKEAS_BOOT_FORCE_UDS={'ON' if image == 'Boot' and os.environ.get('BOOT_FORCE_UDS') == '1' else 'OFF'}",
     ]
     rc = run(configure, cwd=source)
