@@ -30,7 +30,7 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 | `host_build.py` | 宿主构建驱动：编用例、跑用例 |
 | `source_layout.py` | 解析 `src/infras` 各模块的公共头路径（被 `host_build` 与校验脚本复用） |
 
-## 套件（21）
+## 套件（22）
 
 | 套件 | 被测代码 | 说明 |
 |---|---|---|
@@ -47,8 +47,9 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 | `canif` / `canif_pool` | 真 `CanIf.c` | PDU 模式矩阵门控 RX/TX 回调；池 0 走同步（35 断言）、池 2 走排队（43 断言，链接 `mempool.c`） |
 | `dcm` | 真 `Dcm.c`/`Dcm_Dsl.c`/`Dcm_Dsd.c`/`Dcm_Dsp.c` | 测试内最小 `Dcm_Config` + PduR/Det stub；钉 0x10/0x22/0x27/0x3E、会话切换、S3=500 拍超时、P2 到期 0x78、响应重试/状态释放；不编 app/boot 的 `Dcm_Cfg.c` |
 | `dcm_services` | 同一 `test_dcm.c` 第二套编译 | 打开 0x28/0x2F/0x85，覆盖服务内校验、项目钩子与响应布局 |
+| `port_dio` | 真 `Port.c` / `Dio.c` | 假 `PortAc`/`DioAc` 引脚内存模型：Dio 通道组按物理掩码读写（mask=0x30/offset=4、组外位与组外并发更新保持）、Port 刷新只刷 MUX/方向且保持运行期输出电平、运行期改向脚被排除；DET 用测试源 stub 接住 |
 
-`com_pack` / `det` / `cantp` / `canif` / `canif_pool` / `dcm` / `dcm_services` 用
+`com_pack` / `det` / `cantp` / `canif` / `canif_pool` / `dcm` / `dcm_services` / `port_dio` 用
 `-DUSE_DET` 编；`com_short` 故意不定义，用来验证目标默认配置下的短帧拒收。
 DET 通过测试源里的 `Det_ReportError` stub 断言"报了什么"；`nvm` 的 `NvM.c` 无条件调用
 `Det_ReportError`，同样由测试源 stub 接住，不把 `Det.c` 拖进无关套件。

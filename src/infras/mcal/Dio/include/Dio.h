@@ -7,7 +7,7 @@
  *          换板子只改映射表，业务代码通道号不变。
  *
  * @author  binbina
- * @version V2.0.0
+ * @version V2.1.0
  */
 
 #ifndef DIO_H
@@ -66,9 +66,26 @@ Dio_PortLevelType Dio_ReadPort(Dio_PortType PortId);
 void Dio_WritePort(Dio_PortType PortId, Dio_PortLevelType Level);
 
 /* @SWS_Dio_00137 */
+/**
+ * @brief Read a channel group and right-align the result to bit 0.
+ * @param[in] ChannelGroupIdPtr Configured channel group; must not be NULL.
+ * @return Group level, bit 0 being the channel at the group's offset.
+ * @note `mask` holds physical port positions (ECUC_Dio_00150) and `offset` is
+ *       the group's LSB position (ECUC_Dio_00151). With DET enabled an invalid
+ *       group reports DIO_E_PARAM_INVALID_GROUP and the result is 0.
+ */
 Dio_PortLevelType Dio_ReadChannelGroup(const Dio_ChannelGroupType *ChannelGroupIdPtr);
 
 /* @SWS_Dio_00138 */
+/**
+ * @brief Write a channel group without touching the other port channels.
+ * @param[in] ChannelGroupIdPtr Configured channel group; must not be NULL.
+ * @param[in] Level Group value; bit 0 sets the channel at the group's offset,
+ *                  bits outside the group mask are ignored.
+ * @note Channels outside the group are neither read nor written, so concurrent
+ *       updates to them are preserved. With DET enabled an invalid group
+ *       reports DIO_E_PARAM_INVALID_GROUP and nothing is written.
+ */
 void Dio_WriteChannelGroup(const Dio_ChannelGroupType *ChannelGroupIdPtr, Dio_PortLevelType Level);
 
 #ifdef __cplusplus

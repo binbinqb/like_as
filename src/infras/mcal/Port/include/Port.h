@@ -6,7 +6,7 @@
  *          配置表在 `Port_Cfg.c`（由 board.yaml 生成），本层不感知厂商寄存器。
  *
  * @author  binbina
- * @version V2.0.0
+ * @version V2.1.0
  */
 
 #ifndef PORT_H
@@ -65,9 +65,26 @@ typedef uint8_t Port_PinModeType;
 void Port_Init(const Port_ConfigType *configPtr);
 
 /* @SWS_Port_00141 */
+/**
+ * @brief Set the direction of a pin at runtime.
+ * @param[in] pin Port pin index from the configuration table.
+ * @param[in] direction PORT_PIN_IN, PORT_PIN_OUT or PORT_PIN_UNUSED.
+ * @note Only the MUX and direction are written; the output level is left
+ *       unchanged, so a value written via Dio survives the direction change.
+ * @note A call that differs from the configured direction marks the pin as
+ *       runtime-managed, so Port_RefreshPortDirection will leave it alone
+ *       (SWS_Port_00061) until the next Port_Init.
+ */
 void Port_SetPinDirection(Port_PinType pin, Port_PinDirectionType direction);
 
 /* @SWS_Port_00142 */
+/**
+ * @brief Refresh the direction of configured pins to the configured direction.
+ * @note Pins whose direction was changed at runtime are excluded
+ *       (SWS_Port_00061). For the remaining pins only the MUX and direction are
+ *       re-applied; their output level is not rewritten, so values written via
+ *       Dio survive the refresh.
+ */
 void Port_RefreshPortDirection(void);
 
 /* @SWS_Port_00145 */

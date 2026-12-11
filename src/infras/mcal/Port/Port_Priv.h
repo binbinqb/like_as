@@ -3,10 +3,11 @@
  * @brief   Port 私有契约：引脚配置表与平台访问层
  *
  * @details `PORT_PIN_DEF()` 的字段顺序即配置表 ABI（`Port_Cfg.c` 用宏生成表体），
- *          不可调整；`PortAc_PinInit` 由平台层实现（MUX→方向→初始电平）。
+ *          不可调整；`PortAc_PinInit` 由平台层实现（MUX→方向→初始电平），
+ *          `PortAc_SetPinDirection` 只做 MUX→方向，用于运行期改向和方向刷新。
  *
  * @author  binbina
- * @version V2.0.0
+ * @version V2.1.0
  */
 
 #ifndef PORT_PRIV_H
@@ -53,8 +54,18 @@ struct Port_Config_s
 
 /* ============================ [ 平台访问层 ] ============================ */
 
-/** @brief 配置一根引脚：MUX → 方向 → 初始电平（平台实现） */
+/** @brief 配置一根引脚：MUX → 方向 → 初始电平（平台实现，仅 Port_Init 使用） */
 void PortAc_PinInit(Port_PinType pinId, const Port_PortPinConfigType *config);
+
+/**
+ * @brief 只刷新一根引脚的方向：MUX → 方向，不写输出电平（平台实现）
+ * @param[in] pinId 配置表下标；平台只把它当序号，端口/引脚在 config 里
+ * @param[in] config 引脚配置；方向取 `pinDirection`，`PORT_PIN_UNUSED` 时不碰 GPIO 方向
+ * @note  供 Port_SetPinDirection / Port_RefreshPortDirection 使用。运行期改方向
+ *        或刷新方向都不得把 Dio 已写的输出电平刷回配置初始电平
+ *        （SWS_Port_00060、SWS_Port_00061）。
+ */
+void PortAc_SetPinDirection(Port_PinType pinId, const Port_PortPinConfigType *config);
 
 #ifdef __cplusplus
 }

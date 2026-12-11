@@ -228,13 +228,26 @@ TESTS = [
 	  "-DDCM_USE_SERVICE_INPUT_OUTPUT_CONTROL",
 	  "-DDCM_USE_SERVICE_CONTROL_DTC_SETTING",
 	  "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]),
+	# SYS-01/SYS-02：真编 Port.c / Dio.c，平台访问层换成测试内的引脚内存模型；
+	# 钉 Dio 通道组"掩码=物理位"的读写语义（mask=0x30/offset=4）、Port 刷新
+	# 只刷 MUX/方向（保持运行期输出电平）并排除运行期改向脚（SWS_Port_00061）。
+	# Det 用测试源里的 stub 接住。
+	("port_dio", "src/platform/host/test/test_port_dio.c",
+	 ["src/infras/mcal/Port/Port.c",
+	  "src/infras/mcal/Dio/Dio.c"],
+	 ["src/infras/mcal/Port/include",
+	  "src/infras/mcal/Port",
+	  "src/infras/mcal/Dio/include",
+	  "src/infras/mcal/Dio",
+	  "src/infras/system/Det/include"],
+	 ["-DUSE_PORT", "-DUSE_DIO", "-DUSE_DET"]),
 ]
 
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
                     "com_pack", "com_short", "com_snapshot", "det", "nvm", "cantp", "canif", "canif_pool",
-                    "dem", "dcm", "dcm_services"}
+                    "dem", "dcm", "dcm_services", "port_dio"}
 
 INCLUDES = [
 	"src/platform/include",
