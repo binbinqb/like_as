@@ -60,7 +60,9 @@ void Dcm_Init(P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) configPtr)
 	Dcm_DspInit();
 
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
-	if (Dcm_NvmSecurityAccess_Ram.AttemptCounter >= config->SecurityNumAttDelay)
+	/* 只在配置了失败次数门限（>0）时才启用延时；否则 0 会让条件恒真。 */
+	if ((config->SecurityNumAttDelay > 0u) &&
+	    (Dcm_NvmSecurityAccess_Ram.AttemptCounter >= config->SecurityNumAttDelay))
 	{
 		context->securityDelayTimer = config->SecurityDelayTime;
 	}
@@ -83,45 +85,46 @@ void Dcm_MainFunction_Response(void)
 	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 	PduInfoType pdu;
 	Std_ReturnType ret;
+	PduIdType txPduId = DCM_INVALID_PDU_ID;
+	uint8_t sendPending = 0u;
+	uint8_t sendResponse = 0u;
 
+	pdu.SduDataPtr = config->txBuffer;
+	pdu.MetaDataPtr = NULL;
+
+	/* 临界区只做状态判定与占位：判断"这拍该发什么"并先把状态改成
+	 * PROVIDED（0x78）或 FULL→PROVIDED（正/负响应），防止 ISR 回调
+	 * （TpTxConfirmation/CopyTxData）与本函数抢同一份状态。
+	 * PduR 发送在临界区外（CanTp 会同步回调 Dcm_CopyTxData）。 */
+	DCM_CRITICAL_ENTER();
 	if (DCM_RESPONSE_PENDING == context->responsePending)
 	{
-		if (context->curPduId >= config->numOfChls)
+		if (context->curPduId < config->numOfChls)
+		{
+			txPduId = config->channles[context->curPduId].TxPduId;
+			/* 数据由 Dcm_CopyTxData 填 7F xx 78；这里给非空指针，
+			 * 避免 CanTp/DET 的指针校验拒绝 0x78 请求（数据本身不用） */
+			pdu.SduLength = 3u;
+			context->responsePending = DCM_RESPONSE_PENDING_PROVIDED;
+			sendPending = 1u;
+		}
+		else
 		{
 			context->responsePending = DCM_NO_RESPONSE_PENDING;
-			return;
-		}
-		/* 数据由 Dcm_CopyTxData 填 7F xx 78；这里给非空指针，
-		 * 避免 CanTp/DET 的指针校验拒绝 0x78 请求（数据本身不用） */
-		pdu.SduDataPtr = config->txBuffer;
-		pdu.SduLength = 3u;
-		pdu.MetaDataPtr = NULL;
-		context->responsePending = DCM_RESPONSE_PENDING_PROVIDED;
-		ret = PduR_DcmTransmit(config->channles[context->curPduId].TxPduId, &pdu);
-		if (E_OK != ret)
-		{
-			context->responsePending = DCM_RESPONSE_PENDING;   /* 下一拍重试 */
 		}
 	}
 	else if ((DCM_NO_RESPONSE_PENDING == context->responsePending) &&
 	         (DCM_BUFFER_FULL == context->txBufferState))
 	{
-		if (context->curPduId >= config->numOfChls)
+		if (context->curPduId < config->numOfChls)
 		{
-			context->txBufferState = DCM_BUFFER_IDLE;
-			return;
+			txPduId = config->channles[context->curPduId].TxPduId;
+			pdu.SduLength = context->TxTpSduLength;
+			context->txBufferState = DCM_BUFFER_PROVIDED;
+			context->TxIndex = 0u;
+			sendResponse = 1u;
 		}
-		pdu.SduDataPtr = config->txBuffer;
-		pdu.SduLength = context->TxTpSduLength;
-		pdu.MetaDataPtr = NULL;
-		context->txBufferState = DCM_BUFFER_PROVIDED;
-		context->TxIndex = 0u;
-		ret = PduR_DcmTransmit(config->channles[context->curPduId].TxPduId, &pdu);
-		if (E_BUSY == ret)
-		{
-			context->txBufferState = DCM_BUFFER_FULL;   /* CanTp 忙，稍后再试 */
-		}
-		else if (E_OK != ret)
+		else
 		{
 			context->txBufferState = DCM_BUFFER_IDLE;
 		}
@@ -130,6 +133,60 @@ void Dcm_MainFunction_Response(void)
 	{
 		/* 无待发内容 */
 	}
+	DCM_CRITICAL_EXIT();
+
+	if (DCM_INVALID_PDU_ID == txPduId)
+	{
+		return;
+	}
+
+	ret = PduR_DcmTransmit(txPduId, &pdu);
+
+	/* 处理发送结果：CanTp 忙时返回 E_NOT_OK（不是 E_BUSY），所以 E_NOT_OK
+	 * 也按"暂时未受理"逐拍重试；重试到 DCM_TX_RETRY_MAX 仍失败才放弃，
+	 * 避免死循环，也不因一次瞬时忙丢响应。 */
+	DCM_CRITICAL_ENTER();
+	if (0u != sendPending)
+	{
+		if (E_OK == ret)
+		{
+			context->respPendRetry = 0u;
+		}
+		else
+		{
+			context->responsePending = DCM_RESPONSE_PENDING;   /* 下一拍重试 */
+			context->respPendRetry++;
+			if (context->respPendRetry >= DCM_TX_RETRY_MAX)
+			{
+				/* 0x78 一直发不出去：放弃本次挂起通知，让服务继续推进，
+				 * 避免 P2* 重试死循环。 */
+				context->responsePending = DCM_NO_RESPONSE_PENDING;
+				context->respPendRetry = 0u;
+			}
+		}
+	}
+	else if (0u != sendResponse)
+	{
+		if (E_OK == ret)
+		{
+			context->txRetry = 0u;
+		}
+		else
+		{
+			context->txBufferState = DCM_BUFFER_FULL;   /* CanTp 忙，稍后再试 */
+			context->txRetry++;
+			if (context->txRetry >= DCM_TX_RETRY_MAX)
+			{
+				context->txBufferState = DCM_BUFFER_IDLE;
+				context->txRetry = 0u;
+			}
+		}
+	}
+	else
+	{
+		/* 无待发内容 */
+	}
+	DCM_CRITICAL_EXIT();
 }
 
 Std_ReturnType Dcm_GetRxPduId(PduIdType *pduId)
@@ -155,6 +212,7 @@ BufReq_ReturnType Dcm_StartOfReception(PduIdType id, const PduInfoType *info,
 	             DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 	DET_VALIDATE(NULL != bufferSizePtr, 0x46, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 
+	DCM_CRITICAL_ENTER();
 	if ((2u == TpSduLength) && (info->SduLength >= 2u) &&
 	    (0x3Eu == info->SduDataPtr[0]) && (0x80u == info->SduDataPtr[1]))
 	{
@@ -193,6 +251,7 @@ BufReq_ReturnType Dcm_StartOfReception(PduIdType id, const PduInfoType *info,
 	{
 		ret = BUFREQ_E_BUSY;
 	}
+	DCM_CRITICAL_EXIT();
 
 	return ret;
 }
@@ -209,6 +268,7 @@ BufReq_ReturnType Dcm_CopyRxData(PduIdType id, const PduInfoType *info,
 	             DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 	DET_VALIDATE(NULL != bufferSizePtr, 0x44, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 
+	DCM_CRITICAL_ENTER();
 	if ((DCM_BUFFER_PROVIDED == context->rxBufferState) && (context->curPduId == id))
 	{
 		if (0u == info->SduLength)
@@ -222,16 +282,23 @@ BufReq_ReturnType Dcm_CopyRxData(PduIdType id, const PduInfoType *info,
 			context->RxIndex += info->SduLength;
 			ret = BUFREQ_OK;
 		}
-	}
+		else
+		{
+			/* owner 的接收越界：中止本次接收 */
+		}
 
-	if (BUFREQ_OK == ret)
-	{
-		*bufferSizePtr = context->RxTpSduLength - context->RxIndex;   /* @SWS_Dcm_00443 */
+		if (BUFREQ_OK == ret)
+		{
+			*bufferSizePtr = context->RxTpSduLength - context->RxIndex; /* @SWS_Dcm_00443 */
+		}
+		else
+		{
+			context->rxBufferState = DCM_BUFFER_IDLE;
+		}
 	}
-	else
-	{
-		context->rxBufferState = DCM_BUFFER_IDLE;
-	}
+	/* DM-5：非 owner（另一个通道/上一笔会话的迟到回调）只返回错误，
+	 * 不清当前 owner 的接收状态。 */
+	DCM_CRITICAL_EXIT();
 
 	return ret;
 }
@@ -243,8 +310,12 @@ void Dcm_TpRxIndication(PduIdType id, Std_ReturnType result)
 
 	DET_VALIDATE(id < config->numOfChls, 0x45, DCM_E_PARAM, return);
 
-	if ((E_OK == result) && (DCM_BUFFER_PROVIDED == context->rxBufferState) &&
-	    (context->curPduId == id))
+	DCM_CRITICAL_ENTER();
+	if (context->curPduId != id)
+	{
+		/* DM-5：非 owner 的迟到指示只丢弃，不动当前接收会话。 */
+	}
+	else if ((E_OK == result) && (DCM_BUFFER_PROVIDED == context->rxBufferState))
 	{
 		if (context->RxIndex == context->RxTpSduLength)
 		{
@@ -267,8 +338,10 @@ void Dcm_TpRxIndication(PduIdType id, Std_ReturnType result)
 	}
 	else
 	{
+		/* owner 的失败/不完整指示：释放接收会话 */
 		context->rxBufferState = DCM_BUFFER_IDLE;
 	}
+	DCM_CRITICAL_EXIT();
 }
 
 /* ============================ [ PduR：发送方向 ] ============================ */
@@ -287,7 +360,9 @@ BufReq_ReturnType Dcm_CopyTxData(PduIdType id, const PduInfoType *info,
 	             DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 	DET_VALIDATE(NULL != availableDataPtr, 0x43, DCM_E_PARAM_POINTER, return BUFREQ_E_NOT_OK);
 
-	if (DCM_RESPONSE_PENDING_PROVIDED == context->responsePending)
+	DCM_CRITICAL_ENTER();
+	if ((DCM_RESPONSE_PENDING_PROVIDED == context->responsePending) &&
+	    (context->curPduId == id))
 	{
 		if (info->SduLength >= 3u)
 		{
@@ -303,28 +378,25 @@ BufReq_ReturnType Dcm_CopyTxData(PduIdType id, const PduInfoType *info,
 			context->responsePending = DCM_NO_RESPONSE_PENDING;
 		}
 	}
-	else if (DCM_BUFFER_PROVIDED == context->txBufferState)
+	else if ((DCM_BUFFER_PROVIDED == context->txBufferState) &&
+	         (context->curPduId == id))
 	{
-		if (context->curPduId == id)
+		if ((context->TxIndex + info->SduLength) <= context->TxTpSduLength)
 		{
-			if ((context->TxIndex + info->SduLength) <= context->TxTpSduLength)
-			{
-				(void)memcpy(info->SduDataPtr, &config->txBuffer[context->TxIndex],
-				             info->SduLength);
-				context->TxIndex += info->SduLength;
-				*availableDataPtr = context->TxTpSduLength - context->TxIndex;
-				ret = BUFREQ_OK;
-			}
+			(void)memcpy(info->SduDataPtr, &config->txBuffer[context->TxIndex],
+			             info->SduLength);
+			context->TxIndex += info->SduLength;
+			*availableDataPtr = context->TxTpSduLength - context->TxIndex;
+			ret = BUFREQ_OK;
 		}
-		if (BUFREQ_OK != ret)
+		else
 		{
+			/* owner 的取数越界：中止本次发送 */
 			context->txBufferState = DCM_BUFFER_IDLE;
 		}
 	}
-	else
-	{
-		/* 无待发数据 */
-	}
+	/* DM-5：非 owner 的迟到取数只返回错误，不清 owner 的发送状态。 */
+	DCM_CRITICAL_EXIT();
 
 	return ret;
 }
@@ -335,28 +407,29 @@ void Dcm_TpTxConfirmation(PduIdType id, Std_ReturnType result)
 
 	DET_VALIDATE(id < Dcm_GetConfig()->numOfChls, 0x48, DCM_E_PARAM, return);
 
+	DCM_CRITICAL_ENTER();
 	if (context->curPduId != id)
 	{
-		return;
+		/* DM-5：非 owner 的迟到确认只丢弃，不动 owner 的发送状态。 */
 	}
-
-	if (DCM_RESPONSE_PENDING_TXING == context->responsePending)
+	else if (DCM_RESPONSE_PENDING_TXING == context->responsePending)
 	{
 		context->responsePending = DCM_NO_RESPONSE_PENDING;
+		context->respPendRetry = 0u;
 	}
 	else if (DCM_BUFFER_PROVIDED == context->txBufferState)
 	{
-		if (E_OK == result)
-		{
-			/* 发送完成；若还有未取完的数据，说明 CanTp 异常，直接释放 */
-			(void)context->TxIndex;
-		}
+		/* 发送完成（成功/失败都释放）；若还有未取完的数据，说明 CanTp
+		 * 异常，同样直接释放，避免响应状态卡死。 */
+		(void)result;
 		context->txBufferState = DCM_BUFFER_IDLE;
+		context->txRetry = 0u;
 	}
 	else
 	{
 		/* 其它状态下的确认忽略 */
 	}
+	DCM_CRITICAL_EXIT();
 }
 
 /* ============================ [ 公共：版本 ] ============================ */

@@ -259,3 +259,43 @@
   的并行改动；R1 只改 CanTp/配置/Boot 调度与测试，未触碰这些模块。`git status` 中
   它们的改动不属于 R1。
 - 功能寻址只做内部语义（只发 SF、多帧拒绝），未改 CanIf 0x7DF 拓扑（按决策 5.3 另立）。
+
+## 8. R2 落地记录（2026-12-11）
+
+### 8.1 完成的改动
+
+- **并发安全**：Dcm 的 4 个 PduR 回调（RX ISR 上下文）与主函数共享状态加入短临界区
+  （`EnterCritical/ExitCritical`）；`Dcm_DslProcessingDone` 先取 SID 快照再释放接收缓冲。
+- **缺陷修复**：`E_BUSY` 重试与 CanTp 实际返回码对齐（正/负响应与 0x78 各自重试计数与上限）；
+  会话切换时调用 `Dcm_DspInit` 停止运行中例程；`GetSecurityLevel/GetSesCtrlType` 空指针
+  DET 校验；`SecurityNumAttDelay=0` 时不再误触发安全延迟。
+- **S3/0x78 语义（方案 A 最小修正）**：0x78 不再续 S3；但**请求挂起期间暂停 S3**
+  （`opStatus==DCM_PENDING` 时不递减），最终响应后由 `Dcm_DslProcessingDone` 重新装载。
+  该条是台架发现的真实回归：Boot 擦除/写 Flash 挂起 >5 s，旧实现会在挂起中把会话打回
+  默认，Boot 随即退出刷写模式（`uds_flash` 在 43%/36 block 处 no response）。
+- **新增服务框架（默认关闭）**：`DCM_USE_SERVICE_COMMUNICATION_CONTROL`（0x28）、
+  `DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL`（0x2F）、`DCM_USE_SERVICE_CONTROL_DTC_SETTING`
+  （0x85），通过外部 hook（`Dcm_ComControlHook/Dcm_IoControlHook/Dcm_DtcSettingHook`）
+  与项目解耦；两份 `Dcm_Cfg` 与 `Dcm_ConfigType` 未改，ABI 不变。
+- **Host 测试**：`test_dcm` 130 → 181 断言；新增 `dcm_services` 第二编译（宏打开三服务）
+  224 断言；新增长挂起 S3 暂停/恢复回归用例。Host 17/17。
+- `Dcm_HostCompat.h` 删除：前向声明已并入 Dcm 实现。
+
+### 8.2 验证结果
+
+| 项 | 结果 |
+|---|---|
+| `host_build.py` | 17/17；dcm 181、dcm_services 224 |
+| 静态回归 / drift | 15/15；16/16 |
+| 三镜像 | App / AppB / Boot 均 rc=0 |
+| 台架 | m3 18/18、m6 23/23、m7 16/16、a1_s3 PASS、m2 39/39、m23 24/24、can_restart 9/9 |
+| 刷写链 | Boot+App J-Link 后 `uds_flash AppB --slot B --verify`：255056 B、100%、CRC verify OK、复位跳 slot B |
+| 0x27 | 仍 OEM BLOCKED（仅保留框架，不放假算法） |
+
+### 8.3 未完成/风险
+
+- 0x28/2F/85 在 App/Boot 配置中默认关闭；台架未接项目 hook，仅 Host 覆盖；
+- 0x78/S3 语义为方案 A 的保守实现（挂起暂停、响应后重开），未改为 SWS 的
+  “TxConfirmation 后切会话”完整模型；A/B 交接时序保持不变；
+- 新增服务启用时需项目提供三个 hook 符号，接入点写入本节与分诊表。
+

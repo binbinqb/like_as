@@ -61,6 +61,12 @@ void Dcm_DslProcessingDone(Dcm_ContextType *context,
                            P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config,
                            Dcm_NegativeResponseCodeType nrc)
 {
+	/* 先取 SID 快照再释放 rxBuffer：否则 ISR 里的 StartOfReception 可能在
+	 * "rxBufferState = IDLE" 与 "读 rxBuffer[0]" 之间受理下一条请求并覆盖
+	 * 缓冲，导致响应里的 SID/NRC 属于新请求。 */
+	uint8_t requestSid = config->rxBuffer[0];
+
+	DCM_CRITICAL_ENTER();
 	if (DCM_POS_RESP == nrc)
 	{
 		/* 正响应：tx[0] = SID | 0x40 */
@@ -71,7 +77,7 @@ void Dcm_DslProcessingDone(Dcm_ContextType *context,
 		}
 		else
 		{
-			config->txBuffer[0] = (uint8_t)(config->rxBuffer[0] | SID_RESPONSE_BIT);
+			config->txBuffer[0] = (uint8_t)(requestSid | SID_RESPONSE_BIT);
 			context->TxTpSduLength = context->msgContext.resDataLen + 1u;
 			context->txBufferState = DCM_BUFFER_FULL;
 		}
@@ -96,7 +102,7 @@ void Dcm_DslProcessingDone(Dcm_ContextType *context,
 	else
 	{
 		config->txBuffer[0] = SID_NEGATIVE_RESPONSE;
-		config->txBuffer[1] = config->rxBuffer[0];
+		config->txBuffer[1] = requestSid;
 		config->txBuffer[2] = (uint8_t)nrc;
 		context->TxTpSduLength = 3u;
 		context->txBufferState = DCM_BUFFER_FULL;
@@ -105,8 +111,13 @@ void Dcm_DslProcessingDone(Dcm_ContextType *context,
 		context->timerP2Server = 0u;
 	}
 
-	/* 只要发过响应就重开 S3 */
-	context->timerS3Server = config->timing->S3Server;
+	/* 发过正/负响应就重开 S3；0x78（响应挂起通知）不重开 S3，
+	 * 否则长挂起服务会让 S3 永不到期（方案 A 的最小修正）。 */
+	if (DCM_E_RESPONSE_PENDING != nrc)
+	{
+		context->timerS3Server = config->timing->S3Server;
+	}
+	DCM_CRITICAL_EXIT();
 }
 
 /* ============================ [ 内部：访问检查 ] ============================ */
@@ -183,6 +194,9 @@ Std_ReturnType Dcm_DslServiceDIDSesSecPhyFuncCheck(
 
 Std_ReturnType Dcm_GetSecurityLevel(Dcm_SecLevelType *secLevel)
 {
+	/* @SWS_Dcm_00338；与 Dcm_GetRxPduId 一致：空指针只走 DET 校验 */
+	DET_VALIDATE(NULL != secLevel, 0x0D, DCM_E_PARAM_POINTER, return E_NOT_OK);
+
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
 	*secLevel = Dcm_GetContext()->currentLevel;
 #else
@@ -204,6 +218,9 @@ Std_ReturnType Dcm_SetSecurityLevel(Dcm_SecLevelType secLevel)
 
 Std_ReturnType Dcm_GetSesCtrlType(Dcm_SesCtrlType *sesCtrlType)
 {
+	/* @SWS_Dcm_00339；与 Dcm_GetRxPduId 一致：空指针只走 DET 校验 */
+	DET_VALIDATE(NULL != sesCtrlType, 0x06, DCM_E_PARAM_POINTER, return E_NOT_OK);
+
 	*sesCtrlType = Dcm_GetContext()->currentSession;
 	return E_OK;
 }
@@ -215,6 +232,7 @@ Std_ReturnType Dcm_SetSesCtrlType(Dcm_SesCtrlType sesCtrlType)
 
 	if (0u != Dcm_DslSessionMask(sesCtrlType))
 	{
+		DCM_CRITICAL_ENTER();
 		(void)memset(context, 0, sizeof(Dcm_ContextType));
 		context->rxBufferState = DCM_BUFFER_IDLE;
 		context->txBufferState = DCM_BUFFER_IDLE;
@@ -225,6 +243,9 @@ Std_ReturnType Dcm_SetSesCtrlType(Dcm_SesCtrlType sesCtrlType)
 		{
 			context->timerS3Server = config->timing->S3Server;
 		}
+		DCM_CRITICAL_EXIT();
+		/* 会话切换后停止运行中的例程（回调在临界区外执行）。 */
+		Dcm_DspInit();
 		return E_OK;
 	}
 	return E_NOT_OK;
@@ -242,6 +263,8 @@ void Dcm_DslMainFunction(void)
 	Dcm_ContextType *context = Dcm_GetContext();
 	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 	Dcm_NegativeResponseCodeType nrc;
+	uint8_t s3Expired = 0u;
+	Dcm_SesCtrlType expiredSession = context->currentSession;
 
 	if (context->timerP2Server > 0u)
 	{
@@ -269,19 +292,35 @@ void Dcm_DslMainFunction(void)
 		}
 	}
 
-	if (context->timerS3Server > 0u)
+	/* S3 计时与 ISR 的 3E 80 续时共享：递减/到期判定放临界区，
+	 * 会话切换通知与例程停止回调在临界区外执行。 */
+	DCM_CRITICAL_ENTER();
+	/* 请求处理/挂起期间暂停 S3：擦除、写 Flash、NvM 等待等服务的挂起时长
+	 * 可能远超 S3（5 s），若按拍递减会在挂起中把会话打回默认，Boot 刷写
+	 * 中途退出刷写模式即由此产生。0x78 只是 P2* 的继续，不代表 S3 到时；
+	 * 最终响应/抑制响应后由 Dcm_DslProcessingDone 重开 S3。 */
+	if ((context->timerS3Server > 0u) && (DCM_PENDING != context->opStatus))
 	{
 		context->timerS3Server--;
 		if (0u == context->timerS3Server)
 		{
-			Dcm_SessionChangeIndication(context->currentSession, DCM_DEFAULT_SESSION, TRUE);
-			(void)memset(context, 0, sizeof(Dcm_ContextType));
-			context->rxBufferState = DCM_BUFFER_IDLE;
-			context->txBufferState = DCM_BUFFER_IDLE;
-			context->curPduId = DCM_INVALID_PDU_ID;
-			Dcm_DslInit();
-			Dcm_DspInit();
+			s3Expired = 1u;
+			expiredSession = context->currentSession;
 		}
+	}
+	DCM_CRITICAL_EXIT();
+
+	if (0u != s3Expired)
+	{
+		Dcm_SessionChangeIndication(expiredSession, DCM_DEFAULT_SESSION, TRUE);
+		DCM_CRITICAL_ENTER();
+		(void)memset(context, 0, sizeof(Dcm_ContextType));
+		context->rxBufferState = DCM_BUFFER_IDLE;
+		context->txBufferState = DCM_BUFFER_IDLE;
+		context->curPduId = DCM_INVALID_PDU_ID;
+		Dcm_DslInit();
+		DCM_CRITICAL_EXIT();
+		Dcm_DspInit();
 	}
 
 #ifdef DCM_USE_SERVICE_ECU_RESET
@@ -313,7 +352,6 @@ Std_ReturnType Dcm_DslSecurityAccessRequestSeed(
 	Dcm_NegativeResponseCodeType *nrc)
 {
 	Dcm_ContextType *context = Dcm_GetContext();
-	P2CONST(Dcm_ConfigType, AUTOMATIC, DCM_CONST) config = Dcm_GetConfig();
 	Std_ReturnType ret;
 
 	if (secLevelConfig->secLevel == context->currentLevel)
@@ -374,7 +412,9 @@ Std_ReturnType Dcm_DslSecurityAccessCompareKey(
 		{
 			*nrc = DCM_E_INVALID_KEY;
 		}
-		if (DCM_E_INVALID_KEY == *nrc)
+		/* 只在配置了失败次数门限（>0）时计数/锁定；NumAttDelay=0 表示
+		 * "不启用失败计数"，否则 `counter >= 0` 恒真会立刻锁死。 */
+		if ((DCM_E_INVALID_KEY == *nrc) && (config->SecurityNumAttDelay > 0u))
 		{
 			if (Dcm_NvmSecurityAccess_Ram.AttemptCounter < config->SecurityNumAttDelay)
 			{

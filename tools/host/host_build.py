@@ -149,12 +149,14 @@ TESTS = [
 	 ["-DUSE_DET"]),
 	# P7 R0 Dcm：真编 Dcm 四个 .c，测试自带最小配置表（不编 app/boot 的
 	# Dcm_Cfg.c，避免拖入 NvM/Dem/FlashLoader）；PduR/Dcm_SessionChangeIndication/
-	# Det 用测试内 stub 接住，钉会话/S3/0x78/服务分发/安全访问。
+	# Det 用测试内 stub 接住，钉会话/S3/0x78/服务分发/安全访问。R2 起 Dcm
+	# 用 EnterCritical/ExitCritical 保护 ISR 与主函数共享状态，Host 用 CriticalAc.c。
 	("dcm", "src/platform/host/test/test_dcm.c",
 	 ["src/infras/diagnostic/Dcm/Dcm.c",
 	  "src/infras/diagnostic/Dcm/Dcm_Dsl.c",
 	  "src/infras/diagnostic/Dcm/Dcm_Dsd.c",
-	  "src/infras/diagnostic/Dcm/Dcm_Dsp.c"],
+	  "src/infras/diagnostic/Dcm/Dcm_Dsp.c",
+	  "src/platform/host/src/CriticalAc.c"],
 	 ["src/platform/host/test",
 	  "src/infras/diagnostic/Dcm",
 	  "src/infras/diagnostic/Dcm/include",
@@ -164,16 +166,34 @@ TESTS = [
 	  "src/infras/communication/PduR/include",
 	  "src/infras/system/Det/include"],
 	 ["-DUSE_DET",
-	  # Dcm.c 缺 Dcm_MainFunction_Request/Response 前向声明（GCC 14 视为错误），
-	  # 用 Host 侧 compat 头补齐；不改 src/infras 运行时。
-	  "-include", "src/platform/host/test/Dcm_HostCompat.h",
+	  "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]),
+	# P7 R2 Dcm 可选服务框架：同一份 test_dcm.c 的第二套编译，额外打开
+	# 0x28/0x2F/0x85（默认关闭的宏），覆盖服务内校验、项目钩子与响应布局。
+	("dcm_services", "src/platform/host/test/test_dcm.c",
+	 ["src/infras/diagnostic/Dcm/Dcm.c",
+	  "src/infras/diagnostic/Dcm/Dcm_Dsl.c",
+	  "src/infras/diagnostic/Dcm/Dcm_Dsd.c",
+	  "src/infras/diagnostic/Dcm/Dcm_Dsp.c",
+	  "src/platform/host/src/CriticalAc.c"],
+	 ["src/platform/host/test",
+	  "src/infras/diagnostic/Dcm",
+	  "src/infras/diagnostic/Dcm/include",
+	  "src/infras/diagnostic/Dem/include",
+	  "src/infras/memory/NvM/include",
+	  "src/infras/memory/MemIf/include",
+	  "src/infras/communication/PduR/include",
+	  "src/infras/system/Det/include"],
+	 ["-DUSE_DET",
+	  "-DDCM_USE_SERVICE_COMMUNICATION_CONTROL",
+	  "-DDCM_USE_SERVICE_INPUT_OUTPUT_CONTROL",
+	  "-DDCM_USE_SERVICE_CONTROL_DTC_SETTING",
 	  "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]),
 ]
 
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
-                    "com_pack", "com_short", "det", "nvm", "cantp", "dcm"}
+                    "com_pack", "com_short", "det", "nvm", "cantp", "dcm", "dcm_services"}
 
 INCLUDES = [
 	"src/platform/include",

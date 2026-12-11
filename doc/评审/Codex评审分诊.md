@@ -52,7 +52,7 @@
 | WAIT_FC/CF_GAP 旧超时抢跑 | **已修（R1）** | 状态切换取消旧截止再装新截止；CF_GAP 只由 STmin 推进。Host `cantp` P 组：N_Bs 剩 1 拍收到 CTS 后下一次 Main 不中止、CF_GAP 期间 Main 不改 STmin 倒计时 |
 | STmin 亚毫秒/时基 | **已修（R1，F-06）** | 见分诊表 F-06；Host `cantp` Q 组逐编码校验拍数与到期时刻 |
 | FC 发送确认失败处理 | **已修（R1）** | FC 的 `TxConfirmation` 失败→中止接收会话并只通知一次；从未受理的 WAIT 会话静默放弃。Host `cantp` Q 组断言 `lastResult=ERR_FC`、不继续等 CF |
-| Dcm 非 owner 回调清状态（DM-5） | 进 R2 | 非 owner 仅拒绝；双通道/交错回调用例 |
+| Dcm 非 owner 回调清状态（DM-5） | **已修（R2）** | 非 owner 的 `CopyRxData`/`TpRxIndication`/`CopyTxData`/`TpTxConfirmation` 只拒绝/丢弃，不再清 owner 会话；Host `test_dcm.c` 用第二通道构造两组交错（RX/TX），验证 owner 能完整结束。证据见 [R2 落地记录](../设计评审/CanTp与Dcm重构方案（CVA参考）.md) §8 与下方 §7 |
 
 ### 5.2 另立热修（与 CanTp/Dcm 重构解耦，按 P1 优先）
 
@@ -220,5 +220,5 @@ BusOff 时由 CanIf 自动改 PDU 模式）不在本次范围，当前由 CanSM 
 的“R1 落地记录”：CanTp 内核重构（持续忙预算/超时边界/STmin 时基/长度与容量校验/
 BUSY→WAIT/FC 失败确认/`USE_CANTP_CRITICAL` 真实开关）、Boot 补 Fast 调度、
 Host `cantp` 450 断言全绿、静态 15/15、`tool.py drift` 16/16、三镜像构建与台架/刷写链路验收。
-DM-5 仍在 R2。
+DM-5 已在 R2 闭环（Dcm 四个 PduR 回调加临界区 + SID 快照）；另在 R2 台架发现并修复“长挂起 S3 未暂停导致 Boot 刷写中途退出”的回归。
 

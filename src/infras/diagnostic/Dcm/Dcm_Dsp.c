@@ -16,6 +16,14 @@
  *          | 0x34/0x36/0x37 | 下载/传数据/退出 | Boot |
  *          | 0x3E | TesterPresent | App/Boot |
  *
+ *          可选框架服务（`DCM_USE_SERVICE_*` 宏控制，**默认关闭**，两份
+ *          `Dcm_Cfg.h` 均未启用，A/B 两镜像行为不变）：
+ *          | SID | 服务 | 外部钩子 |
+ *          |---|---|---|
+ *          | 0x28 | CommunicationControl | `Dcm_ComControlHook()` |
+ *          | 0x2F | InputOutputControlByIdentifier | `Dcm_IoControlHook()` |
+ *          | 0x85 | ControlDTCSetting | `Dcm_DtcSettingHook()` |
+ *
  *          未启用服务不编译。数据来源全部通过配置表回调（DID/例程/刷写/Dem），
  *          本文件不引入平台细节。
  *
@@ -191,6 +199,8 @@ Std_ReturnType Dcm_DspSessionControl(Dcm_MsgContextType *msgContext,
 	Dcm_SessionChangeIndication(context->currentSession, session, FALSE);
 	Dcm_DslInit();
 	context->currentSession = session;
+	/* 会话切换后停止运行中的例程（回调在 Dcm 上下文外执行）。 */
+	Dcm_DspInit();
 
 	/* 正响应：会话号 + P2/P2*（毫秒，P2* 单位 10 ms） */
 	p2Ms = (uint16_t)(config->timing->P2ServerMax * DCM_MAIN_FUNCTION_PERIOD);
@@ -764,6 +774,247 @@ Std_ReturnType Dcm_DspTesterPresent(Dcm_MsgContextType *msgContext,
 
 #endif /* DCM_USE_SERVICE_TESTER_PRESENT */
 
+/* ============================ [ 0x28 通信控制（宏默认关闭） ] ============================ */
+
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+
+/**
+ * @brief 0x28 CommunicationControl：协议校验 + 模式记录 + 项目钩子
+ *
+ * @details 校验顺序与 CVA 行为一致：长度 0x13 → 默认会话 0x22 → 非法子功能
+ *          0x12 → 非法 communicationType 0x31。Dcm 不直连 Com/ComM：模式
+ *          （子功能 + communicationType）记入运行上下文后交给项目钩子。
+ */
+Std_ReturnType Dcm_DspCommunicationControl(Dcm_MsgContextType *msgContext,
+                                           Dcm_NegativeResponseCodeType *nrc)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	uint8_t subFunction;
+	uint8_t communicationType;
+	Dcm_ComCtrlModeType mode;
+
+	if (2u != msgContext->reqDataLen)
+	{
+		*nrc = DCM_E_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT;
+		return E_NOT_OK;
+	}
+
+	subFunction = msgContext->reqData[0];        /* 抑制位已由 DSD 去掉 */
+	communicationType = msgContext->reqData[1];
+
+	/* 0x28 只在非默认会话可用（CVA 行为：NRC 0x22，不是 0x7F） */
+	if (DCM_DEFAULT_SESSION == context->currentSession)
+	{
+		*nrc = DCM_E_CONDITIONS_NOT_CORRECT;
+		return E_NOT_OK;
+	}
+	/* 支持的子功能：0x00 enableRxAndTx … 0x03 disableRxAndTx */
+	if (subFunction > 0x03u)
+	{
+		*nrc = DCM_E_SUB_FUNCTION_NOT_SUPPORTED;
+		return E_NOT_OK;
+	}
+	/* 支持的 communicationType：0x01 normal / 0x02 NM / 0x03 normal+NM */
+	if ((communicationType < 0x01u) || (communicationType > 0x03u))
+	{
+		*nrc = DCM_E_REQUEST_OUT_OF_RANGE;
+		return E_NOT_OK;
+	}
+
+	mode.controlType = subFunction;
+	mode.communicationType = communicationType;
+	context->comControlMode = mode;
+	context->comControlActive = TRUE;
+	Dcm_ComControlHook(mode);
+
+	msgContext->resData[0] = subFunction;   /* 正响应 68 <sub> */
+	msgContext->resDataLen = 1u;
+	return E_OK;
+}
+
+#endif /* DCM_USE_SERVICE_COMMUNICATION_CONTROL */
+
+/* ============================ [ 0x2F IO 控制（宏默认关闭） ] ============================ */
+
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+
+/**
+ * @brief 0x2F 框架内置单 DID 表（单 DID、无 control enable mask，CVA 参考）
+ * @note  宏启用时项目按实际 IO 控制 DID 修改本表；`stateSize` 是
+ *        shortAdjustment 控制状态（controlOptionRecord）的字节数。
+ */
+static const Dcm_IoControlDidType s_ioControlDids[] = {
+	{
+		DCM_IO_CONTROL_DID,                                  /* did */
+		DCM_IO_CONTROL_STATE_SIZE,                           /* stateSize */
+		{
+			DCM_EXTDS_MASK,                                  /* sessionMask：仅扩展会话 */
+#ifdef DCM_USE_SERVICE_SECURITY_ACCESS
+			0xFFu,                                           /* securityMask：任意等级 */
+#endif
+			DCM_MISC_PHYSICAL,                               /* miscMask：仅物理寻址 */
+		},
+	},
+};
+
+/**
+ * @brief 0x2F InputOutputControlByIdentifier：DID 查找 + 访问检查 + 项目钩子
+ *
+ * @details 支持的 controlType：0x00 returnControlToECU（无控制状态）、
+ *          0x03 shortAdjustment（带 `stateSize` 字节控制状态）。不做
+ *          control enable mask（请求布局：DID + ioCtrlParam + controlOptionRecord）。
+ *          正响应回显 DID + ioCtrlParam + 控制状态。
+ */
+Std_ReturnType Dcm_DspInputOutputControl(Dcm_MsgContextType *msgContext,
+                                         Dcm_NegativeResponseCodeType *nrc)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	P2CONST(Dcm_IoControlDidType, AUTOMATIC, DCM_CONST) didConfig = NULL;
+	Dcm_IoControlType controlType;
+	uint16_t did;
+	uint16_t index;
+	uint16_t stateLength;
+	Std_ReturnType ret;
+
+	if (msgContext->reqDataLen < 3u)
+	{
+		*nrc = DCM_E_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT;
+		return E_NOT_OK;
+	}
+
+	did = (uint16_t)(((uint16_t)msgContext->reqData[0] << 8u) | msgContext->reqData[1]);
+	controlType = (Dcm_IoControlType)msgContext->reqData[2];
+	for (index = 0u; index < ARRAY_SIZE(s_ioControlDids); index++)
+	{
+		if (s_ioControlDids[index].did == did)
+		{
+			didConfig = &s_ioControlDids[index];
+			break;
+		}
+	}
+	if (NULL == didConfig)
+	{
+		*nrc = DCM_E_REQUEST_OUT_OF_RANGE;
+		return E_NOT_OK;
+	}
+
+	if (E_OK != Dcm_DslServiceDIDSesSecPhyFuncCheck(context, &didConfig->SesSecAccess, nrc))
+	{
+		return E_NOT_OK;
+	}
+
+	if (DCM_IO_CONTROL_RETURN_TO_ECU == controlType)
+	{
+		if (3u != msgContext->reqDataLen)
+		{
+			*nrc = DCM_E_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT;
+			return E_NOT_OK;
+		}
+		stateLength = 0u;
+		ret = Dcm_IoControlHook(context->opStatus, controlType, did, NULL, 0u, nrc);
+	}
+	else if (DCM_IO_CONTROL_SHORT_ADJUSTMENT == controlType)
+	{
+		if (((Dcm_MsgLenType)3u + (Dcm_MsgLenType)didConfig->stateSize) !=
+		    msgContext->reqDataLen)
+		{
+			*nrc = DCM_E_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT;
+			return E_NOT_OK;
+		}
+		stateLength = didConfig->stateSize;
+		ret = Dcm_IoControlHook(context->opStatus, controlType, did,
+		                        &msgContext->reqData[3], stateLength, nrc);
+	}
+	else
+	{
+		/* 0x01 resetToDefault / 0x02 freezeCurrentState 本框架不支持 */
+		*nrc = DCM_E_REQUEST_OUT_OF_RANGE;
+		return E_NOT_OK;
+	}
+
+	if (DCM_E_PENDING == ret)
+	{
+		*nrc = DCM_E_RESPONSE_PENDING;
+		return E_NOT_OK;
+	}
+	if (DCM_E_FORCE_RCRRP == ret)
+	{
+		return DCM_E_FORCE_RCRRP;
+	}
+	if (E_OK != ret)
+	{
+		if (DCM_POS_RESP == *nrc)
+		{
+			*nrc = DCM_E_CONDITIONS_NOT_CORRECT;
+		}
+		return E_NOT_OK;
+	}
+
+	msgContext->resData[0] = (uint8_t)(did >> 8u);
+	msgContext->resData[1] = (uint8_t)(did & 0xFFu);
+	msgContext->resData[2] = msgContext->reqData[2];   /* ioCtrlParam 回显 */
+	for (index = 0u; index < stateLength; index++)
+	{
+		msgContext->resData[3u + index] = msgContext->reqData[3u + index];
+	}
+	msgContext->resDataLen = (Dcm_MsgLenType)(3u + stateLength);
+	return E_OK;
+}
+
+#endif /* DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL */
+
+/* ============================ [ 0x85 DTC 记录开关（宏默认关闭） ] ============================ */
+
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+
+/**
+ * @brief 0x85 ControlDTCSetting：子功能 01/02 记录状态并调项目钩子
+ *
+ * @details 校验顺序：长度 0x13 → 默认会话 0x22 → 非法子功能 0x12。
+ *          钩子由项目落到 Dem 的 DTC 记录开关；Dcm 不直接调用 Dem。
+ */
+Std_ReturnType Dcm_DspControlDTCSetting(Dcm_MsgContextType *msgContext,
+                                        Dcm_NegativeResponseCodeType *nrc)
+{
+	Dcm_ContextType *context = Dcm_GetContext();
+	uint8_t subFunction;
+
+	if (1u != msgContext->reqDataLen)
+	{
+		*nrc = DCM_E_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT;
+		return E_NOT_OK;
+	}
+
+	if (DCM_DEFAULT_SESSION == context->currentSession)
+	{
+		*nrc = DCM_E_CONDITIONS_NOT_CORRECT;
+		return E_NOT_OK;
+	}
+
+	subFunction = msgContext->reqData[0];   /* 抑制位已由 DSD 去掉 */
+	if (0x01u == subFunction)
+	{
+		context->dtcSettingDisabled = FALSE;
+		Dcm_DtcSettingHook(TRUE);
+	}
+	else if (0x02u == subFunction)
+	{
+		context->dtcSettingDisabled = TRUE;
+		Dcm_DtcSettingHook(FALSE);
+	}
+	else
+	{
+		*nrc = DCM_E_SUB_FUNCTION_NOT_SUPPORTED;
+		return E_NOT_OK;
+	}
+
+	msgContext->resData[0] = subFunction;   /* 正响应 C5 <sub> */
+	msgContext->resDataLen = 1u;
+	return E_OK;
+}
+
+#endif /* DCM_USE_SERVICE_CONTROL_DTC_SETTING */
+
 /* ============================ [ 0x14 清除 DTC ] ============================ */
 
 #ifdef DCM_USE_SERVICE_CLEAR_DIAGNOSTIC_INFORMATION
@@ -1016,11 +1267,38 @@ Std_ReturnType Dcm_DspReadDTCInformation(Dcm_MsgContextType *msgContext,
 
 #endif /* DCM_USE_SERVICE_READ_DTC_INFORMATION */
 
-/* ============================ [ 初始化 ] ============================ */
+/* ============================ [ 初始化/会话复位 ] ============================ */
 
 void Dcm_DspInit(void)
 {
+#if defined(DCM_USE_SERVICE_COMMUNICATION_CONTROL) || \
+	defined(DCM_USE_SERVICE_CONTROL_DTC_SETTING)
+	Dcm_ContextType *context = Dcm_GetContext();
+#endif
+
 #ifdef DCM_USE_SERVICE_ROUTINE_CONTROL
 	Dcm_DspRoutineReset();
+#endif
+
+	/* 会话切换/回默认会话时恢复被 0x28/0x85 改变的项目状态
+	 * （@SWS_Dcm_00860：离开支持该服务的会话时恢复通信/DTC 记录）。 */
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+	if (TRUE == context->comControlActive)
+	{
+		Dcm_ComCtrlModeType mode;
+
+		mode.controlType = 0x00u;       /* enableRxAndTx */
+		mode.communicationType = 0x03u; /* normal + NM */
+		context->comControlMode = mode;
+		context->comControlActive = FALSE;
+		Dcm_ComControlHook(mode);
+	}
+#endif
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+	if (TRUE == context->dtcSettingDisabled)
+	{
+		context->dtcSettingDisabled = FALSE;
+		Dcm_DtcSettingHook(TRUE);
+	}
 #endif
 }

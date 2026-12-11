@@ -19,28 +19,35 @@
  *          | F | 0x27：默认会话 0x7E、扩展会话种子/任意 Key、0x24/0x12/0x13 |
  *          | G | 未知 SID 0x11/0xAA → NRC 0x11 |
  *          | H | S3 = 500 拍超时回默认会话（含请求续 S3） |
- *          | I | 响应发送重试（PduR E_BUSY）/拒发（E_NOT_OK）/确认后状态释放 |
+ *          | I | 响应发送重试（PduR 未受理）/确认后状态释放 |
+ *          | J | R2 并发交错：CanTp 同步取数+确认、迟到确认、DM-5 非 owner 回调 |
+ *          | K | R2 E_BUSY/E_NOT_OK 忙重试、5 拍预算上限、0x78 重试 |
+ *          | L | R2 例程复位：0x31 运行中 10 xx / SetSesCtrlType 停止例程 |
+ *          | M | R2 空指针 DET（GetSesCtrlType/GetSecurityLevel） |
+ *          | N | R2 0x28/0x2F/0x85 框架（仅 dcm_services 第二套编译） |
  *
  *          @section DCMTEST_CFG 配置表的等价性
  *          不编 `project/cvm0146_evb/{app,boot}/config/Dcm_Cfg.c`（依赖
  *          NvM/Dem/FlashLoader），本文件按 `Dcm_Priv.h` 的字段顺序写最小表；
- *          开关语义与 app 的"最小可诊断集"一致（0x10/0x22/0x27/0x3E），
- *          见测试目录内 `Dcm_Cfg.h` 的说明。app 的 0x2E/0x14/0x19/0x31
- *          依赖的后端（Dem/NvM/FlashLoader）刻意不链接，因此不需要这些
+ *          开关语义与 app 的"最小可诊断集"一致（0x10/0x22/0x27/0x31/0x3E），
+ *          见测试目录内 `Dcm_Cfg.h` 的说明。app 的 0x2E/0x14/0x19/0x34/0x36/
+ *          0x37 依赖的后端（Dem/NvM/FlashLoader）刻意不链接，因此不需要这些
  *          stub；链接只需要 `Dcm_Config`、`PduR_DcmTransmit`、
- *          `Dcm_SessionChangeIndication`、`Dcm_NvmSecurityAccess_Ram`
- *          和 `-DUSE_DET` 下的 `Det_ReportError`。
+ *          `Dcm_SessionChangeIndication`、`Dcm_NvmSecurityAccess_Ram`、
+ *          `Dcm_PerformReset`、`Std_EnterCritical/Std_ExitCritical`
+ *          （CriticalAc.c）和 `-DUSE_DET` 下的 `Det_ReportError`。
  *
  *          @note 本用例不改运行时；发现与 AUTOSAR/ISO 语义不一致的现状，
- *          用"R1 待改："前缀断言并登记（见各 Phase 注释）。
+ *          用"R2 待改："前缀断言并登记（见各 Phase 注释）。
  *
  * @author  binbina
- * @version V1.0.0
+ * @version V1.1.0
  *
  * @par 修改记录
  * | 版本   | 日期       | 作者    | 变更说明 |
  * |--------|------------|---------|----------|
  * | V1.0.0 | 2026-12-11 | binbina | 首版：P7 R0 Dcm 服务/会话/安全/S3/0x78 Host 用例 |
+ * | V1.1.0 | 2026-12-11 | binbina | P7 R2：并发交错/DM-5/忙重试/例程复位/空指针 DET/可选服务框架 |
  */
 
 #include <stdio.h>
@@ -122,19 +129,73 @@ static void CheckDet(const char *name, uint8_t api, uint8_t error)
 /* ============================ [ PduR / 配置侧 stub ] ============================ */
 
 #define TST_CH        (0u)
+#define TST_CH2       (1u)
 #define TST_TX_PDU_ID ((PduIdType)0x44u)
+#define TST_TX_PDU_ID2 ((PduIdType)0x45u)
 
 static int           s_pduRTransmitCalls;
 static PduIdType     s_pduRLastId;
 static PduLengthType s_pduRLastLen;
 static Std_ReturnType s_pduRRet;
 
-/** @brief Dcm 响应入口 stub：记录整包响应与 PduR 返回值 */
+/**
+ * @brief 可重入发送替身：模拟 CanTp 在 PduR_DcmTransmit 内同步取数 + 回确认
+ *
+ * @details 真 CanTp 的 `CanTp_Transmit()` 会同步调 `PduR_CanTpCopyTxData()`
+ *          →`Dcm_CopyTxData()`；本开关让 Host 也能构造"主函数发送路径内重入
+ *          Dcm 回调"的交错。`s_pduRReentrant`=1 时响应在 stub 内取走并确认，
+ *          `Tst_Tick()` 不再二次取数。
+ */
+static int      s_pduRReentrant;
+static uint8_t  s_pduRData[128];
+static PduLengthType s_pduRDataLen;
+
+static PduIdType Tst_ChOfTxPdu(PduIdType txPduId)
+{
+	return (TST_TX_PDU_ID2 == txPduId) ? (PduIdType)TST_CH2 : (PduIdType)TST_CH;
+}
+
+/** @brief 模拟 CanTp 把当前响应取走并回确认（在 PduR_DcmTransmit 内重入） */
+static void Tst_ReentrantDrain(PduIdType rxCh)
+{
+	PduInfoType info;
+	PduLengthType available = 0u;
+	PduLengthType offset = 0u;
+	PduLengthType want;
+	BufReq_ReturnType ret;
+
+	want = (s_pduRLastLen <= 7u) ? s_pduRLastLen : 6u;
+	while (want > 0u)
+	{
+		info.SduDataPtr = &s_pduRData[offset];
+		info.SduLength = want;
+		info.MetaDataPtr = NULL;
+		ret = Dcm_CopyTxData(rxCh, &info, NULL, &available);
+		if (BUFREQ_OK != ret)
+		{
+			break;
+		}
+		offset += want;
+		if (0u == available)
+		{
+			break;
+		}
+		want = (available > 7u) ? 7u : available;
+	}
+	s_pduRDataLen = offset;
+	Dcm_TpTxConfirmation(rxCh, E_OK);
+}
+
+/** @brief Dcm 响应入口 stub：记录整包响应与 PduR 返回值（可重入模式见上） */
 Std_ReturnType PduR_DcmTransmit(PduIdType txPduId, const PduInfoType *pduInfoPtr)
 {
 	s_pduRTransmitCalls++;
 	s_pduRLastId = txPduId;
 	s_pduRLastLen = pduInfoPtr->SduLength;
+	if ((0 != s_pduRReentrant) && (E_OK == s_pduRRet))
+	{
+		Tst_ReentrantDrain(Tst_ChOfTxPdu(txPduId));
+	}
 	return s_pduRRet;
 }
 
@@ -323,6 +384,125 @@ static const Dcm_ReadDIDConfigType s_readDidConfig = {
 	(uint8_t)ARRAY_SIZE(s_readDids),
 };
 
+/* ---------------------------- 0x31 例程（测会话切换停止运行中例程） ---------------------------- */
+
+#define TST_ROUTINE_ID   (0xFF00u)
+
+static int                           s_routineStartCalls;
+static int                           s_routineStopCalls;
+static int                           s_routineResultCalls;
+static Dcm_RoutineControlContextType s_routineCtx;
+
+static Std_ReturnType Tst_RoutineStart(const uint8_t *dataIn, Dcm_OpStatusType opStatus,
+                                       uint8_t *dataOut, uint16_t *currentDataLength,
+                                       Dcm_NegativeResponseCodeType *errorCode)
+{
+	(void)dataIn;
+	(void)opStatus;
+	(void)dataOut;
+	(void)currentDataLength;
+	(void)errorCode;
+	s_routineStartCalls++;
+	return E_OK;
+}
+
+/** @brief 停止回调：Dcm 在会话复位时会传 NULL 指针，必须容忍 */
+static Std_ReturnType Tst_RoutineStop(const uint8_t *dataIn, Dcm_OpStatusType opStatus,
+                                      uint8_t *dataOut, uint16_t *currentDataLength,
+                                      Dcm_NegativeResponseCodeType *errorCode)
+{
+	(void)dataIn;
+	(void)opStatus;
+	(void)dataOut;
+	(void)currentDataLength;
+	(void)errorCode;
+	s_routineStopCalls++;
+	return E_OK;
+}
+
+static Std_ReturnType Tst_RoutineResult(const uint8_t *dataIn, Dcm_OpStatusType opStatus,
+                                        uint8_t *dataOut, uint16_t *currentDataLength,
+                                        Dcm_NegativeResponseCodeType *errorCode)
+{
+	(void)dataIn;
+	(void)opStatus;
+	(void)dataOut;
+	(void)currentDataLength;
+	(void)errorCode;
+	s_routineResultCalls++;
+	return E_OK;
+}
+
+static const Dcm_RoutineControlType s_rtCtrls[] = {
+	{
+		&s_routineCtx,                                   /* context */
+		Tst_RoutineStart,                                /* StartRoutineFnc */
+		Tst_RoutineStop,                                 /* StopRoutineFnc */
+		Tst_RoutineResult,                               /* RequestResultRoutineFnc */
+		TST_ROUTINE_ID,                                  /* id */
+		{ DCM_EXTENDED_MASK,                             /* sessionMask：仅扩展会话 */
+		  0x03u,                                         /* securityMask：locked/level1 均可 */
+		  DCM_MISC_PHYSICAL | DCM_MISC_SUB_FUNCTION },   /* miscMask */
+	},
+};
+
+static const Dcm_RoutineControlConfigType s_rtCtrlConfig = {
+	s_rtCtrls,
+	(uint8_t)ARRAY_SIZE(s_rtCtrls),
+};
+
+/* ---------------------------- 0x28/0x2F/0x85 项目钩子（第二套编译） ---------------------------- */
+
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+static int                 s_comControlCalls;
+static Dcm_ComCtrlModeType s_lastComCtrlMode;
+
+void Dcm_ComControlHook(Dcm_ComCtrlModeType mode)
+{
+	s_comControlCalls++;
+	s_lastComCtrlMode = mode;
+}
+#endif
+
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+static int               s_ioControlCalls;
+static Dcm_IoControlType s_lastIoControlType;
+static uint16_t          s_lastIoControlDid;
+static uint16_t          s_lastIoControlStateLen;
+static uint8_t           s_lastIoControlState[8];
+
+Std_ReturnType Dcm_IoControlHook(Dcm_OpStatusType opStatus, Dcm_IoControlType controlType,
+                                 uint16_t did, const uint8_t *controlState,
+                                 uint16_t stateLength, Dcm_NegativeResponseCodeType *nrc)
+{
+	uint16_t index;
+
+	(void)opStatus;
+	(void)nrc;
+	s_ioControlCalls++;
+	s_lastIoControlType = controlType;
+	s_lastIoControlDid = did;
+	s_lastIoControlStateLen = stateLength;
+	(void)memset(s_lastIoControlState, 0, sizeof(s_lastIoControlState));
+	for (index = 0u; (index < stateLength) && (index < sizeof(s_lastIoControlState)); index++)
+	{
+		s_lastIoControlState[index] = controlState[index];
+	}
+	return E_OK;
+}
+#endif
+
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+static int     s_dtcSettingCalls;
+static boolean s_lastDtcSettingOn;
+
+void Dcm_DtcSettingHook(boolean on)
+{
+	s_dtcSettingCalls++;
+	s_lastDtcSettingOn = on;
+}
+#endif
+
 /* ============================ [ 服务表 / 总配置 ] ============================ */
 
 static const Dcm_ServiceType s_services[] = {
@@ -351,6 +531,14 @@ static const Dcm_ServiceType s_services[] = {
 		(const void *)&s_secConfig,
 	},
 	{
+		SID_ROUTINE_CONTROL,
+		{ DCM_ANY_SESSION_MASK,
+		  0x03u,
+		  DCM_MISC_PHYSICAL | DCM_MISC_SUB_FUNCTION },
+		Dcm_DspRoutineControl,
+		(const void *)&s_rtCtrlConfig,
+	},
+	{
 		SID_TESTER_PRESENT,
 		{ DCM_ANY_SESSION_MASK,
 		  0x03u,
@@ -358,6 +546,36 @@ static const Dcm_ServiceType s_services[] = {
 		Dcm_DspTesterPresent,
 		NULL,
 	},
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+	{
+		SID_COMMUNICATION_CONTROL,
+		{ DCM_ANY_SESSION_MASK,                          /* 会话校验在服务内做，默认会话回 0x22 */
+		  0x03u,
+		  DCM_MISC_PHYSICAL | DCM_MISC_FUNCTIONAL | DCM_MISC_SUB_FUNCTION },
+		Dcm_DspCommunicationControl,
+		NULL,
+	},
+#endif
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+	{
+		SID_INPUT_OUTPUT_CONTROL,
+		{ DCM_ANY_SESSION_MASK,                          /* DID 表决定会话/安全掩码 */
+		  0x03u,
+		  DCM_MISC_PHYSICAL },
+		Dcm_DspInputOutputControl,
+		NULL,
+	},
+#endif
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+	{
+		SID_CONTROL_DTC_SETTING,
+		{ DCM_ANY_SESSION_MASK,                          /* 会话校验在服务内做，默认会话回 0x22 */
+		  0x03u,
+		  DCM_MISC_PHYSICAL | DCM_MISC_FUNCTIONAL | DCM_MISC_SUB_FUNCTION },
+		Dcm_DspControlDTCSetting,
+		NULL,
+	},
+#endif
 };
 
 static const Dcm_ServiceTableType s_serviceTable = {
@@ -387,12 +605,18 @@ static const Dcm_ChannelType s_channels[] = {
 		TST_TX_PDU_ID,
 		DCM_PHYSICAL_REQUEST,
 	},
+	{
+		/* 第二个逻辑诊断通道：只用于 DM-5 非 owner/交错回调用例，
+		 * 项目实际拓扑只有一条通道（PduR path0=0）。 */
+		TST_TX_PDU_ID2,
+		DCM_PHYSICAL_REQUEST,
+	},
 };
 
 /**
  * @brief 最小 Dcm 配置（字段顺序 = `Dcm_Priv.h` 的 `Dcm_Config_s`）
- * @note  只保留本用例开关组合下的字段；未开 ROUTINE/ECU_RESET/USE_NVM，
- *        所以没有 rtCtrlConfig / reset 字段 / SecurityNvMBlkId。
+ * @note  只保留本用例开关组合下的字段；未开 ECU_RESET/USE_NVM，
+ *        所以没有 reset 字段 / SecurityNvMBlkId。
  */
 const Dcm_ConfigType Dcm_Config = {
 	NULL,                                   /* ServiceVerificationFnc：不额外校验 */
@@ -409,7 +633,7 @@ const Dcm_ConfigType Dcm_Config = {
 	s_rDidCfgs,
 	(uint8_t)ARRAY_SIZE(s_rDidCfgs),
 #ifdef DCM_USE_SERVICE_ROUTINE_CONTROL
-	NULL,                                   /* rtCtrlConfig（本用例未开） */
+	&s_rtCtrlConfig,                        /* rtCtrlConfig：一个测试例程 */
 #endif
 #ifdef DCM_USE_SERVICE_SECURITY_ACCESS
 	0u,                                     /* SecurityNumAttDelay */
@@ -428,6 +652,9 @@ static void Tst_Reset(void)
 	s_pduRLastId = 0u;
 	s_pduRLastLen = 0u;
 	s_pduRRet = E_OK;
+	s_pduRReentrant = 0;
+	s_pduRDataLen = 0u;
+	(void)memset(s_pduRData, 0, sizeof(s_pduRData));
 
 	s_detCount = 0;
 	s_detModule = 0u;
@@ -448,6 +675,27 @@ static void Tst_Reset(void)
 	s_vinReadCalls = 0;
 	s_lastReadOpStatus = 0xFFu;
 	s_partReadCalls = 0;
+
+	s_routineStartCalls = 0;
+	s_routineStopCalls = 0;
+	s_routineResultCalls = 0;
+
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+	s_comControlCalls = 0;
+	s_lastComCtrlMode.controlType = 0xFFu;
+	s_lastComCtrlMode.communicationType = 0xFFu;
+#endif
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+	s_ioControlCalls = 0;
+	s_lastIoControlType = (Dcm_IoControlType)0xFFu;
+	s_lastIoControlDid = 0u;
+	s_lastIoControlStateLen = 0u;
+	(void)memset(s_lastIoControlState, 0, sizeof(s_lastIoControlState));
+#endif
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+	s_dtcSettingCalls = 0;
+	s_lastDtcSettingOn = 0xFFu;
+#endif
 
 	Dcm_NvmSecurityAccess_Ram.AttemptCounter = 0u;
 	Dcm_Init(NULL);
@@ -576,10 +824,34 @@ static void Tst_Tick(void)
 	s_respLen = 0u;
 	(void)memset(s_resp, 0, sizeof(s_resp));
 	Dcm_MainFunction();
-	if ((s_pduRTransmitCalls > before) && (E_OK == s_pduRRet))
+	if (s_pduRTransmitCalls > before)
 	{
-		Tst_DrainResponse();
+		if (0 != s_pduRReentrant)
+		{
+			/* 响应已在 PduR_DcmTransmit 内被同步取走并确认 */
+			s_respLen = s_pduRDataLen;
+			(void)memcpy(s_resp, s_pduRData, sizeof(s_resp));
+		}
+		else if (E_OK == s_pduRRet)
+		{
+			Tst_DrainResponse();
+		}
+		else
+		{
+			/* 未受理：响应保持待重试，本拍不取数 */
+		}
 	}
+}
+
+/**
+ * @brief 只跑主函数、不模拟 CanTp 取数（用于构造"发送进行中"的交错）
+ * @note  下一拍再调 `Tst_Tick()`（s_pduRRet=E_OK）即可把响应取走/确认。
+ */
+static void Tst_TickNoDrain(void)
+{
+	s_respLen = 0u;
+	(void)memset(s_resp, 0, sizeof(s_resp));
+	Dcm_MainFunction();
 }
 
 static void Tst_TickN(int times)
@@ -693,7 +965,7 @@ static void Phase_InitAndApi(void)
 	info.MetaDataPtr = NULL;
 
 	s_detCount = 0;
-	ret = Dcm_StartOfReception(1u, &info, 2u, &bufferSize);
+	ret = Dcm_StartOfReception(2u, &info, 2u, &bufferSize);
 	CheckEq("StartOfReception 非法通道 → BUFREQ_E_NOT_OK", (uint32_t)BUFREQ_E_NOT_OK,
 	        (uint32_t)ret);
 	CheckDet("StartOfReception 非法通道上报 DCM_E_PARAM（api=0x46）", 0x46u,
@@ -726,7 +998,7 @@ static void Phase_InitAndApi(void)
 	        (uint32_t)ret);
 
 	s_detCount = 0;
-	ret = Dcm_CopyTxData(1u, &info, NULL, &bufferSize);
+	ret = Dcm_CopyTxData(2u, &info, NULL, &bufferSize);
 	CheckEq("CopyTxData 非法通道 → BUFREQ_E_NOT_OK", (uint32_t)BUFREQ_E_NOT_OK,
 	        (uint32_t)ret);
 	CheckDet("CopyTxData 非法通道上报 DCM_E_PARAM（api=0x43）", 0x43u, DCM_E_PARAM);
@@ -743,11 +1015,11 @@ static void Phase_InitAndApi(void)
 	        (uint32_t)ret);
 
 	s_detCount = 0;
-	Dcm_TpRxIndication(1u, E_OK);
+	Dcm_TpRxIndication(2u, E_OK);
 	CheckDet("TpRxIndication 非法通道上报 DCM_E_PARAM（api=0x45）", 0x45u, DCM_E_PARAM);
 
 	s_detCount = 0;
-	Dcm_TpTxConfirmation(1u, E_OK);
+	Dcm_TpTxConfirmation(2u, E_OK);
 	CheckDet("TpTxConfirmation 非法通道上报 DCM_E_PARAM（api=0x48）", 0x48u,
 	         DCM_E_PARAM);
 }
@@ -1051,6 +1323,48 @@ static void Phase_Pending0x78(void)
 	        (uint32_t)s_lastReadOpStatus);
 	CheckEq("Pending：正响应确认后 txBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
 	        (uint32_t)Dcm_GetContext()->txBufferState);
+
+	/* R2 回归：长挂起（Boot 擦除/写 Flash）可远超 S3=500 拍。挂起期间 S3
+	 * 必须暂停，不能被 0x78 续命、也不能自己走完把会话打回默认（否则 Boot
+	 * 会在刷写中途退出刷写模式）。最终响应后 S3 重新装载。 */
+	{
+		static const uint8_t ext[2] = { 0x10u, 0x03u };
+		uint32_t s3Hold;
+		uint32_t tick;
+
+		Tst_Reset();
+		(void)Tst_FeedRequest(ext, 2u);
+		Tst_Tick();
+		s_vinPendRemaining = 600;
+		(void)Tst_FeedRequest(req, 3u);
+		Tst_Tick();
+		s3Hold = (uint32_t)Dcm_GetContext()->timerS3Server;
+		for (tick = 0u; tick < 520u; tick++)
+		{
+			Tst_Tick();
+		}
+		CheckEq("长挂起 520 拍：S3 暂停（值不变）", s3Hold,
+		        (uint32_t)Dcm_GetContext()->timerS3Server);
+		CheckEq("长挂起 520 拍：会话仍为扩展", (uint32_t)DCM_EXTENDED_DIAGNOSTIC_SESSION,
+		        (uint32_t)Dcm_GetContext()->currentSession);
+
+		s_vinPendRemaining = 0;
+		Tst_Tick();
+		expect[0] = 0x62u;
+		expect[1] = 0xF1u;
+		expect[2] = 0x90u;
+		(void)memcpy(&expect[3], s_vin, sizeof(s_vin));
+		CheckResp("长挂起结束：返回正响应", expect, 20u);
+		CheckEq("长挂起结束：S3 重新装载并递减到 499", 499u,
+		        (uint32_t)Dcm_GetContext()->timerS3Server);
+
+		for (tick = 0u; tick < 500u; tick++)
+		{
+			Tst_Tick();
+		}
+		CheckEq("长挂起结束：S3 到期回默认会话", (uint32_t)DCM_DEFAULT_SESSION,
+		        (uint32_t)Dcm_GetContext()->currentSession);
+	}
 }
 
 /** @brief F. 0x27 安全访问 */
@@ -1200,9 +1514,9 @@ static void Phase_ResponseRetry(void)
 	static const uint8_t req[2] = { 0x3Eu, 0x00u };
 	static const uint8_t exp[2] = { 0x7Eu, 0x00u };
 
-	(void)printf("-- I. 响应发送重试 / 状态释放 --\n");
+	(void)printf("-- I. 响应发送忙重试 / 状态释放 --\n");
 
-	/* PduR 忙：本拍不取走，下一拍重发 */
+	/* PduR 忙：E_BUSY 与 CanTp 实际返回的 E_NOT_OK 都按"未受理"逐拍重试 */
 	Tst_Reset();
 	s_pduRRet = E_BUSY;
 	(void)Tst_FeedRequest(req, 2u);
@@ -1211,9 +1525,14 @@ static void Phase_ResponseRetry(void)
 	CheckEq("PduR 忙：响应未被取走", 0u, (uint32_t)s_respLen);
 	CheckEq("PduR 忙：txBuffer 保持 FULL 待重试", (uint32_t)DCM_BUFFER_FULL,
 	        (uint32_t)Dcm_GetContext()->txBufferState);
+	s_pduRRet = E_NOT_OK;   /* CanTp 忙实际返回 E_NOT_OK（不是 E_BUSY） */
+	Tst_Tick();
+	CheckEq("PduR 忙(E_NOT_OK)：第 2 拍仍保持待重试", (uint32_t)DCM_BUFFER_FULL,
+	        (uint32_t)Dcm_GetContext()->txBufferState);
+	CheckEq("PduR 忙：累计调用发送 2 次", 2, s_pduRTransmitCalls);
 	s_pduRRet = E_OK;
 	Tst_Tick();
-	CheckEq("PduR 忙：下一拍重发 1 次", 2, s_pduRTransmitCalls);
+	CheckEq("PduR 忙：下一拍重发 1 次", 3, s_pduRTransmitCalls);
 	CheckResp("PduR 忙恢复后正响应 7E 00", exp, 2u);
 	CheckEq("重发确认后 txBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
 	        (uint32_t)Dcm_GetContext()->txBufferState);
@@ -1225,20 +1544,481 @@ static void Phase_ResponseRetry(void)
 	Tst_Tick();
 	CheckResp("状态释放后再发 3E 00 正常响应", exp, 2u);
 
-	/* PduR 拒发（E_NOT_OK）：响应丢弃、状态释放 */
+	/* PduR 持续拒发（E_NOT_OK）：重试到 DCM_TX_RETRY_MAX 后放弃，避免死循环 */
 	Tst_Reset();
 	s_pduRRet = E_NOT_OK;
 	(void)Tst_FeedRequest(req, 2u);
 	Tst_Tick();
-	CheckEq("PduR 拒发：调用发送 1 次", 1, s_pduRTransmitCalls);
-	CheckEq("PduR 拒发：响应未被取走", 0u, (uint32_t)s_respLen);
-	CheckEq("PduR 拒发：txBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
+	CheckEq("PduR 拒发：第 1 拍调用发送 1 次", 1, s_pduRTransmitCalls);
+	CheckEq("PduR 拒发：响应保持待重试（不立即丢）", (uint32_t)DCM_BUFFER_FULL,
 	        (uint32_t)Dcm_GetContext()->txBufferState);
+	Tst_TickN(4);   /* 第 2..5 拍：到预算上限 */
+	CheckEq("PduR 拒发：5 拍后放弃并释放 txBuffer", (uint32_t)DCM_BUFFER_IDLE,
+	        (uint32_t)Dcm_GetContext()->txBufferState);
+	CheckEq("PduR 拒发：共调用发送 5 次（预算上限）", 5, s_pduRTransmitCalls);
 	s_pduRRet = E_OK;
 	(void)Tst_FeedRequest(req, 2u);
 	Tst_Tick();
 	CheckResp("PduR 拒发后下一条请求正常响应", exp, 2u);
 }
+
+/** @brief J. R2 并发交错：同步取数+确认、迟到确认、DM-5 非 owner 回调 */
+static void Phase_Interleave(void)
+{
+	static const uint8_t req3e[2] = { 0x3Eu, 0x00u };
+	static const uint8_t reqVin[3] = { 0x22u, 0xF1u, 0x90u };
+	static const uint8_t reqBig[9] = { 0x22u, 0xF1u, 0x90u, 0xF1u, 0x87u,
+	                                   0xF1u, 0x90u, 0xF1u, 0x87u };
+	static const uint8_t exp3e[2] = { 0x7Eu, 0x00u };
+	uint8_t expect[20];
+	PduInfoType info;
+	PduLengthType bufferSize = 0u;
+	PduLengthType foreignBufferSize = 0u;
+	BufReq_ReturnType ret;
+
+	(void)printf("-- J. 并发交错 / DM-5 非 owner 回调 --\n");
+
+	/* 1) CanTp 在 PduR_DcmTransmit 内同步取数并确认（真 CanTp 的重入路径） */
+	Tst_Reset();
+	s_pduRReentrant = 1;
+	(void)Tst_FeedRequest(reqVin, 3u);
+	Tst_Tick();
+	expect[0] = 0x62u;
+	expect[1] = 0xF1u;
+	expect[2] = 0x90u;
+	(void)memcpy(&expect[3], s_vin, sizeof(s_vin));
+	CheckResp("重入：PduR 内同步取数+确认仍得到完整 VIN 响应", expect, 20u);
+	CheckEq("重入：发送确认后 txBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
+	        (uint32_t)Dcm_GetContext()->txBufferState);
+	CheckEq("重入：请求处理完后 rxBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
+	        (uint32_t)Dcm_GetContext()->rxBufferState);
+
+	/* 2) 响应发送中又收到新请求：新请求先入 rxBuffer，不能污染已组好的响应 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(req3e, 2u);
+	Tst_TickNoDrain();   /* 响应已交给 PduR（txBuffer=PROVIDED），CanTp 还没取走 */
+	CheckEq("交错：响应发送中 txBuffer=PROVIDED", (uint32_t)DCM_BUFFER_PROVIDED,
+	        (uint32_t)Dcm_GetContext()->txBufferState);
+	(void)Tst_FeedRequest(reqVin, 3u);   /* 同通道新请求可以先进 rxBuffer */
+	CheckEq("交错：新请求已进 rxBuffer", (uint32_t)DCM_BUFFER_FULL,
+	        (uint32_t)Dcm_GetContext()->rxBufferState);
+	Tst_DrainResponse();                 /* 老响应 7E 00 先发完 */
+	CheckResp("交错：先发完的是老响应 7E 00", exp3e, 2u);
+	Tst_Tick();                          /* 下一拍处理新请求 */
+	expect[0] = 0x62u;
+	expect[1] = 0xF1u;
+	expect[2] = 0x90u;
+	(void)memcpy(&expect[3], s_vin, sizeof(s_vin));
+	CheckResp("交错：后续新请求响应 SID 正确（62 F1 90 + VIN）", expect, 20u);
+
+	/* 3) DM-5 接收方向：非 owner（另一通道）的 CopyRxData/TpRxIndication 不能
+	 *    清掉 owner 正在进行的接收会话。 */
+	Tst_Reset();
+	info.SduDataPtr = (uint8_t *)reqBig;
+	info.SduLength = 6u;
+	info.MetaDataPtr = NULL;
+	ret = Dcm_StartOfReception((PduIdType)TST_CH, &info, 9u, &bufferSize);
+	CheckEq("DM-5 RX：owner StartOfReception 受理", (uint32_t)BUFREQ_OK, (uint32_t)ret);
+	ret = Dcm_CopyRxData((PduIdType)TST_CH, &info, &bufferSize);
+	CheckEq("DM-5 RX：owner 首帧拷贝", (uint32_t)BUFREQ_OK, (uint32_t)ret);
+	CheckEq("DM-5 RX：owner 首帧后 RxIndex=6", 6u,
+	        (uint32_t)Dcm_GetContext()->RxIndex);
+
+	info.SduDataPtr = (uint8_t *)&reqBig[6];
+	info.SduLength = 3u;
+	ret = Dcm_CopyRxData((PduIdType)TST_CH2, &info, &foreignBufferSize);
+	CheckEq("DM-5 RX：非 owner CopyRxData 被拒", (uint32_t)BUFREQ_E_NOT_OK,
+	        (uint32_t)ret);
+	CheckEq("DM-5 RX：非 owner 回调后 owner 状态仍 PROVIDED",
+	        (uint32_t)DCM_BUFFER_PROVIDED, (uint32_t)Dcm_GetContext()->rxBufferState);
+	CheckEq("DM-5 RX：非 owner 回调后 RxIndex 不变", 6u,
+	        (uint32_t)Dcm_GetContext()->RxIndex);
+
+	Dcm_TpRxIndication((PduIdType)TST_CH2, E_OK);
+	CheckEq("DM-5 RX：非 owner TpRxIndication 不清 owner 会话",
+	        (uint32_t)DCM_BUFFER_PROVIDED, (uint32_t)Dcm_GetContext()->rxBufferState);
+
+	ret = Dcm_CopyRxData((PduIdType)TST_CH, &info, &bufferSize);
+	CheckEq("DM-5 RX：owner 收尾 CF", (uint32_t)BUFREQ_OK, (uint32_t)ret);
+	Dcm_TpRxIndication((PduIdType)TST_CH, E_OK);
+	Tst_Tick();
+	CheckEq("DM-5 RX：owner 完整结束后得到 65 字节响应", 65u, (uint32_t)s_respLen);
+	CheckEq("DM-5 RX：响应确认后 rxBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
+	        (uint32_t)Dcm_GetContext()->rxBufferState);
+
+	/* 4) DM-5 发送方向：非 owner 的 CopyTxData/TpTxConfirmation 不能释放
+	 *    owner 正在发送的响应。 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(req3e, 2u);
+	Tst_TickNoDrain();
+	CheckEq("DM-5 TX：响应发送中 txBuffer=PROVIDED", (uint32_t)DCM_BUFFER_PROVIDED,
+	        (uint32_t)Dcm_GetContext()->txBufferState);
+	info.SduDataPtr = &s_resp[0];
+	info.SduLength = 2u;
+	info.MetaDataPtr = NULL;
+	foreignBufferSize = 0u;
+	ret = Dcm_CopyTxData((PduIdType)TST_CH2, &info, NULL, &foreignBufferSize);
+	CheckEq("DM-5 TX：非 owner CopyTxData 被拒", (uint32_t)BUFREQ_E_NOT_OK,
+	        (uint32_t)ret);
+	CheckEq("DM-5 TX：非 owner 取数后 owner 状态仍 PROVIDED",
+	        (uint32_t)DCM_BUFFER_PROVIDED, (uint32_t)Dcm_GetContext()->txBufferState);
+	Dcm_TpTxConfirmation((PduIdType)TST_CH2, E_OK);
+	CheckEq("DM-5 TX：非 owner 确认不释放 owner 响应",
+	        (uint32_t)DCM_BUFFER_PROVIDED, (uint32_t)Dcm_GetContext()->txBufferState);
+	Tst_DrainResponse();
+	CheckResp("DM-5 TX：owner 响应完整 7E 00", exp3e, 2u);
+	CheckEq("DM-5 TX：owner 确认后 txBuffer 释放", (uint32_t)DCM_BUFFER_IDLE,
+	        (uint32_t)Dcm_GetContext()->txBufferState);
+}
+
+/** @brief K. R2 0x78 发送忙重试 / 预算耗尽后继续服务 */
+static void Phase_PendingBusyRetry(void)
+{
+	static const uint8_t req[3] = { 0x22u, 0xF1u, 0x90u };
+	static const uint8_t exp78[3] = { 0x7Fu, 0x22u, 0x78u };
+	uint8_t expect[20];
+
+	(void)printf("-- K. R2 0x78 忙重试 / 预算耗尽 --\n");
+
+	/* 1) 0x78 第一次发送遇到 E_NOT_OK（CanTp 忙）：保持 PENDING 并在下一拍重试 */
+	Tst_Reset();
+	s_vinPendRemaining = 3;
+	(void)Tst_FeedRequest(req, 3u);
+	Tst_Tick();
+	CheckEq("0x78 忙：首拍服务挂起、P2=2", 2u,
+	        (uint32_t)Dcm_GetContext()->timerP2Server);
+	Tst_Tick();
+	s_pduRRet = E_NOT_OK;
+	Tst_Tick();   /* P2 到期，0x78 发送失败 */
+	CheckEq("0x78 忙：第 1 次发送尝试", 1, s_pduRTransmitCalls);
+	CheckEq("0x78 忙：失败后回到 PENDING 待重试",
+	        (uint32_t)DCM_RESPONSE_PENDING,
+	        (uint32_t)Dcm_GetContext()->responsePending);
+	Tst_Tick();   /* 重试仍失败 */
+	CheckEq("0x78 忙：第 2 次尝试", 2, s_pduRTransmitCalls);
+	s_pduRRet = E_OK;
+	Tst_Tick();   /* 重试成功，0x78 被取走 */
+	CheckResp("0x78 忙：重试成功后发出 7F 22 78", exp78, 3u);
+	Tst_Tick();   /* 继续服务 */
+	expect[0] = 0x62u;
+	expect[1] = 0xF1u;
+	expect[2] = 0x90u;
+	(void)memcpy(&expect[3], s_vin, sizeof(s_vin));
+	CheckResp("0x78 忙恢复后最终正响应不丢", expect, 20u);
+
+	/* 2) 0x78 持续发不出去：到 DCM_TX_RETRY_MAX 后放弃 0x78，服务继续推进 */
+	Tst_Reset();
+	s_vinPendRemaining = 3;
+	(void)Tst_FeedRequest(req, 3u);
+	Tst_Tick();   /* 服务挂起，P2=2 */
+	Tst_Tick();   /* P2=1 */
+	s_pduRRet = E_NOT_OK;
+	Tst_TickN(5); /* 5 拍：0x78 重试到预算上限 */
+	CheckEq("0x78 预算：5 次尝试后放弃", 5, s_pduRTransmitCalls);
+	CheckEq("0x78 预算：responsePending 清零",
+	        (uint32_t)DCM_NO_RESPONSE_PENDING,
+	        (uint32_t)Dcm_GetContext()->responsePending);
+	s_pduRRet = E_OK;
+	Tst_Tick();   /* 服务继续并返回正响应 */
+	expect[0] = 0x62u;
+	expect[1] = 0xF1u;
+	expect[2] = 0x90u;
+	(void)memcpy(&expect[3], s_vin, sizeof(s_vin));
+	CheckResp("0x78 预算耗尽后服务仍能返回正响应", expect, 20u);
+}
+
+/** @brief L. R2 例程复位：10 xx / SetSesCtrlType 停止运行中的例程 */
+static void Phase_RoutineSessionReset(void)
+{
+	static const uint8_t reqExt[2] = { 0x10u, 0x03u };
+	static const uint8_t reqDef[2] = { 0x10u, 0x01u };
+	static const uint8_t reqStart[4] = { 0x31u, 0x01u, 0xFFu, 0x00u };
+	static const uint8_t reqStop[4] = { 0x31u, 0x02u, 0xFFu, 0x00u };
+	static const uint8_t reqUnknown[4] = { 0x31u, 0x01u, 0x12u, 0x34u };
+	static const uint8_t expStart[4] = { 0x71u, 0x01u, 0xFFu, 0x00u };
+	static const uint8_t expStop[4] = { 0x71u, 0x02u, 0xFFu, 0x00u };
+	static const uint8_t expNrc31[3] = { 0x7Fu, 0x31u, 0x31u };
+
+	(void)printf("-- L. R2 例程会话复位 --\n");
+
+	/* 扩展会话启动例程 → 10 01 切回默认会话时必须停止例程 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqStart, 4u);
+	Tst_Tick();
+	CheckResp("31 01 FF00 正响应 71 01 FF 00", expStart, 4u);
+	CheckEq("31 01：Start 回调 1 次", 1, s_routineStartCalls);
+	CheckEq("31 01：例程状态 STARTED", (uint32_t)DCM_ROUTINE_STATE_STARTED,
+	        (uint32_t)s_routineCtx.state);
+
+	(void)Tst_FeedRequest(reqStop, 4u);
+	Tst_Tick();
+	CheckResp("31 02 FF00 正响应 71 02 FF 00", expStop, 4u);
+	CheckEq("31 02：Stop 回调 1 次", 1, s_routineStopCalls);
+	CheckEq("31 02：例程状态 IDLE", (uint32_t)DCM_ROUTINE_STATE_IDLE,
+	        (uint32_t)s_routineCtx.state);
+
+	/* 再启动，然后 10 01 会话切换 → DspInit 停止例程 */
+	(void)Tst_FeedRequest(reqStart, 4u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqDef, 2u);
+	Tst_Tick();
+	CheckEq("10 01 会话切换：Stop 回调被调用（2 次）", 2, s_routineStopCalls);
+	CheckEq("10 01 会话切换：例程状态 IDLE", (uint32_t)DCM_ROUTINE_STATE_IDLE,
+	        (uint32_t)s_routineCtx.state);
+
+	/* SetSesCtrlType（App 主动切会话）同样停止例程 */
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqStart, 4u);
+	Tst_Tick();
+	CheckEq("SetSesCtrlType 前例程 STARTED", (uint32_t)DCM_ROUTINE_STATE_STARTED,
+	        (uint32_t)s_routineCtx.state);
+	(void)Dcm_SetSesCtrlType(DCM_DEFAULT_SESSION);
+	CheckEq("SetSesCtrlType 切默认会话：Stop 回调 3 次", 3, s_routineStopCalls);
+	CheckEq("SetSesCtrlType 后例程状态 IDLE", (uint32_t)DCM_ROUTINE_STATE_IDLE,
+	        (uint32_t)s_routineCtx.state);
+
+	/* 未配置例程 → 0x31 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqUnknown, 4u);
+	Tst_Tick();
+	CheckResp("31 01 12 34（未配置例程）→ 7F 31 31", expNrc31, 3u);
+}
+
+/** @brief M. R2 空指针 DET 校验（与 Dcm_GetRxPduId 一致） */
+static void Phase_ApiNullDet(void)
+{
+	(void)printf("-- M. R2 空指针 DET --\n");
+
+	Tst_Reset();
+	CheckEq("GetSesCtrlType(NULL) → E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)Dcm_GetSesCtrlType(NULL));
+	CheckDet("GetSesCtrlType(NULL) 上报 DCM_E_PARAM_POINTER（api=0x06）", 0x06u,
+	         DCM_E_PARAM_POINTER);
+
+	s_detCount = 0;
+	CheckEq("GetSecurityLevel(NULL) → E_NOT_OK", (uint32_t)E_NOT_OK,
+	        (uint32_t)Dcm_GetSecurityLevel(NULL));
+	CheckDet("GetSecurityLevel(NULL) 上报 DCM_E_PARAM_POINTER（api=0x0D）", 0x0Du,
+	         DCM_E_PARAM_POINTER);
+}
+
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+/** @brief N1. 0x28 CommunicationControl 框架 */
+static void Phase_CommunicationControl(void)
+{
+	static const uint8_t reqExt[2] = { 0x10u, 0x03u };
+	static const uint8_t reqDefault[3] = { 0x28u, 0x00u, 0x01u };
+	static const uint8_t reqEnable[3] = { 0x28u, 0x00u, 0x01u };
+	static const uint8_t reqDisableTx[3] = { 0x28u, 0x01u, 0x02u };
+	static const uint8_t reqDisable[3] = { 0x28u, 0x02u, 0x01u };
+	static const uint8_t reqBadSub[3] = { 0x28u, 0x04u, 0x01u };
+	static const uint8_t reqBadType[3] = { 0x28u, 0x00u, 0x04u };
+	static const uint8_t reqShort[2] = { 0x28u, 0x00u };
+	static const uint8_t reqSuppress[3] = { 0x28u, 0x80u, 0x01u };
+	static const uint8_t expDefault[3] = { 0x7Fu, 0x28u, 0x22u };
+	static const uint8_t expEnable[2] = { 0x68u, 0x00u };
+	static const uint8_t expDisableTx[2] = { 0x68u, 0x01u };
+	static const uint8_t expDisable[2] = { 0x68u, 0x02u };
+	static const uint8_t expNrc12[3] = { 0x7Fu, 0x28u, 0x12u };
+	static const uint8_t expNrc31[3] = { 0x7Fu, 0x28u, 0x31u };
+	static const uint8_t expNrc13[3] = { 0x7Fu, 0x28u, 0x13u };
+
+	(void)printf("-- N1. 0x28 CommunicationControl --\n");
+
+	/* 默认会话 → NRC 0x22（CVA 行为），钩子不调用 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(reqDefault, 3u);
+	Tst_Tick();
+	CheckResp("0x28 默认会话 → 7F 28 22", expDefault, 3u);
+	CheckEq("0x28 默认会话被拒：不调用项目钩子", 0, s_comControlCalls);
+
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqEnable, 3u);
+	Tst_Tick();
+	CheckResp("0x28 00 01（扩展会话）→ 68 00", expEnable, 2u);
+	CheckEq("0x28：钩子调用 1 次", 1, s_comControlCalls);
+	CheckEq("0x28：记录 controlType=0x00", 0x00u,
+	        (uint32_t)s_lastComCtrlMode.controlType);
+	CheckEq("0x28：记录 communicationType=0x01", 0x01u,
+	        (uint32_t)s_lastComCtrlMode.communicationType);
+
+	(void)Tst_FeedRequest(reqDisableTx, 3u);
+	Tst_Tick();
+	CheckResp("0x28 01 02 → 68 01", expDisableTx, 2u);
+	CheckEq("0x28：钩子记录 controlType=0x01", 0x01u,
+	        (uint32_t)s_lastComCtrlMode.controlType);
+
+	Tst_Reset();
+	s_lastComCtrlMode.controlType = 0xFFu;
+	(void)Tst_FeedRequest(reqEnable, 3u);   /* 默认会话 */
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqDisable, 3u);
+	Tst_Tick();
+	CheckResp("0x28 02 01 → 68 02", expDisable, 2u);
+	CheckEq("0x28：模式已记录为激活", (uint32_t)TRUE,
+	        (uint32_t)Dcm_GetContext()->comControlActive);
+
+	(void)Tst_FeedRequest(reqBadSub, 3u);
+	Tst_Tick();
+	CheckResp("0x28 04 01（非法子功能）→ 7F 28 12", expNrc12, 3u);
+
+	(void)Tst_FeedRequest(reqBadType, 3u);
+	Tst_Tick();
+	CheckResp("0x28 00 04（非法 communicationType）→ 7F 28 31", expNrc31, 3u);
+
+	(void)Tst_FeedRequest(reqShort, 2u);
+	Tst_Tick();
+	CheckResp("0x28 00（长度错）→ 7F 28 13", expNrc13, 3u);
+
+	/* 抑制正响应位：28 80 01 → 等价 28 00 01，只调钩子不应答 */
+	{
+		int txBefore = s_pduRTransmitCalls;
+		int hookBefore = s_comControlCalls;
+
+		(void)Tst_FeedRequest(reqSuppress, 3u);
+		Tst_Tick();
+		CheckEq("0x28 抑制正响应：不调用 PduR 发送", txBefore, s_pduRTransmitCalls);
+		CheckEq("0x28 抑制正响应：钩子仍被调用 1 次", hookBefore + 1,
+		        s_comControlCalls);
+	}
+
+	/* 会话切回默认：DspInit 恢复通信控制（controlType=0x00） */
+	(void)Dcm_SetSesCtrlType(DCM_DEFAULT_SESSION);
+	CheckEq("0x28 会话切默认：恢复通信控制钩子被调用", (uint32_t)FALSE,
+	        (uint32_t)Dcm_GetContext()->comControlActive);
+	CheckEq("0x28 会话切默认：恢复模式 controlType=0x00", 0x00u,
+	        (uint32_t)s_lastComCtrlMode.controlType);
+}
+#endif /* DCM_USE_SERVICE_COMMUNICATION_CONTROL */
+
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+/** @brief N2. 0x2F InputOutputControlByIdentifier 框架 */
+static void Phase_InputOutputControl(void)
+{
+	static const uint8_t reqExt[2] = { 0x10u, 0x03u };
+	static const uint8_t reqReturn[4] = { 0x2Fu, 0xF0u, 0x92u, 0x00u };
+	static const uint8_t reqShort[5] = { 0x2Fu, 0xF0u, 0x92u, 0x03u, 0x05u };
+	static const uint8_t reqShortLen[4] = { 0x2Fu, 0xF0u, 0x92u, 0x03u };
+	static const uint8_t reqUnknownDid[4] = { 0x2Fu, 0x12u, 0x34u, 0x00u };
+	static const uint8_t reqBadCtrl[4] = { 0x2Fu, 0xF0u, 0x92u, 0x01u };
+	static const uint8_t expDefault[3] = { 0x7Fu, 0x2Fu, 0x31u };
+	static const uint8_t expReturn[4] = { 0x6Fu, 0xF0u, 0x92u, 0x00u };
+	static const uint8_t expShort[5] = { 0x6Fu, 0xF0u, 0x92u, 0x03u, 0x05u };
+	static const uint8_t expNrc13[3] = { 0x7Fu, 0x2Fu, 0x13u };
+	static const uint8_t expNrc31[3] = { 0x7Fu, 0x2Fu, 0x31u };
+
+	(void)printf("-- N2. 0x2F InputOutputControl --\n");
+
+	/* 默认会话 → DID 会话掩码不允许 → 0x31 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(reqReturn, 4u);
+	Tst_Tick();
+	CheckResp("0x2F 默认会话（DID 仅扩展会话）→ 7F 2F 31", expDefault, 3u);
+
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqReturn, 4u);
+	Tst_Tick();
+	CheckResp("0x2F F092 00 returnControlToECU → 6F F0 92 00", expReturn, 4u);
+	CheckEq("0x2F：钩子调用 1 次", 1, s_ioControlCalls);
+	CheckEq("0x2F：钩子 controlType=0x00", 0x00u, (uint32_t)s_lastIoControlType);
+	CheckEq("0x2F：钩子 controlState 长度 0", 0u,
+	        (uint32_t)s_lastIoControlStateLen);
+
+	(void)Tst_FeedRequest(reqShort, 5u);
+	Tst_Tick();
+	CheckResp("0x2F F092 03 05 shortAdjustment → 6F F0 92 03 05", expShort, 5u);
+	CheckEq("0x2F：钩子 controlType=0x03", 0x03u, (uint32_t)s_lastIoControlType);
+	CheckEq("0x2F：钩子收到控制状态 0x05", 0x05u,
+	        (uint32_t)s_lastIoControlState[0]);
+	CheckEq("0x2F：钩子收到 DID F092", 0xF092u, (uint32_t)s_lastIoControlDid);
+
+	(void)Tst_FeedRequest(reqShortLen, 4u);
+	Tst_Tick();
+	CheckResp("0x2F 03 缺控制状态（长度错）→ 7F 2F 13", expNrc13, 3u);
+
+	(void)Tst_FeedRequest(reqUnknownDid, 4u);
+	Tst_Tick();
+	CheckResp("0x2F 未知 DID → 7F 2F 31", expNrc31, 3u);
+
+	(void)Tst_FeedRequest(reqBadCtrl, 4u);
+	Tst_Tick();
+	CheckResp("0x2F 01 resetToDefault（未支持）→ 7F 2F 31", expNrc31, 3u);
+}
+#endif /* DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL */
+
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+/** @brief N3. 0x85 ControlDTCSetting 框架 */
+static void Phase_ControlDtcSetting(void)
+{
+	static const uint8_t reqExt[2] = { 0x10u, 0x03u };
+	static const uint8_t reqDef[2] = { 0x10u, 0x01u };
+	static const uint8_t reqDefault[2] = { 0x85u, 0x01u };
+	static const uint8_t reqOn[2] = { 0x85u, 0x01u };
+	static const uint8_t reqOff[2] = { 0x85u, 0x02u };
+	static const uint8_t reqBad[2] = { 0x85u, 0x03u };
+	static const uint8_t reqShort[1] = { 0x85u };
+	static const uint8_t expDefault[3] = { 0x7Fu, 0x85u, 0x22u };
+	static const uint8_t expOn[2] = { 0xC5u, 0x01u };
+	static const uint8_t expOff[2] = { 0xC5u, 0x02u };
+	static const uint8_t expNrc12[3] = { 0x7Fu, 0x85u, 0x12u };
+	static const uint8_t expNrc13[3] = { 0x7Fu, 0x85u, 0x13u };
+
+	(void)printf("-- N3. 0x85 ControlDTCSetting --\n");
+
+	/* 默认会话 → 0x22，钩子不调用 */
+	Tst_Reset();
+	(void)Tst_FeedRequest(reqDefault, 2u);
+	Tst_Tick();
+	CheckResp("0x85 默认会话 → 7F 85 22", expDefault, 3u);
+	CheckEq("0x85 默认会话被拒：不调用项目钩子", 0, s_dtcSettingCalls);
+
+	(void)Tst_FeedRequest(reqExt, 2u);
+	Tst_Tick();
+	(void)Tst_FeedRequest(reqOff, 2u);
+	Tst_Tick();
+	CheckResp("0x85 02（暂停记录）→ C5 02", expOff, 2u);
+	CheckEq("0x85 02：钩子调用 1 次", 1, s_dtcSettingCalls);
+	CheckEq("0x85 02：钩子参数 FALSE", (uint32_t)FALSE, (uint32_t)s_lastDtcSettingOn);
+	CheckEq("0x85 02：记录 DTC 记录已暂停", (uint32_t)TRUE,
+	        (uint32_t)Dcm_GetContext()->dtcSettingDisabled);
+
+	(void)Tst_FeedRequest(reqOn, 2u);
+	Tst_Tick();
+	CheckResp("0x85 01（恢复记录）→ C5 01", expOn, 2u);
+	CheckEq("0x85 01：钩子参数 TRUE", (uint32_t)TRUE, (uint32_t)s_lastDtcSettingOn);
+	CheckEq("0x85 01：记录 DTC 记录已恢复", (uint32_t)FALSE,
+	        (uint32_t)Dcm_GetContext()->dtcSettingDisabled);
+
+	(void)Tst_FeedRequest(reqBad, 2u);
+	Tst_Tick();
+	CheckResp("0x85 03（非法子功能）→ 7F 85 12", expNrc12, 3u);
+
+	(void)Tst_FeedRequest(reqShort, 1u);
+	Tst_Tick();
+	CheckResp("0x85（长度错）→ 7F 85 13", expNrc13, 3u);
+
+	/* 暂停记录后切回默认会话：DspInit 恢复 DTC 记录 */
+	(void)Tst_FeedRequest(reqOff, 2u);
+	Tst_Tick();
+	CheckEq("0x85 会话切换前已暂停", (uint32_t)TRUE,
+	        (uint32_t)Dcm_GetContext()->dtcSettingDisabled);
+	(void)Tst_FeedRequest(reqDef, 2u);
+	Tst_Tick();
+	CheckEq("0x85 会话切默认：恢复 DTC 记录", (uint32_t)FALSE,
+	        (uint32_t)Dcm_GetContext()->dtcSettingDisabled);
+	CheckEq("0x85 会话切默认：钩子收到 TRUE", (uint32_t)TRUE,
+	        (uint32_t)s_lastDtcSettingOn);
+}
+#endif /* DCM_USE_SERVICE_CONTROL_DTC_SETTING */
 
 int main(void)
 {
@@ -1253,6 +2033,19 @@ int main(void)
 	Phase_UnknownSid();
 	Phase_S3Timeout();
 	Phase_ResponseRetry();
+	Phase_Interleave();
+	Phase_PendingBusyRetry();
+	Phase_RoutineSessionReset();
+	Phase_ApiNullDet();
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+	Phase_CommunicationControl();
+#endif
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+	Phase_InputOutputControl();
+#endif
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+	Phase_ControlDtcSetting();
+#endif
 
 	(void)printf("-- dcm: %d passed, %d failed\n", s_pass, s_fail);
 	return (0 == s_fail) ? 0 : 1;

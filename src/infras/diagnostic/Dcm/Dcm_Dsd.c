@@ -95,12 +95,18 @@ static void Dcm_DsdHandleRequest(Dcm_ContextType *context,
 	Std_ReturnType ret = E_NOT_OK;
 	uint8_t sid = config->rxBuffer[0];
 	/* 先快照，防止 ISR 里的发送确认改了 responsePending */
-	uint8_t responsePending = context->responsePending;
+	uint8_t responsePending;
+
+	DCM_CRITICAL_ENTER();
+	responsePending = context->responsePending;
+	DCM_CRITICAL_EXIT();
 
 	if (DCM_INITIAL == context->opStatus)
 	{
-		/* 任何请求都重开 S3 */
+		/* 任何请求都重开 S3（与 ISR 的 3E 80 续时共享） */
+		DCM_CRITICAL_ENTER();
 		context->timerS3Server = config->timing->S3Server;
+		DCM_CRITICAL_EXIT();
 
 		if (NULL != config->ServiceVerificationFnc)
 		{
@@ -220,9 +226,16 @@ static void Dcm_DsdHandleRequest(Dcm_ContextType *context,
 void Dcm_MainFunction_Request(void)
 {
 	Dcm_ContextType *context = Dcm_GetContext();
+	uint8_t requestReady;
 
-	if ((DCM_BUFFER_FULL == context->rxBufferState) &&
-	    (DCM_BUFFER_IDLE == context->txBufferState))
+	/* 只对"是否可处理"做一致快照；请求处理期间 rxBufferState 保持 FULL，
+	 * ISR 的接收回调不会改写它（StartOfReception 只受理 IDLE）。 */
+	DCM_CRITICAL_ENTER();
+	requestReady = ((DCM_BUFFER_FULL == context->rxBufferState) &&
+	                (DCM_BUFFER_IDLE == context->txBufferState)) ? 1u : 0u;
+	DCM_CRITICAL_EXIT();
+
+	if (0u != requestReady)
 	{
 		Dcm_DsdHandleRequest(context, Dcm_GetConfig());
 	}

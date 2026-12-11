@@ -20,12 +20,31 @@
 
 #include "Dcm.h"
 #include "NvM.h"
+#include "Std_Critical.h"
 
 #ifndef DET_THIS_MODULE_ID
 #define DET_THIS_MODULE_ID  MODULE_ID_DCM
 #endif
 
 #define DCM_INVALID_PDU_ID          ((PduIdType)-1)
+
+/* ============================ [ 并发临界区 ] ============================ */
+
+/**
+ * @brief 短临界区：保护 ISR 回调与主函数共享的状态/缓冲
+ *
+ * @details PduR 的传输层回调（`StartOfReception/CopyRxData/TpRxIndication/
+ *          CopyTxData/TpTxConfirmation`）可能在 CAN 中断上下文触发，与
+ *          `Dcm_MainFunction()` 共享 rx/tx 缓冲状态、`curPduId`、
+ *          `responsePending` 与 S3 计时。这里用平台 `EnterCritical()/
+ *          ExitCritical()` 包住这些状态的读改写；接收/发送的整包拷贝、PduR
+ *          发送与服务回调都放在临界区外，避免关中断期间跑长路径。
+ *          Host 用 `CriticalAc.c` 的空实现（单线程模型），见 host_build.py。
+ * @note `EnterCritical/ExitCritical` 必须成对且**中间不能 return**；平台的
+ *       宏用 `imask_t` 保存/恢复中断屏蔽字。
+ */
+#define DCM_CRITICAL_ENTER()  EnterCritical()
+#define DCM_CRITICAL_EXIT()   ExitCritical()
 
 /* ============================ [ 会话/安全掩码 ] ============================ */
 
@@ -55,13 +74,16 @@
 #define SID_READ_DTC_INFORMATION                0x19u
 #define SID_READ_DATA_BY_IDENTIFIER             0x22u
 #define SID_SECURITY_ACCESS                     0x27u
+#define SID_COMMUNICATION_CONTROL               0x28u
 #define SID_WRITE_DATA_BY_IDENTIFIER            0x2Eu
+#define SID_INPUT_OUTPUT_CONTROL                0x2Fu
 #define SID_ROUTINE_CONTROL                     0x31u
 #define SID_REQUEST_DOWNLOAD                    0x34u
 #define SID_REQUEST_UPLOAD                      0x35u
 #define SID_TRANSFER_DATA                       0x36u
 #define SID_REQUEST_TRANSFER_EXIT               0x37u
 #define SID_TESTER_PRESENT                      0x3Eu
+#define SID_CONTROL_DTC_SETTING                 0x85u
 
 #define SID_NEGATIVE_RESPONSE                   0x7Fu
 #define SUPPRESS_POS_RESP_BIT                   0x80u
@@ -87,6 +109,7 @@ enum
 	DCM_BUFFER_IDLE = 0,
 	DCM_BUFFER_PROVIDED,
 	DCM_BUFFER_FULL,
+	/* 兼容保留：AS 兼容的缓冲区状态值，本实现只用 IDLE/PROVIDED/FULL 三态。 */
 	DCM_BUFFER_DEAD
 };
 
@@ -94,6 +117,18 @@ enum
 #define DCM_RESPONSE_PENDING            1u
 #define DCM_RESPONSE_PENDING_PROVIDED   2u
 #define DCM_RESPONSE_PENDING_TXING      3u
+
+/**
+ * @brief 响应/0x78 被 PduR 暂时拒绝后的重试上限（主函数拍数）
+ *
+ * @details CanTp 忙时 `CanTp_Transmit()` 返回 `E_NOT_OK`（不是 `E_BUSY`），
+ *          所以 `PduR_DcmTransmit()` 的失败既可能是"暂时忙"也可能是硬失败，
+ *          Dcm 无法区分。处理策略：保留响应/0x78 逐拍重试，上限
+ *          `DCM_TX_RETRY_MAX`（5 拍 = 50 ms，与 P2ServerMax 同量级），
+ *          仍失败则放弃本次发送并释放状态 —— 既避免死循环，也不会因为
+ *          一次瞬时忙就把响应丢掉。
+ */
+#define DCM_TX_RETRY_MAX                (5u)
 
 /* ============================ [ 类型：服务回调 ] ============================ */
 
@@ -162,6 +197,77 @@ typedef Std_ReturnType (*Dcm_ServiceVerificationFncType)(
 	PduIdType rxPduId, uint8_t *payload, PduLengthType length,
 	Dcm_NegativeResponseCodeType *nrc);
 
+/* ============================ [ 类型：可选服务钩子（默认关闭） ] ============================ */
+
+/*
+ * 0x28/0x2F/0x85 由 `DCM_USE_SERVICE_*` 宏控制编译，**默认不定义**，
+ * 因此两份 `Dcm_Cfg.h` 与 `Dcm_ConfigType` 都不受影响。宏启用时项目必须
+ * 提供对应的钩子符号（Host 用例提供 stub），Dcm 内不直连 Com/IoHwAb/Dem。
+ */
+
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+
+/**
+ * @brief 0x28 通信控制模式
+ * @details `controlType` 是子功能（0x00 enableRxAndTx / 0x01 enableRxAndDisableTx /
+ *          0x02 disableRxAndEnableTx / 0x03 disableRxAndTx）；
+ *          `communicationType` 是请求第 2 字节（0x01 normal / 0x02 NM /
+ *          0x03 normal+NM）。
+ */
+typedef struct
+{
+	uint8_t controlType;
+	uint8_t communicationType;
+} Dcm_ComCtrlModeType;
+
+/**
+ * @brief 0x28 CommunicationControl 项目钩子
+ * @param[in] mode 已通过协议校验的控制模式
+ * @note 宏启用时必须由项目提供（例如落到 ComM/BswM）；Dcm 只做协议校验、
+ *       模式记录与响应。默认配置不启用该服务，符号不会被引用。
+ */
+void Dcm_ComControlHook(Dcm_ComCtrlModeType mode);
+
+#endif /* DCM_USE_SERVICE_COMMUNICATION_CONTROL */
+
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+
+/** @brief 0x2F 支持的 IO 控制类型（本框架只做这两种，CVA 参考） */
+typedef enum
+{
+	DCM_IO_CONTROL_RETURN_TO_ECU = 0x00,
+	DCM_IO_CONTROL_SHORT_ADJUSTMENT = 0x03
+} Dcm_IoControlType;
+
+/**
+ * @brief 0x2F InputOutputControlByIdentifier 项目钩子
+ * @param[in] opStatus 操作状态（挂起时 Dcm 会用 DCM_PENDING 再次调用）
+ * @param[in] controlType 控制类型（0x00/0x03）
+ * @param[in] did 数据标识符
+ * @param[in] controlState shortAdjustment 的控制状态；returnControlToECU 为 NULL
+ * @param[in] stateLength controlState 字节数（returnControlToECU 为 0）
+ * @param[out] nrc 失败时的否定响应码
+ * @return E_OK 成功；E_NOT_OK 失败；DCM_E_PENDING/DCM_E_FORCE_RCRRP 挂起
+ * @note 宏启用时必须由项目提供；Dcm 不直接访问 IoHwAb。
+ */
+Std_ReturnType Dcm_IoControlHook(Dcm_OpStatusType opStatus, Dcm_IoControlType controlType,
+                                 uint16_t did, const uint8_t *controlState,
+                                 uint16_t stateLength, Dcm_NegativeResponseCodeType *nrc);
+
+#endif /* DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL */
+
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+
+/**
+ * @brief 0x85 ControlDTCSetting 项目钩子
+ * @param[in] on TRUE = 子功能 0x01 恢复 DTC 记录；FALSE = 0x02 暂停记录
+ * @note 宏启用时必须由项目提供（落到 Dem 的 DTC 记录开关）；Dcm 只做协议校验、
+ *       状态记录与响应。
+ */
+void Dcm_DtcSettingHook(boolean on);
+
+#endif /* DCM_USE_SERVICE_CONTROL_DTC_SETTING */
+
 /* ============================ [ 类型：配置表 ] ============================ */
 
 /** @brief 会话/安全/请求类型访问掩码 */
@@ -173,6 +279,34 @@ typedef struct
 #endif
 	uint8_t miscMask;
 } Dcm_SesSecAccessType;
+
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+
+/**
+ * @brief 0x2F 单个 DID 配置（单 DID、无 control enable mask，CVA 参考）
+ * @note `stateSize` 是 shortAdjustment 请求/响应里控制状态（controlOptionRecord）
+ *       的字节数；Dcm 用它在请求长度校验和响应回显里。
+ */
+typedef struct
+{
+	uint16_t             did;
+	uint8_t              stateSize;
+	Dcm_SesSecAccessType SesSecAccess;
+} Dcm_IoControlDidType;
+
+/**
+ * @brief 0x2F 框架内置单 DID 的默认值
+ * @note 宏启用时项目按实际 IO 控制 DID 改这张表（`Dcm_Dsp.c` 的
+ *       `s_ioControlDids`）或覆盖这两个宏；默认不参与编译。
+ */
+#ifndef DCM_IO_CONTROL_DID
+#define DCM_IO_CONTROL_DID          (0xF092u)
+#endif
+#ifndef DCM_IO_CONTROL_STATE_SIZE
+#define DCM_IO_CONTROL_STATE_SIZE   (1u)
+#endif
+
+#endif /* DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL */
 
 /** @brief 服务表项 */
 struct Dcm_Service_s
@@ -224,6 +358,7 @@ typedef struct
 	Dcm_CallbackReadDidFncType   readDIdFnc;
 	Dcm_SesSecAccessType         SesSecAccess;
 #ifdef DCM_USE_READ_DID_WITH_DYNAMIC_LENGTH
+	/* 配置 ABI 保留：动态长度特性未实现，运行时不读取此字段。 */
 	uint8_t                      bDynamicLength;
 #endif
 } Dcm_rDIDConfigType;
@@ -317,6 +452,7 @@ typedef struct
 typedef struct
 {
 	Dcm_ProcessTransferDataWriteFncType WriteFnc;
+	/* 配置 ABI 保留：0x35 上传方向未实现，运行时不读取此字段。 */
 	Dcm_ProcessTransferDataReadFncType  ReadFnc;
 } Dcm_TransferDataConfigType;
 
@@ -405,6 +541,15 @@ typedef struct
 	uint8_t  resetType;
 	uint16_t timer2Reset;
 #endif
+	uint8_t txRetry;        /* 正/负响应被 PduR 拒绝后的重试计数 */
+	uint8_t respPendRetry;  /* 0x78 被 PduR 拒绝后的重试计数 */
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+	Dcm_ComCtrlModeType comControlMode;
+	boolean             comControlActive;
+#endif
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+	boolean dtcSettingDisabled;
+#endif
 } Dcm_ContextType;
 
 /** @brief Dcm 配置总表（字段顺序与现有 Dcm_Cfg.c 兼容，勿改） */
@@ -418,9 +563,11 @@ struct Dcm_Config_s
 	P2CONST(Dcm_ChannelType, AUTOMATIC, DCM_CONST) channles;
 	uint8_t numOfChls;
 	P2CONST(Dcm_ServiceTableType *const, AUTOMATIC, DCM_CONST) serviceTables;
+	/* 配置 ABI 保留：当前只取 serviceTables[0]，运行时不读取此字段。 */
 	uint8_t numOfServiceTables;
 	P2CONST(Dcm_TimingConfigType, AUTOMATIC, DCM_CONST) timing;
 	P2CONST(Dcm_DslDiagRespConfigType, AUTOMATIC, DCM_CONST) dslDisgResp;
+	/* 配置 ABI 保留：DID 表由服务项的 config 提供，运行时不读取这两项。 */
 	P2CONST(Dcm_rDIDConfigType, AUTOMATIC, DCM_CONST) rDIDs;
 	uint8_t numOfrDIDs;
 #ifdef DCM_USE_SERVICE_ROUTINE_CONTROL
@@ -524,6 +671,22 @@ Std_ReturnType Dem_DspReportDTCByStatusMask(Dcm_MsgContextType *msgContext,
 Std_ReturnType Dem_DspReportSupportedDTC(Dcm_MsgContextType *msgContext,
                                          Dcm_NegativeResponseCodeType *nrc);
 #endif
+#ifdef DCM_USE_SERVICE_COMMUNICATION_CONTROL
+Std_ReturnType Dcm_DspCommunicationControl(Dcm_MsgContextType *msgContext,
+                                           Dcm_NegativeResponseCodeType *nrc);
+#endif
+#ifdef DCM_USE_SERVICE_INPUT_OUTPUT_CONTROL
+Std_ReturnType Dcm_DspInputOutputControl(Dcm_MsgContextType *msgContext,
+                                         Dcm_NegativeResponseCodeType *nrc);
+#endif
+#ifdef DCM_USE_SERVICE_CONTROL_DTC_SETTING
+Std_ReturnType Dcm_DspControlDTCSetting(Dcm_MsgContextType *msgContext,
+                                        Dcm_NegativeResponseCodeType *nrc);
+#endif
+
+/* 主函数分段（Dcm.c 的 Dcm_MainFunction 与 Host 用例引用） */
+void Dcm_MainFunction_Request(void);
+void Dcm_MainFunction_Response(void);
 
 /* 会话切换通知（弱符号，配置可选覆盖） */
 void Dcm_SessionChangeIndication(Dcm_SesCtrlType sesCtrlTypeActive,
