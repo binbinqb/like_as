@@ -20,6 +20,7 @@
 #include "Com_Priv.h"
 #include "PduR_Com.h"
 #include "Det.h"
+#include "Std_Critical.h"
 
 #include <string.h>
 
@@ -279,24 +280,97 @@ static Std_ReturnType comGetSignalValue(const Com_SignalConfigType *signal, uint
 
 /* ============================ [ 信号收发 ] ============================ */
 
+/**
+ * @brief 在短临界区内取信号的一致快照，解锁后再换算/解包
+ *
+ * @details `Com_RxIndication` 在中断上下文整帧覆盖 IPdu 缓冲；若读侧直接按位跨字节
+ *          取数，读到一半被中断覆盖就会拼出两帧的值（Codex F-03）。这里把"读更新位 +
+ *          拷信号字节"放进同一个临界区，保证两者来自同一帧。
+ *
+ *          - 数值信号：拷到栈快照（≤9 B），解锁后按位换算，关中断上限是一次小 memcpy；
+ *          - UINT8N/OPAQUE：直接拷到调用方缓冲，长度由信号自身决定（不设 9 B 上限），
+ *            保持旧行为。
+ *
+ *          一致性的边界是**单次调用**：同一帧的多个信号分多次读，不保证跨调用同帧。
+ *
+ * @param[in]  signal        信号配置。`ptr` 已含起始字节时 `BitPosition<8`；
+ *                            若 `ptr` 指向 PDU 起点，`BitPosition` 可为绝对位号
+ *                            （与旧实现 `ptr+(BitPosition>>3)` 语义一致）。
+ *                            UINT8N/OPAQUE 忽略 `BitPosition`，按字节对齐。
+ * @param[out] signalDataPtr 调用方结果缓冲（不得与 IPdu 缓冲重叠）
+ * @return E_OK / E_NOT_OK（更新位未置、参数越界或字节序不支持）
+ */
 static Std_ReturnType comReceiveSignal(const Com_SignalConfigType *signal, void *signalDataPtr)
 {
+	uint8_t snapshot[9];   /* 数值信号快照：32 位实际最多 5 B，余量留给 64 位/未来 */
+	uint16_t firstBit;
+	uint16_t baseByte;
+	uint16_t byteCount;
+	boolean hasData = TRUE;
+	boolean rawCopy;
 	Std_ReturnType ret = E_OK;
 
+	firstBit = (uint16_t)(signal->BitPosition & 0x07u);
+	baseByte = (uint16_t)(signal->BitPosition >> 3);
+	rawCopy = ((COM_UINT8N == signal->type) || (COM_OPAQUE == signal->Endianness)) ? TRUE : FALSE;
+
+	/* 防呆：即使后续 byteCount 算错，解包读到的也是确定值而不是栈残留 */
+	(void)memset(snapshot, 0, sizeof(snapshot));
+
+	if (FALSE == rawCopy)
+	{
+		if (COM_BIG_ENDIAN == signal->Endianness)
+		{
+			byteCount = (uint16_t)((signal->BitSize + 7u) >> 3);
+			if ((uint16_t)(8u * byteCount - (7u - firstBit)) < signal->BitSize)
+			{
+				byteCount++;
+			}
+		}
+		else
+		{
+			byteCount = (uint16_t)((firstBit + signal->BitSize + 7u) >> 3);
+		}
+		if ((0u == byteCount) || (byteCount > (uint16_t)sizeof(snapshot)))
+		{
+			return E_NOT_OK;
+		}
+	}
+
+	/* 更新位与信号字节必须取同一帧；解锁后不再读 IPdu 缓冲 */
+	EnterCritical();
 #ifdef COM_USE_SIGNAL_UPDATE_BIT
 	if (COM_UPDATE_BIT_NOT_USED != signal->UpdateBit)
 	{
 		if (FALSE == comBitGet((const uint8_t *)signal->ptr, signal->UpdateBit))
 		{
-			return E_NOT_OK;
+			hasData = FALSE;
 		}
-		comBitClear((uint8_t *)signal->ptr, signal->UpdateBit);   /* 一次性语义 */
+		else
+		{
+			comBitClear((uint8_t *)signal->ptr, signal->UpdateBit);   /* 一次性语义 */
+		}
 	}
 #endif
-
-	if ((COM_UINT8N == signal->type) || (COM_OPAQUE == signal->Endianness))
+	if (FALSE != hasData)
 	{
-		(void)memcpy(signalDataPtr, signal->ptr, (size_t)(signal->BitSize >> 3));
+		if (TRUE == rawCopy)
+		{
+			(void)memcpy(signalDataPtr, signal->ptr, (size_t)(signal->BitSize >> 3));
+		}
+		else
+		{
+			(void)memcpy(snapshot, (const uint8_t *)signal->ptr + baseByte, (size_t)byteCount);
+		}
+	}
+	ExitCritical();
+
+	if (FALSE == hasData)
+	{
+		return E_NOT_OK;
+	}
+	if (TRUE == rawCopy)
+	{
 		return E_OK;
 	}
 
@@ -304,14 +378,12 @@ static Std_ReturnType comReceiveSignal(const Com_SignalConfigType *signal, void 
 	{
 		case COM_BIG_ENDIAN:
 			ret = comStoreSignalValue(signal,
-			                          comGetBigEndian((const uint8_t *)signal->ptr,
-			                                          signal->BitPosition, signal->BitSize),
+			                          comGetBigEndian(snapshot, firstBit, signal->BitSize),
 			                          signalDataPtr);
 			break;
 		case COM_LITTLE_ENDIAN:
 			ret = comStoreSignalValue(signal,
-			                          comGetLittleEndian((const uint8_t *)signal->ptr,
-			                                             signal->BitPosition, signal->BitSize),
+			                          comGetLittleEndian(snapshot, firstBit, signal->BitSize),
 			                          signalDataPtr);
 			break;
 		default:
@@ -623,6 +695,7 @@ Std_ReturnType Com_ReceiveSignalGroup(Com_SignalGroupIdType signalGroupId)
 	signal = &COM_CONFIG->SignalConfigs[signalGroupId];
 	DET_VALIDATE(COM_UINT8N == signal->type, 0x0Eu, COM_E_PARAM, return E_NOT_OK);
 
+	/* 项目未配置信号组；将来启用时需与 comReceiveSignal 一样加短临界区 */
 	(void)memcpy((void *)signal->initPtr, signal->ptr, (size_t)(signal->BitSize >> 3));
 	return E_OK;
 }

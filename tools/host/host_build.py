@@ -108,13 +108,23 @@ TESTS = [
 	# 钉小端/大端位打包、符号扩展、更新位一次性、首超时/超时动作、
 	# I-PDU 组门控、触发发送；PduR/Det 是本地 stub。
 	("com_pack", "src/platform/host/test/test_com_pack.c",
-	 ["src/infras/communication/Com/Com.c"],
+	 ["src/infras/communication/Com/Com.c",
+	  "src/platform/host/src/CriticalAc.c"],
 	 ["src/infras/communication/Com",
 	  "src/infras/communication/PduR/include",
 	  "src/infras/system/Det/include"],
 	 ["-DUSE_DET"]),
 	# F-02：同一份 Com.c 在 **不定义 USE_DET** 时也必须拒收短帧（目标默认配置）。
 	("com_short", "src/platform/host/test/test_com_short.c",
+	 ["src/infras/communication/Com/Com.c",
+	  "src/platform/host/src/CriticalAc.c"],
+	 ["src/infras/communication/Com",
+	  "src/infras/communication/PduR/include",
+	  "src/infras/system/Det/include"],
+	 []),
+	# F-03：接收侧在短临界区取"更新位 + 信号字节"快照，解锁后再解包；
+	# 测试自带临界区 stub，在入口/出口投递另一帧，钉"不拼两帧"。
+	("com_snapshot", "src/platform/host/test/test_com_snapshot.c",
 	 ["src/infras/communication/Com/Com.c"],
 	 ["src/infras/communication/Com",
 	  "src/infras/communication/PduR/include",
@@ -223,7 +233,7 @@ TESTS = [
 # 这些用例**不**套用 APP_SRCS + HOST_SRCS：它们验证的是与宿主平台无关的
 # 纯判定逻辑，源码集合由 TESTS 的第 3 项显式给出。
 STANDALONE_TESTS = {"boot_meta", "boot_dev", "boot_prod", "iohwab", "mux", "adc_sampler", "sched",
-                    "com_pack", "com_short", "det", "nvm", "cantp", "canif", "canif_pool",
+                    "com_pack", "com_short", "com_snapshot", "det", "nvm", "cantp", "canif", "canif_pool",
                     "dem", "dcm", "dcm_services"}
 
 INCLUDES = [

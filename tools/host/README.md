@@ -30,7 +30,7 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 | `host_build.py` | 宿主构建驱动：编用例、跑用例 |
 | `source_layout.py` | 解析 `src/infras` 各模块的公共头路径（被 `host_build` 与校验脚本复用） |
 
-## 套件（20）
+## 套件（21）
 
 | 套件 | 被测代码 | 说明 |
 |---|---|---|
@@ -39,6 +39,7 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 | `iohwab` / `adc_sampler` / `mux` / `sched` | IoHwAb / 采样 / MUX / 调度表 | 内存后端 + 真实生成配置 |
 | `com_pack` | 真 `Com.c` | 合成小配置钉位打包（小端/大端/符号扩展）、更新位一次性、首超时/超时动作、组门控、触发发送 |
 | `com_short` | 真 `Com.c`（不定义 `USE_DET`） | 目标默认配置下短帧拒收：不改接收缓冲、不刷新超时 |
+| `com_snapshot` | 真 `Com.c` | 读侧短临界区快照：临界区入口/出口投递另一帧，钉"不拼两帧"；覆盖更新位、OPAQUE 10 字节 |
 | `det` | 真 `Det.c` | 计数/最后三元组/强符号 `Det_Log`；`DET_VALIDATE` 开/关两种编译状态 |
 | `nvm` | 真 `NvM.c` | fake `NvM_Port*` 后端（4 块假 Flash）钉状态映射、脏块 WriteAll 游标/DET |
 | `dem` | 真 `Dem.c` | NvM 四个 API stub 模拟“受理→忙→最终 OK/NOT_OK”；脏标志只在最终成功后清 |
@@ -51,6 +52,9 @@ python tools/host/host_build.py          # 需要可用的 Windows 宿主 C 编�
 `-DUSE_DET` 编；`com_short` 故意不定义，用来验证目标默认配置下的短帧拒收。
 DET 通过测试源里的 `Det_ReportError` stub 断言"报了什么"；`nvm` 的 `NvM.c` 无条件调用
 `Det_ReportError`，同样由测试源 stub 接住，不把 `Det.c` 拖进无关套件。
+
+`com_snapshot` 不定义 `USE_DET`，自带 `Std_EnterCritical/ExitCritical` stub：
+测试通过"在临界区入口/出口投递另一帧"控制交错，所以不能链接平台空实现。
 
 `dcm` 的两个 Host 侧约定：
 
